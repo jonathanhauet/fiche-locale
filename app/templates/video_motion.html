@@ -123,6 +123,13 @@
       <option value="google">Style Google : fond blanc, bleu, rouge, jaune, vert, personnage en illustration</option>
     </select>
 
+    <label for="vm-illustrations">Illustrations animées (sous le texte des scènes)</label>
+    <select id="vm-illustrations">
+      {% for code, libelle in modes_illustrations.items() %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}
+    </select>
+    <p class="texte-discret" style="margin:.2rem 0">L'IA choisit une illustration qui colle au propos de chaque scène (accroche, chiffre, liste, étape, avis, appel à l'action) ; vous pouvez la changer scène par scène. Icônes : Tabler Icons. Emoji : Google Noto (le crédit est ajouté au texte du post).</p>
+    <script id="vm-illustrations-donnees" type="application/json">{{ illustrations_json|safe }}</script>
+
     <label for="vm-transition">Transitions entre les scènes</label>
     <select id="vm-transition">
       {% for code, libelle in libelles_transitions.items() %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}
@@ -310,7 +317,7 @@
     hook: "Accroche", avant_apres: "Avant / Après", realisation: "Réalisation de la semaine", personnage: "Personnage animé", recherche: "Recherche Google", photo: "Photo", mosaique: "Mosaïque de photos", marque: "Nom de la marque", chiffre: "Chiffre", liste: "Liste", etape: "Étape", citation: "Avis client", cta: "Appel à l'action", avis: "Carte d'avis Google", carte: "Zone d'intervention (plan)", fiche: "Fiche Google qui se complète",
   };
   const CHAMPS = {
-    hook: [["texte", "Texte"], ["sous_texte", "Sous-texte"], ["accessoire", "Objet illustré (facultatif)"]],
+    hook: [["texte", "Texte"], ["sous_texte", "Sous-texte"], ["illustration", "Illustration animée"], ["accessoire", "Objet illustré (facultatif)"]],
     marque: [["nom", "Nom"], ["accroche", "Slogan"]],
     photo: [["texte", "Texte sur la photo"], ["sous_texte", "Sous-texte"], ["photo", "Photo n°"]],
     avant_apres: [["titre", "Titre"], ["photos", "Photos : n° avant, n° après (2 numéros séparés par une virgule)"], ["legende", "Légende"]],
@@ -318,14 +325,14 @@
     mosaique: [["titre", "Titre"], ["photos", "Photos (3 numéros séparés par des virgules)"]],
     personnage: [["texte", "Ce que dit le personnage"], ["action", "Ce qu'il fait"], ["accessoire", "Objet à côté de lui"], ["perso", "Personnage"], ["emotion", "Émotion du visage (avec « Moi en BD »)"], ["puces", "Puces flottantes (une par ligne, 3 maximum : Ouvert maintenant, Appeler...)"]],
     recherche: [["texte", "Recherche tapée (ex. plombier Pessac)"], ["nom", "Nom de l'entreprise (1er résultat)"], ["libelle", "Métier affiché (ex. Plombier)"], ["valeur", "Note (ex. 4,9), facultatif"], ["suffixe", "Nombre d'avis (ex. 128), facultatif"], ["legende", "Phrase du bas, facultatif"]],
-    chiffre: [["valeur", "Valeur"], ["suffixe", "Suffixe (/5, ans, %...)"], ["libelle", "Libellé"], ["legende", "Précision"]],
-    liste: [["titre", "Titre"], ["items", "Éléments (un par ligne)"]],
-    etape: [["numero", "Numéro"], ["kicker", "Mot-clé court"], ["titre", "Titre"], ["texte", "Texte"]],
-    citation: [["texte", "Avis"], ["auteur", "Auteur"]],
+    chiffre: [["valeur", "Valeur"], ["suffixe", "Suffixe (/5, ans, %...)"], ["libelle", "Libellé"], ["legende", "Précision"], ["illustration", "Illustration animée"]],
+    liste: [["titre", "Titre"], ["items", "Éléments (un par ligne)"], ["illustration", "Illustration animée"]],
+    etape: [["numero", "Numéro"], ["kicker", "Mot-clé court"], ["titre", "Titre"], ["texte", "Texte"], ["illustration", "Illustration animée"]],
+    citation: [["texte", "Avis"], ["auteur", "Auteur"], ["illustration", "Illustration animée"]],
     avis: [["valeur", "Note (ex. 4,9)"], ["suffixe", "Nombre d'avis (ex. 127)"], ["texte", "Texte de l'avis"], ["auteur", "Auteur (prénom et initiale)"]],
     carte: [["texte", "Secteur (ex. Talence et alentours)"], ["sous_texte", "Précision (délai, déplacement...)"], ["valeur", "Rayon (ex. 15 km), facultatif"]],
     fiche: [["titre", "Titre"], ["nom", "Nom de l'entreprise"], ["libelle", "Métier (facultatif)"], ["valeur", "Note (facultatif)"], ["suffixe", "Nombre d'avis (facultatif)"], ["items", "Points à cocher (un par ligne, 5 maximum)"]],
-    cta: [["texte", "Texte"], ["bouton", "Bouton"], ["contact", "Coordonnées (une par ligne)"], ["accessoire", "Objet illustré en bas (facultatif, format vertical)"]],
+    cta: [["texte", "Texte"], ["bouton", "Bouton"], ["contact", "Coordonnées (une par ligne)"], ["illustration", "Illustration animée"], ["accessoire", "Objet illustré en bas (facultatif, format vertical)"]],
   };
   const CHOIX = {
     emotion: [["", "Automatique"], ["joie", "Content"], ["surpris", "Surpris"], ["reflechit", "Il réfléchit"], ["inquiet", "Inquiet"], ["clin", "Clin d'œil"], ["confiant", "Confiant"]],
@@ -333,6 +340,13 @@
     accessoire: [["aucun", "Aucun"], ["ampoule", "Ampoule"], ["cle", "Clé"], ["maison", "Maison"], ["voiture", "Voiture"], ["coeur", "Cœur"], ["etoile", "Étoile"], ["telephone", "Téléphone"], ["goutte", "Goutte d'eau"], ["calendrier", "Calendrier"], ["bouclier", "Bouclier"], ["epingle", "Repère de localisation (Google)"], ["etoiles", "Cinq étoiles d'avis (Google)"], ["recherche", "Barre de recherche (Google)"], ["fiche", "Fiche d'établissement (Google)"], ["avis", "Avis client (Google)"], ["carte", "Plan Maps (Google)"]],
     perso: [["1", "Personnage 1 (cheveux courts)"], ["2", "Personnage 2 (chignon)"], ["3", "Personnage 3 (casquette)"], ["4", "Personnage 4 (cheveux longs)"]],
   };
+  const ILLUSTRATIONS = JSON.parse($("vm-illustrations-donnees").textContent);
+  CHOIX.illustration = ILLUSTRATIONS.choix;
+  // Emoji animes de Google : licence CC BY 4.0, le credit est ajoute au texte du post des qu'une scene en montre un
+  function crediterEmoji(v) {
+    if ($("vm-illustrations").value !== "emoji" || !v.scenes.some((s) => ILLUSTRATIONS.avec_emoji.includes(s.illustration))) return;
+    if (!(v.legende || "").includes(ILLUSTRATIONS.credit)) v.legende = ((v.legende || "").trim() + "\n\n" + ILLUSTRATIONS.credit).trim();
+  }
   Object.entries(LIBELLES).forEach(([cle, libelle]) => { const o = document.createElement("option"); o.value = cle; o.textContent = libelle; $("vm-ajout-type").appendChild(o); });
   const CHARTE_DEFAUT = { principale: "{{ charte.principale }}", secondaire: "{{ charte.secondaire }}" };
   // Une « série » est une liste de vidéos (une seule quand on écrit un scénario seul) ; l'onglet courant est celui qu'on relit et qu'on publie.
@@ -628,7 +642,7 @@
   const propre = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith("_")));       // les marques de l'interface (couverture...) ne partent pas au serveur
   const indiceCouverture = () => Math.max(0, item().scenes.findIndex((s) => s._couverture));
   const corpsApercu = (i) => JSON.stringify({
-    scenes: item().scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), index: i, style: $("vm-style").value, transition: $("vm-transition").value, client_id: $("vm-client").value,
+    scenes: item().scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), index: i, style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, client_id: $("vm-client").value,
     format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
     images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })),
     logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null, polices_charte: $("vm-polices").checked,
@@ -816,7 +830,9 @@
   async function rendreVideo(i) {
     const v = serie[i];
     v.etat = "en_cours"; v.progression = 0; v.erreur = ""; dessinerOnglets(); if (i === courant) montrerRendu();
-    const corps = JSON.stringify({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, transition: $("vm-transition").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
+    crediterEmoji(v);
+    if (i === courant) $("vm-legende").value = v.legende || "";
+    const corps = JSON.stringify({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
       images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })),
       logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null,
       musique_id: $("vm-musique").value, bpm: $("vm-bpm").value, polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) });

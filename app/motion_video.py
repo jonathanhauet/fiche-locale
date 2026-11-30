@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from . import personnage, personnage_bd, polices_client, sons, synthese_vocale
+from . import illustrations, personnage, personnage_bd, polices_client, sons, synthese_vocale
 from .montage_video import FFMPEG
 
 DOSSIER_POLICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "polices")
@@ -352,6 +352,8 @@ class Contexte:
         self._cartes = {}
         self._degrade = None
         self._glows = {}
+        self.illustrations = "icones"                  # rendu des illustrations : "icones" (dessinees aux couleurs du client) ou "emoji" (emoji animes de Google)
+        self.zone_bas = None                           # pendant une scene illustree : bas de la zone du texte (fraction de la hauteur), l'illustration occupe le dessous
 
     def px(self, valeur: float) -> int:
         return int(round(valeur * self.u))
@@ -379,7 +381,7 @@ class Contexte:
 
     def haut_centre(self, hauteur_contenu: float, decalage: float = 0.0) -> int:
         """Ordonnee du haut d'un contenu de la hauteur donnee, centre dans la zone utile de l'ecran."""
-        zone_haut, zone_bas = self.h * 0.11, self.h * 0.84
+        zone_haut, zone_bas = self.h * 0.11, self.h * (self.zone_bas or 0.84)
         return int(max(zone_haut, zone_haut + (zone_bas - zone_haut - hauteur_contenu) / 2 + decalage * self.h))
 
     def fond(self, couleur: tuple, t: float, glow: tuple = None) -> Image.Image:
@@ -561,7 +563,7 @@ def dessiner_bloc(ctx: Contexte, image: Image.Image, bloc: dict, x0: int, y0: in
 
 def echelle_pour(ctx: Contexte, mesure, zone: float = None, minimum: float = 0.5) -> float:
     """Plus grande echelle (<= 1) pour laquelle le contenu (hauteur donnee par mesure(e)) tient dans la zone utile de l'ecran."""
-    zone = zone or ctx.h * 0.73
+    zone = zone or (ctx.h * (ctx.zone_bas - 0.11) if ctx.zone_bas else ctx.h * 0.73)
     e = 1.0
     while e > minimum:
         if mesure(e) <= zone:
@@ -674,7 +676,7 @@ def scene_chiffre(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         coller(image, img_suffixe, x + image_texte(cible_texte, GRAS, taille, encre).size[0] - 6, haut + int(taille * 0.12), borne((t - 0.3) / 0.3))
     dessiner_bloc(ctx, image, bloc, 0, int(haut + taille * 1.3), t, 0.9, 0.07, "centre", ctx.l, encre, encre, encre)
     if sc.get("legende"):
-        etiquette(ctx, image, sc["legende"], marge, int(ctx.h * 0.88), encre, 26, borne((t - 1.4) / 0.4))
+        etiquette(ctx, image, sc["legende"], marge, int(min(ctx.h * 0.88, ctx.h - ctx.px(96) - ctx.px(64))), encre, 26, borne((t - 1.4) / 0.4))      # toujours au-dessus de la barre de progression
     return image
 
 
@@ -2147,6 +2149,8 @@ def nettoyer_scenario(scenario: dict) -> list:
             scene["items"] = [sans_balises(str(x).replace("—", "-")).strip()[:80] for x in brut["items"] if str(x).strip()][:5]
         if brut.get("transition") in TRANSITIONS:
             scene["transition"] = brut["transition"]
+        if illustrations.valide(str(brut.get("illustration") or "")) and scene["type"] in TYPES_ILLUSTRES and (scenario or {}).get("illustrations") != "aucune":
+            scene["illustration"] = brut["illustration"]
         scenes.append(scene)
     scenes = scenes[:12]
     perso_commun = next((int(b["perso"]) for b in (scenario or {}).get("scenes", []) if isinstance(b, dict) and b.get("type") == "personnage" and str(b.get("perso", "")).strip() in ("1", "2", "3", "4")), 1)
@@ -2237,6 +2241,8 @@ def evenements_sons(scenes: list) -> list:
         son = "impact" if i == 0 else SONS_TRANSITIONS.get(scene.get("transition") or "balayage", "whoosh")
         if son:
             evenements.append((max(0.0, debut + (0.05 if i == 0 else DUREE_TRANSITION * 0.4)), son))
+        if scene.get("illustration") and scene["type"] in TYPES_ILLUSTRES and scene.get("accessoire", "aucun") in ("", "aucun"):
+            evenements.append((debut + 0.42, "pop"))
         if scene["type"] == "liste":
             evenements += [(debut + 0.7 + 0.45 * k + 0.1, "pop") for k in range(len(scene.get("items", [])))]
         if scene["type"] in ("chiffre", "etape", "cta", "marque"):
@@ -2302,13 +2308,81 @@ def transition_floue(ctx: Contexte, a: Image.Image, b: Image.Image, p: float, no
     return cumul
 
 
+TYPES_ILLUSTRES = ("hook", "chiffre", "liste", "etape", "citation", "cta")
+
+
+def illustration_affichee(ctx: Contexte, scene: dict) -> bool:
+    """La scene montre-t-elle une illustration ? (theme du catalogue, type de scene prevu, et pas deja un objet illustre « accessoire »)."""
+    return (scene["type"] in TYPES_ILLUSTRES and illustrations.valide(scene.get("illustration", "")) and ctx.illustrations in ("icones", "emoji")
+            and scene.get("accessoire", "aucun") in ("", "aucun"))
+
+
+def place_illustration(ctx: Contexte) -> tuple:
+    """(centre x, centre y, taille de l'icone, diametre de la pastille) : sous le texte, au-dessus des sous-titres s'il y en a."""
+    taille = int(min(ctx.l, ctx.h) * (0.30 if ctx.format == "vertical" else 0.20))
+    diametre = int(taille * 1.34)
+    cy = ctx.h * 0.85 - diametre / 2 - (ctx.px(150) if ctx.sous_titres else 0)
+    return ctx.l / 2, cy, taille, diametre
+
+
+@functools.lru_cache(maxsize=64)
+def _icone_finie(nom: str, taille: int, couleur: tuple) -> Image.Image:
+    return illustrations.dessiner_icone(nom, taille, couleur, 1.0)
+
+
+def dessiner_illustration(ctx: Contexte, image: Image.Image, scene: dict, t: float) -> None:
+    """
+    Illustration animee de la scene : une pastille douce apparait avec un rebond, puis l'icone se dessine trait par trait dans la couleur d'accent
+    (ou l'emoji anime de Google surgit et joue en boucle), et flotte doucement. Les couleurs suivent le fond REEL de la scene a cet endroit.
+    """
+    cx, cy, taille, diametre = place_illustration(ctx)
+    apparition = borne((t - 0.35) / 0.55)
+    if apparition <= 0:
+        return
+    flottement = math.sin(t * 2.1) * ctx.px(7) * borne((t - 0.9) / 0.6)
+    cy += flottement
+    fond_local = image.getpixel((int(cx), int(min(ctx.h - 1, cy + diametre * 0.42))))[:3]
+    code = illustrations.emoji_de(scene["illustration"]) if ctx.illustrations == "emoji" else ""
+    emoji = illustrations.image_emoji(code, int(taille * 1.15), max(0.0, t - 0.5)) if code else None
+    echelle = max(0.05, sortie_rebond(apparition))
+    if emoji is not None:
+        ombre_l = int(taille * 0.8 * echelle)
+        ombre = _aa(ombre_l, max(2, ombre_l // 5), lambda d, f: d.ellipse((0, 0, ombre_l * f - 1, max(2, ombre_l // 5) * f - 1), fill=(0, 0, 0, 60)))
+        coller(image, ombre, cx - ombre_l / 2, cy + taille * 0.58 - flottement * 0.5, apparition)
+        cote = max(2, int(emoji.size[0] * echelle))
+        coller(image, emoji.resize((cote, cote), Image.BILINEAR) if cote != emoji.size[0] else emoji, cx - cote / 2, cy - cote / 2, borne(apparition * 3))
+        return
+    encre = ctx.t["accent_texte"] if contraste(ctx.t["accent_texte"], fond_local) >= 3 else encre_sur(fond_local)
+    teinte = ctx.t["accent2"] if contraste(ctx.t["accent2"], encre) >= 1.5 and not ctx.google else encre        # pastille teintee de la couleur secondaire du client
+    fond_pastille = melanger(fond_local, teinte, 0.16 if teinte != encre else 0.13)
+    d_pastille = max(2, int(diametre * echelle))
+    pastille = _aa(d_pastille, d_pastille, lambda d, f: (d.ellipse((0, 0, d_pastille * f - 1, d_pastille * f - 1), fill=fond_pastille + (255,)),
+                                                         d.ellipse((0, 0, d_pastille * f - 1, d_pastille * f - 1), outline=melanger(fond_local, encre, 0.35) + (255,), width=max(2, ctx.px(3)) * f)))
+    coller(image, pastille, cx - d_pastille / 2, cy - d_pastille / 2, borne(apparition * 3))
+    trace = entree_sortie(borne((t - 0.6) / 1.1))
+    if trace <= 0:
+        return
+    nom = illustrations.icone_de(scene["illustration"])
+    icone = _icone_finie(nom, taille, encre) if trace >= 1 else illustrations.dessiner_icone(nom, taille, encre, trace)
+    coller(image, icone, cx - taille / 2, cy - taille / 2)
+
+
 def scene_a(ctx: Contexte, scenes: list, positions: list, i: int, t: float) -> Image.Image:
     """
     Scene i a l'instant t de la video, filmee par une camera vivante : elle arrive un peu rapprochee et se pose (0,7 s), puis avance tres doucement
     jusqu'a la fin de la scene.
     """
     debut, fin = positions[i]
-    image = SCENES[scenes[i]["type"]](ctx, scenes[i], t - debut)
+    illustree = illustration_affichee(ctx, scenes[i])
+    if illustree:                                   # le texte se range au-dessus, l'illustration prend le bas de l'ecran
+        cx, cy, taille, diametre = place_illustration(ctx)
+        ctx.zone_bas = (cy - diametre / 2 - ctx.px(30)) / ctx.h
+    try:
+        image = SCENES[scenes[i]["type"]](ctx, scenes[i], t - debut)
+    finally:
+        ctx.zone_bas = None
+    if illustree:
+        dessiner_illustration(ctx, image, scenes[i], t - debut)
     local = t - debut
     zoom = 1.0 + 0.04 * (1 - sortie_cubique(borne(local / 0.7))) + 0.035 * entree_sortie(borne(local / (fin - debut)))
     if zoom > 1.0005:
@@ -2360,6 +2434,11 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
                 scene["parole"] = {"debut": DELAI_VOIX, "fin": DELAI_VOIX + voix[i][1], "enveloppe": niveaux}
     tete = personnage_bd.preparer_pour_rendu(tete_bd) if tete_bd else None
     ctx = Contexte(format_video, charte, marque, ville, images, logo, style if style in STYLES else "", tete, polices)
+    ctx.illustrations = scenario.get("illustrations") if scenario.get("illustrations") in ("icones", "emoji", "aucune") else "icones"
+    if ctx.illustrations == "emoji":                    # emoji telecharges une fois avant le dessin (repli sur l'icone si l'un manque)
+        for scene in scenes:
+            if scene.get("illustration") and illustrations.emoji_de(scene["illustration"]):
+                illustrations.telecharger_emoji(illustrations.emoji_de(scene["illustration"]))
     positions = minutage(scenes)
     if sous_titres:                                                     # sous-titres : seulement la narration ecrite a part (champ « voix »), jamais un texte deja affiche ni la bulle du personnage
         for i, (scene, v) in enumerate(zip(scenes, voix)):

@@ -124,6 +124,8 @@ from . import (
     reporting_mensuel,
     suivi_goldunion,
     traduction_goldunion,
+    illustrations,
+    illustrations_catalogue,
     baisse_google,
     pdf_outils,
     pdf_routes,
@@ -10975,7 +10977,7 @@ async def video_motion_apercu_scene(request: Request, db: Session = Depends(obte
     except Exception:
         return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
     format_video = donnees.get("format") if donnees.get("format") in motion_video.FORMATS else "vertical"
-    scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition")}
+    scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations")}
     scenes_valides = motion_video.nettoyer_scenario(scenario)
     try:
         index = int(donnees.get("index"))
@@ -11031,7 +11033,7 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
     except Exception:
         return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
     format_video = donnees.get("format") if donnees.get("format") in motion_video.FORMATS else "vertical"
-    scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition")}
+    scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations")}
     if not motion_video.nettoyer_scenario(scenario):
         return JSONResponse({"erreur": "Le scénario ne contient aucune scène."}, status_code=400)
     charte = charte_montage.nettoyer({**charte_montage.lire(db), **{k: v for k, v in (("principale", donnees.get("couleur1")), ("secondaire", donnees.get("couleur2"))) if isinstance(v, str)}})
@@ -12975,6 +12977,9 @@ templates.env.globals["titre_pictos"] = titre_photo.PICTOS
 templates.env.globals["titre_cadres"] = titre_photo.CADRES
 templates.env.globals["libelles_decor"] = carrousel_visuel.LIBELLES_DECOR
 templates.env.globals["libelles_transitions"] = motion_video.LIBELLES_TRANSITIONS
+templates.env.globals["modes_illustrations"] = illustrations_catalogue.MODES
+templates.env.globals["illustrations_json"] = json.dumps({"choix": illustrations.choix_pour_page(), "avec_emoji": [k for k, v in illustrations_catalogue.CATALOGUE.items() if v[2]],
+                                                          "credit": illustrations_catalogue.CREDIT_EMOJI}, ensure_ascii=False).replace("</", "<\\/")
 templates.env.globals["libelles_position_logo"] = carrousel_visuel.POSITIONS_LOGO
 templates.env.globals["libelles_style_logo"] = carrousel_visuel.STYLES_LOGO
 templates.env.globals["couleurs_secondaires_client"] = couleurs_secondaires_client

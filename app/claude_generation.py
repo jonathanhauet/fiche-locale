@@ -4210,7 +4210,7 @@ def contenu_modele_visuel(modele: str, texte_base: str, contexte: str, nb: int) 
 
 # --------------------------------------------------------------------------- video motion design (voir motion_video.py)
 
-_CHAMPS_SCENE_MOTION = ("texte", "sous_texte", "valeur", "suffixe", "libelle", "legende", "titre", "numero", "kicker", "auteur", "nom", "accroche", "bouton", "contact", "action", "accessoire", "voix", "emotion")
+_CHAMPS_SCENE_MOTION = ("texte", "sous_texte", "valeur", "suffixe", "libelle", "legende", "titre", "numero", "kicker", "auteur", "nom", "accroche", "bouton", "contact", "action", "accessoire", "voix", "emotion", "illustration")
 SCHEMA_SCENARIO_MOTION = {
     "type": "object",
     "properties": {
@@ -4370,6 +4370,10 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         "valeur (rayon, ex. 15 km, UNIQUEMENT s'il est fourni).\n"
         "- fiche : une fiche Google d'entreprise qui se complète point par point. titre (3 à 7 mots), nom, libelle (le métier), valeur (note) et suffixe (nombre d'avis) UNIQUEMENT si fournis, items (3 à 5 points à cocher de 2 à 5 mots, "
         "ex. « Horaires à jour », « Photos récentes »). Idéale pour un tutoriel sur la fiche Google.\n\n"
+        "Illustration animée : pour les scènes hook, chiffre, liste, etape, citation et cta, remplis « illustration » avec UN thème de la liste ci-dessous qui illustre "
+        "concrètement le propos de la scène (une horloge pour un délai, une goutte pour la plomberie, une fusée pour un lancement...). Mets-en sur la plupart de ces scènes, "
+        "jamais deux fois le même thème dans la vidéo, et laisse vide quand aucun ne colle vraiment ou quand la scène a déjà un accessoire. Thèmes : "
+        f"{motion_video.illustrations.liste_pour_ia()}.\n\n"
         "Dans les champs texte, texte et titre uniquement : entoure UN mot clé de *astérisques* pour le surligner sur une pastille de couleur, et "
         "UN autre mot de _tirets bas_ pour le mettre en serif italique.\n\n"
         "Trame obligatoire : une accroche (hook) qui arrête le pouce, la révélation (marque), 2 ou 3 temps forts (chiffre, liste, etape, citation), "
