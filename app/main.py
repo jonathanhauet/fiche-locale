@@ -134,6 +134,7 @@ from . import (
     pipette_routes,
     suivi_ads,
     suivi_assorh,
+    maquettes,
     reporting_sheet,
     jsonld_agences,
     audit_photos,
@@ -544,6 +545,7 @@ app.add_middleware(SessionMiddleware, secret_key=CLE_SESSION)
 
 app.mount("/static", StaticFiles(directory=os.path.join(DOSSIER_APP, "static")), name="static")
 app.include_router(suivi_assorh.routeur)          # journal de bord AssoRH pour Franck (page /assorh/<jeton>, API /api/assorh/...)
+app.include_router(maquettes.routeur)             # maquettes de sites clients, aperçu public non indexé (/maquettes/<nom>/)
 templates = Jinja2Templates(directory=os.path.join(DOSSIER_APP, "templates"))
 
 # Casse le cache navigateur du CSS/JS statique a chaque modification du

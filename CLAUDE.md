@@ -2,6 +2,8 @@
 
 Application FastAPI (`app/main.py`) déployée sur Railway : push sur `main` = mise en ligne. Clients, publication de posts Google / réseaux sociaux, suivi Google Ads et PagesJaunes (GoldUnion), page de suivi AssoRH pour Franck (`/assorh/<jeton>`, module `app/suivi_assorh.py`).
 
+Maquettes de sites clients (décision de Jonathan, 30/11/2026) : servies en aperçu public non indexé sous `/maquettes/<nom>/` (module `app/maquettes.py`, fichiers statiques dans `app/maquettes/<nom>/`, bandeau « maquette » ajouté au vol). Ne pas modifier ces fichiers à la main : ils sont générés depuis le dépôt racine (`sites_clients/<nom>/construire.py`). Première maquette : `poncage-parquet-grenoble` (Stéphane Alcaraz).
+
 ## Travailler depuis plusieurs ordinateurs
 Jonathan travaille sur son PC fixe, son portable et claude.ai/code. Dépôt privé github.com/jonathanhauet/fiche-locale.
 - **Au début** : `git pull origin main`. **À la fin de chaque modification vérifiée** : commit sur `main` et `git push origin main`, sans branche ni pull request, sans demander. Si la session cloud est sur une branche `claude/…`, fusionner dans `main` et pousser `main`.
