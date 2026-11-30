@@ -311,8 +311,31 @@ TRADUCTIONS_IT = {
     "jusqu'au": "fino al",
 }
 
+TRADUCTIONS_IT.update({
+    "Du": "Dal", "Au": "Al", "ou": "o",
+    "vs période précédente": "rispetto al periodo precedente",
+    "📈 Tendance (volume)": "📈 Tendenza (volume)",
+})
+
+# Morceaux exacts du code des scripts ou le francais est accorde par le code (pluriels) : remplaces tels quels, avant la traduction des phrases.
+CODE_JS_IT = [
+    ('${n} jour${n > 1 ? "s" : ""} · période précédente : du ${', '${n} giorn${n > 1 ? "i" : "o"} · periodo precedente: dal ${'),
+    ('")} au ${finPrec', '")} al ${finPrec'),
+    ('agence${visibles.length > 1 ? "s" : ""} affichée${visibles.length > 1 ? "s" : ""}', 'agenzi${visibles.length > 1 ? "e" : "a"} mostrat${visibles.length > 1 ? "e" : "a"}'),
+    ('avis négatif${negSansRep > 1 ? "s" : ""} sans réponse sur la période.', 'recension${negSansRep > 1 ? "i negative" : "e negativa"} senza risposta nel periodo.'),
+    ('agence${sousMoyenne.length > 1 ? "s" : ""} nettement sous la moyenne :', 'agenzi${sousMoyenne.length > 1 ? "e" : "a"} nettamente sotto la media:'),
+    ('agence${sansAvis.length > 1 ? "s" : ""} sans avis sur la période :', 'agenzi${sansAvis.length > 1 ? "e" : "a"} senza recensioni nel periodo:'),
+    (', et ${sansAvis.length - 10} autre${sansAvis.length - 10 > 1 ? "s" : ""}', ', e altre ${sansAvis.length - 10}'),
+    (' (${c.v} avis)', ' (${c.v} recensioni)'),
+    (': ${j.total} avis</title>', ': ${j.total} recensioni</title>'),
+    ('(${x.total} avis)', '(${x.total} recensioni)'),
+    ('`${x.total} avis`', '`${x.total} recensioni`'),
+    ('(${prec.length} avis)', '(${prec.length} recensioni)'),
+]
+
 # Formules avec un nombre ou une periode variable
 MOTIFS_IT = [
+    (re.compile(r"(\d{2}/\d{2}/\d{4}) à (\d{1,2}[:h]\d{2})"), r"\1 alle \2"),
     (re.compile(r"Récente \(moins de (\d+) mois\)"), r"Recente (meno di \1 mesi)"),
     (re.compile(r"(\d+) mois à 2 ans"), r"Da \1 mesi a 2 anni"),
     (re.compile(r"Moins de 2 ans"), "Meno di 2 anni"),
@@ -352,7 +375,10 @@ _RE_LITTERAL_JS = re.compile(r'"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`')
 
 
 def _traduire_script(code: str) -> str:
-    """Chaines entre guillemets doubles ou accents graves d'un script : on n'y remplace que des phrases (voir _PHRASES_IT)."""
+    """Chaines entre guillemets doubles ou accents graves d'un script : on n'y remplace que des phrases (voir _PHRASES_IT), apres les morceaux de code exacts."""
+    for francais, italien in CODE_JS_IT:
+        code = code.replace(francais, italien)
+
     def remplacer(m):
         brut = m.group(0)
         guillemet, contenu = brut[0], brut[1:-1]
