@@ -123,6 +123,11 @@
       <option value="google">Style Google : fond blanc, bleu, rouge, jaune, vert, personnage en illustration</option>
     </select>
 
+    <label for="vm-transition">Transitions entre les scènes</label>
+    <select id="vm-transition">
+      {% for code, libelle in libelles_transitions.items() %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}
+    </select>
+
     <label for="vm-forme">Personnage (pour les scènes avec un personnage)</label>
     <select id="vm-forme">
       <option value="detaille">Détaillé (visage, tenue, mains)</option>
@@ -623,7 +628,7 @@
   const propre = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith("_")));       // les marques de l'interface (couverture...) ne partent pas au serveur
   const indiceCouverture = () => Math.max(0, item().scenes.findIndex((s) => s._couverture));
   const corpsApercu = (i) => JSON.stringify({
-    scenes: item().scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), index: i, style: $("vm-style").value, client_id: $("vm-client").value,
+    scenes: item().scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), index: i, style: $("vm-style").value, transition: $("vm-transition").value, client_id: $("vm-client").value,
     format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
     images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })),
     logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null, polices_charte: $("vm-polices").checked,
@@ -811,7 +816,7 @@
   async function rendreVideo(i) {
     const v = serie[i];
     v.etat = "en_cours"; v.progression = 0; v.erreur = ""; dessinerOnglets(); if (i === courant) montrerRendu();
-    const corps = JSON.stringify({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
+    const corps = JSON.stringify({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, transition: $("vm-transition").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
       images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })),
       logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null,
       musique_id: $("vm-musique").value, bpm: $("vm-bpm").value, polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) });

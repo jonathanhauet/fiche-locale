@@ -529,19 +529,27 @@ def dessiner_bloc(ctx: Contexte, image: Image.Image, bloc: dict, x0: int, y0: in
                 continue
             xm = int(x0 + decalage + x)
             if style == "pastille":
-                p = sortie_rebond(avance * 1.15)
+                # Coup de surligneur : la pastille se trace de gauche a droite (le mot apparait avec elle), puis se pose avec un leger rebond.
                 largeur, hauteur = int(w), int(hauteur_ligne * 0.86)
+                trace = sortie_cubique(borne(avance * 1.3))
+                visible = max(int(hauteur * 0.3), int(largeur * trace))
                 calque = Image.new("RGBA", (largeur + 40, hauteur + 40), (0, 0, 0, 0))
                 d = ImageDraw.Draw(calque)
-                d.rounded_rectangle((20, 20, 20 + largeur, 20 + hauteur), radius=int(hauteur * 0.26), fill=couleur_accent + (255,))
+                d.rounded_rectangle((20, 20, 20 + visible, 20 + hauteur), radius=int(hauteur * 0.26), fill=couleur_accent + (255,))
                 texte_img = image_texte(mot, nom, taille, ctx.t["sur_accent"])
-                calque.paste(texte_img, (20 + int(0.25 * taille) - 10, 20 + int((hauteur - texte_img.size[1]) / 2) + 2), texte_img)
-                if p != 1.0:
-                    s = max(0.05, p)
-                    calque = calque.resize((max(1, int(calque.size[0] * s)), max(1, int(calque.size[1] * s))), Image.BILINEAR)
+                tx = 20 + int(0.25 * taille) - 10
+                montee = int((1 - sortie_expo(borne((avance - 0.12) * 1.8))) * hauteur * 0.35)
+                coupe = max(0, min(texte_img.size[0], 20 + visible - tx))
+                ty = 20 + int((hauteur - texte_img.size[1]) / 2) + 2 + montee
+                hauteur_visible = min(texte_img.size[1], 20 + hauteur - ty)            # le mot monte DANS la pastille : rien ne depasse en dessous
+                if coupe > 0 and hauteur_visible > 0:
+                    calque.alpha_composite(texte_img.crop((0, 0, coupe, hauteur_visible)), (tx, ty))
+                pop = 1 + 0.07 * math.sin(math.pi * borne((avance * 1.3 - 0.85) / 0.5))
+                if abs(pop - 1) > 0.002:
+                    calque = calque.resize((max(1, int(calque.size[0] * pop)), max(1, int(calque.size[1] * pop))), Image.BILINEAR)
                 cx = xm - 20 + (largeur + 40) / 2
                 cy = y + hauteur_ligne * 0.5
-                coller(image, calque, cx - calque.size[0] / 2, cy - calque.size[1] / 2, borne(avance * 3))
+                coller(image, calque, cx - calque.size[0] / 2, cy - calque.size[1] / 2, borne(avance * 8))
             else:
                 if style == "serif":
                     calque = image_texte(mot, SERIF, int(taille * 1.12), couleur_serif, True)
@@ -1985,6 +1993,136 @@ def transition_balayage(ctx: Contexte, a: Image.Image, b: Image.Image, p: float)
     return sortie
 
 
+def expo_entree_sortie(x: float) -> float:
+    """Acceleration puis freinage tres marques (courbe exponentielle) : le mouvement « claque » au milieu et se pose en douceur."""
+    x = borne(x)
+    if x in (0.0, 1.0):
+        return x
+    return 2 ** (20 * x - 10) / 2 if x < 0.5 else (2 - 2 ** (-20 * x + 10)) / 2
+
+
+def lisse(x: float) -> float:
+    x = borne(x)
+    return x * x * (3 - 2 * x)
+
+
+def zoomer(ctx: Contexte, image: Image.Image, facteur: float) -> Image.Image:
+    """Agrandissement exact autour du centre (facteur > 1), sans « saut » de pixel d'une image a l'autre."""
+    if facteur <= 1.0005:
+        return image
+    demi_l, demi_h = ctx.l / (2 * facteur), ctx.h / (2 * facteur)
+    return image.resize((ctx.l, ctx.h), Image.BICUBIC, box=(ctx.l / 2 - demi_l, ctx.h / 2 - demi_h, ctx.l / 2 + demi_l, ctx.h / 2 + demi_h))
+
+
+def couleurs_transition(ctx: Contexte) -> list:
+    """Couleurs des bandes, traits et anneaux des transitions : celles du client (ou les quatre couleurs de Google)."""
+    return list(ctx.t["points"]) if ctx.google else [ctx.t["accent"], ctx.t["accent2"]]
+
+
+def transition_glissement(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -> Image.Image:
+    """La scene suivante pousse la precedente hors de l'ecran, avec un trait de couleur a la jonction."""
+    if p >= 1:
+        return b
+    decalage = int(round(expo_entree_sortie(p) * ctx.l))
+    sortie = Image.new("RGB", (ctx.l, ctx.h))
+    sortie.paste(a, (-decalage, 0))
+    sortie.paste(b, (ctx.l - decalage, 0))
+    if 0 < p < 1:
+        epaisseur = max(4, ctx.px(18))
+        x = ctx.l - decalage
+        ImageDraw.Draw(sortie).rectangle((x - epaisseur, 0, x, ctx.h), fill=couleurs_transition(ctx)[0])
+    return sortie
+
+
+def transition_zoom(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -> Image.Image:
+    """On plonge dans la scene (elle grossit et s'efface) et la suivante arrive en se posant."""
+    if p >= 1:
+        return b
+    melange = lisse((p - 0.28) / 0.44)
+    avant = zoomer(ctx, a, 1 + 0.55 * expo_entree_sortie(min(1.0, p * 1.15)))
+    apres = zoomer(ctx, b, 1 + 0.3 * (1 - sortie_cubique(p)))
+    return Image.blend(avant, apres, melange)
+
+
+def transition_cercle(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -> Image.Image:
+    """La scene suivante s'ouvre en cercle depuis le centre, bordee d'un anneau de couleur."""
+    if p >= 1:
+        return b
+    rayon = entree_sortie(p) * math.hypot(ctx.l, ctx.h) / 2 * 1.04
+    cx, cy = ctx.l / 2, ctx.h / 2
+    masque = Image.new("L", (ctx.l, ctx.h), 0)
+    ImageDraw.Draw(masque).ellipse((cx - rayon, cy - rayon, cx + rayon, cy + rayon), fill=255)
+    sortie = a.copy()
+    sortie.paste(b, (0, 0), masque)
+    if 0 < p < 1 and rayon > 1:
+        epaisseur = max(4, ctx.px(26))
+        ImageDraw.Draw(sortie).ellipse((cx - rayon - epaisseur, cy - rayon - epaisseur, cx + rayon + epaisseur, cy + rayon + epaisseur),
+                                       outline=couleurs_transition(ctx)[0], width=epaisseur)
+    return sortie
+
+
+def transition_volets(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -> Image.Image:
+    """Des bandes aux couleurs du client balaient l'ecran en cascade : elles couvrent la scene, puis decouvrent la suivante."""
+    if p >= 1:
+        return b
+    nombre, retard = 5, 0.07
+    couleurs = couleurs_transition(ctx)
+    sortie = a.copy()
+    d = ImageDraw.Draw(sortie)
+    for k in range(nombre):
+        y0, y1 = int(ctx.h * k / nombre), int(ctx.h * (k + 1) / nombre) + 1
+        q = borne((p - k * retard) / (1 - (nombre - 1) * retard))
+        if q >= 0.5:
+            sortie.paste(b.crop((0, y0, ctx.l, y1)), (0, y0))
+        if 0 < q < 1:
+            if q < 0.5:
+                x0, x1 = 0, sortie_cubique(q * 2) * ctx.l
+            else:
+                x0, x1 = entree_sortie((q - 0.5) * 2) * ctx.l, ctx.l
+            d.rectangle((x0, y0, x1, y1), fill=couleurs[k % len(couleurs)])
+    return sortie
+
+
+def transition_fondu(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -> Image.Image:
+    """Fondu enchaine, la scene suivante se posant en douceur : pour un ton pose ou elegant."""
+    if p >= 1:
+        return b
+    return Image.blend(a, zoomer(ctx, b, 1.06 - 0.06 * sortie_cubique(p)), lisse(p))
+
+
+TRANSITIONS = {"balayage": transition_balayage, "glissement": transition_glissement, "zoom": transition_zoom, "cercle": transition_cercle,
+               "volets": transition_volets, "fondu": transition_fondu}
+LIBELLES_TRANSITIONS = {"variees": "Variées : choisies selon chaque scène (recommandé)", "balayage": "Balayage oblique", "glissement": "Glissement",
+                        "zoom": "Zoom traversant", "cercle": "Ouverture en cercle", "volets": "Volets de couleur", "fondu": "Fondu enchaîné (ton posé)"}
+CYCLE_TRANSITIONS = ("balayage", "glissement", "volets", "zoom")
+SONS_TRANSITIONS = {"balayage": "whoosh", "glissement": "whoosh", "volets": "whoosh", "zoom": "whoosh", "cercle": "whoosh", "fondu": ""}
+ECHANTILLONS_TRANSITION = {"zoom": 4, "fondu": 1}               # flou de mouvement : moins d'images moyennees pour les transitions deja douces (et plus lentes a dessiner)
+
+
+def choisir_transitions(scenes: list, mode: str = "variees") -> None:
+    """
+    Transition d'entree de chaque scene (champ « transition », la premiere scene n'en a pas). Un choix fait scene par scene est garde. Mode « variees » :
+    cercle avant l'appel a l'action, zoom sur un chiffre, glissement pour les photos, fondu pour un avis ou une citation, sinon une alternance qui ne
+    repete jamais deux fois de suite la meme.
+    """
+    precedente = ""
+    for i, scene in enumerate(scenes):
+        if i == 0:
+            scene.pop("transition", None)
+            continue
+        if scene.get("transition") not in TRANSITIONS:
+            if mode in TRANSITIONS:
+                scene["transition"] = mode
+            else:
+                par_type = {"cta": "cercle", "chiffre": "zoom", "photo": "glissement", "mosaique": "glissement", "realisation": "glissement",
+                            "avant_apres": "glissement", "citation": "fondu", "avis": "fondu"}.get(scene["type"])
+                if not par_type or par_type == precedente:
+                    candidats = [n for n in CYCLE_TRANSITIONS if n != precedente]
+                    par_type = candidats[i % len(candidats)]
+                scene["transition"] = par_type
+        precedente = scene["transition"]
+
+
 def nettoyer_scenario(scenario: dict) -> list:
     """Scenes valides uniquement (type connu, textes courts) : jamais d'erreur sur un scenario ecrit par l'IA."""
     scenes = []
@@ -2007,6 +2145,8 @@ def nettoyer_scenario(scenario: dict) -> list:
             scene["puces"] = [sans_balises(str(x).replace("\u2014", "-")).strip()[:28] for x in brut["puces"] if str(x).strip()][:3]
         if isinstance(brut.get("items"), list):
             scene["items"] = [sans_balises(str(x).replace("—", "-")).strip()[:80] for x in brut["items"] if str(x).strip()][:5]
+        if brut.get("transition") in TRANSITIONS:
+            scene["transition"] = brut["transition"]
         scenes.append(scene)
     scenes = scenes[:12]
     perso_commun = next((int(b["perso"]) for b in (scenario or {}).get("scenes", []) if isinstance(b, dict) and b.get("type") == "personnage" and str(b.get("perso", "")).strip() in ("1", "2", "3", "4")), 1)
@@ -2037,6 +2177,8 @@ def nettoyer_scenario(scenario: dict) -> list:
     else:
         for rang, etape in enumerate(etapes, 1):
             etape["numero"] = f"{rang:02d}"
+    mode = (scenario or {}).get("transition")
+    choisir_transitions(scenes, mode if mode in TRANSITIONS else "variees")
     return scenes
 
 
@@ -2092,7 +2234,9 @@ def evenements_sons(scenes: list) -> list:
     positions = minutage(scenes)
     evenements = []
     for i, (scene, (debut, _)) in enumerate(zip(scenes, positions)):
-        evenements.append((max(0.0, debut + (0.05 if i == 0 else DUREE_TRANSITION * 0.4)), "impact" if i == 0 else "whoosh"))
+        son = "impact" if i == 0 else SONS_TRANSITIONS.get(scene.get("transition") or "balayage", "whoosh")
+        if son:
+            evenements.append((max(0.0, debut + (0.05 if i == 0 else DUREE_TRANSITION * 0.4)), son))
         if scene["type"] == "liste":
             evenements += [(debut + 0.7 + 0.45 * k + 0.1, "pop") for k in range(len(scene.get("items", [])))]
         if scene["type"] in ("chiffre", "etape", "cta", "marque"):
@@ -2140,25 +2284,33 @@ ECHANTILLONS_FLOU = 10      # positions du balayage dessinees puis moyennees pou
 OBTURATEUR = 0.40           # part de la duree d'une image pendant laquelle « l'obturateur reste ouvert » (le flou, comme au cinema)
 
 
-def transition_floue(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -> Image.Image:
+def transition_floue(ctx: Contexte, a: Image.Image, b: Image.Image, p: float, nom: str = "balayage") -> Image.Image:
     """
     Le balayage avec flou de mouvement : il parcourt l'ecran en une quinzaine d'images et file a plusieurs centaines de pixels par image au depart,
     ce qui, dessine net, saccade. On le dessine a plusieurs positions toutes proches puis on les moyenne, comme une camera. Seul le balayage est
     redessine (les deux scenes restent celles de l'instant t) : le flou ne ralentit presque pas le rendu.
     """
+    fonction = TRANSITIONS.get(nom, transition_balayage)
+    echantillons = ECHANTILLONS_TRANSITION.get(nom, ECHANTILLONS_FLOU)
+    if echantillons <= 1:
+        return fonction(ctx, a, b, p)
     ecart = OBTURATEUR / FPS / DUREE_TRANSITION
     cumul = None
-    for k in range(ECHANTILLONS_FLOU):
-        image = transition_balayage(ctx, a, b, borne(p + (k / (ECHANTILLONS_FLOU - 1) - 0.5) * ecart))
+    for k in range(echantillons):
+        image = fonction(ctx, a, b, borne(p + (k / (echantillons - 1) - 0.5) * ecart))
         cumul = image if cumul is None else Image.blend(cumul, image, 1.0 / (k + 1))
     return cumul
 
 
 def scene_a(ctx: Contexte, scenes: list, positions: list, i: int, t: float) -> Image.Image:
-    """Scene i a l'instant t de la video, avec un leger zoom de camera continu."""
+    """
+    Scene i a l'instant t de la video, filmee par une camera vivante : elle arrive un peu rapprochee et se pose (0,7 s), puis avance tres doucement
+    jusqu'a la fin de la scene.
+    """
     debut, fin = positions[i]
     image = SCENES[scenes[i]["type"]](ctx, scenes[i], t - debut)
-    zoom = 1.0 + 0.045 * borne((t - debut) / (fin - debut))
+    local = t - debut
+    zoom = 1.0 + 0.04 * (1 - sortie_cubique(borne(local / 0.7))) + 0.035 * entree_sortie(borne(local / (fin - debut)))
     if zoom > 1.0005:
         # Zoom exact (a la fraction de pixel) autour du centre : un agrandissement a taille entiere suivi d'un recadrage fait « sauter » le texte
         # d'un pixel d'une image a l'autre, ce qui se voit comme un tremblement sur un zoom lent.
@@ -2178,7 +2330,8 @@ def image_a(ctx: Contexte, scenes: list, positions: list, t: float, flou: bool =
         if t < precedent_fin:
             avant = scene_a(ctx, scenes, positions, courante - 1, t)
             p = (t - debut) / DUREE_TRANSITION
-            image = transition_floue(ctx, avant, image, p) if flou else transition_balayage(ctx, avant, image, p)
+            nom = scenes[courante].get("transition") or "balayage"
+            image = transition_floue(ctx, avant, image, p, nom) if flou else TRANSITIONS.get(nom, transition_balayage)(ctx, avant, image, p)
     habillage(ctx, image, t / max(0.1, positions[-1][1]), courante + 1, n, scenes[courante]["type"] == "chiffre" and (t - debut) > DUREE_TRANSITION)
     if ctx.sous_titres:
         dessiner_sous_titres(ctx, image, t)
