@@ -8,6 +8,9 @@
 <style>
   .gu { max-width: 1500px; margin: 0 auto; padding: 1.2rem max(1rem, env(safe-area-inset-left)) 3rem; }
   .gu h1 { font-size: 1.6rem; margin: 0 0 0.2rem; }
+  .gu-entete-actions { float: right; display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin: 0 0 0.5rem 1rem; }
+  .gu-entete-actions form { margin: 0; }
+  .gu-langue { text-decoration: none; white-space: nowrap; }
   .gu .intro { color: var(--texte-discret); margin: 0 0 1.2rem; line-height: 1.5; }
   .gu-tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.7rem; margin-bottom: 1.1rem; }
   .gu-tuile { background: var(--carte); border: 1px solid var(--carte-bordure); border-radius: var(--rayon); box-shadow: var(--ombre); padding: 0.7rem 0.9rem; }
@@ -148,7 +151,11 @@
   {%- endif -%}
 {% endmacro %}
 <div class="gu" id="gu-racine" data-vue="visibilite">
-  {% if avec_mot_de_passe %}<form method="post" action="/goldunion/{{ jeton }}/quitter" style="float:right"><button type="submit" class="bouton-secondaire">🔒 Se déconnecter</button></form>{% endif %}
+  <div class="gu-entete-actions">
+    {% if langue_possible %}{% if langue == "it" %}<a class="bouton-secondaire gu-langue" href="/goldunion/{{ jeton }}?lang=fr" lang="fr" hreflang="fr">🇫🇷 Version française</a>
+    {% else %}<a class="bouton-secondaire gu-langue" href="/goldunion/{{ jeton }}?lang=it" lang="it" hreflang="it">🇮🇹 Versione italiana</a>{% endif %}{% endif %}
+    {% if avec_mot_de_passe %}<form method="post" action="/goldunion/{{ jeton }}/quitter"><button type="submit" class="bouton-secondaire">🔒 Se déconnecter</button></form>{% endif %}
+  </div>
   <h1>Suivi des agences GoldUnion{% if pays and pays != "FR" %} — {{ nom_pays }}{% endif %}</h1>
   <p class="intro">
     État de la fiche Google de chaque agence, coordonnées, horaires, fermetures prévues, page agence du site, avis et positionnement sur Google.
