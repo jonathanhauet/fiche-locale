@@ -184,6 +184,15 @@ def clients_suivis(db, parametre, tous_pays: bool = False) -> list:
     if tous_pays or not candidats:                       # analyses transversales (baisse Google, publicites) : toutes les agences GoldUnion
         return candidats
     lus = pays_lus(db, [c.id for c in candidats])
+    # Une agence jamais relue n'a pas encore de pays : si une etiquette choisie dans un espace dedie (Italie) la designe, elle y va tout de suite
+    # (sinon personne ne la relirait : l'espace France ne suit souvent que ses propres etiquettes) ; sa premiere relecture confirme ensuite son pays.
+    for autre in db.query(models.ParametreSuiviGoldUnion).all():
+        pays_autre, ids_autre = pays_espace(autre), set(ids_etiquettes(autre))
+        if pays_autre not in PAYS_DEDIES or not ids_autre:
+            continue
+        for c in candidats:
+            if not lus.get(c.id) and any(e.id in ids_autre for e in c.etiquettes):
+                lus[c.id] = pays_autre
     return [c for c in candidats if dans_espace(pays_espace(parametre), lus.get(c.id, ""))]
 
 
