@@ -315,6 +315,16 @@ TRADUCTIONS_IT.update({
     "Du": "Dal", "Au": "Al", "ou": "o",
     "vs période précédente": "rispetto al periodo precedente",
     "📈 Tendance (volume)": "📈 Tendenza (volume)",
+    "Toutes les recherches": "Tutte le ricerche",
+    "(peu de données)": "(pochi dati)",
+    "Rang pas encore mesuré.": "Posizione non ancora misurata.",
+    "Aucune modification constatée depuis la première lecture.": "Nessuna modifica rilevata dalla prima lettura.",
+    "Les chiffres": "I numeri",
+    "13 dernières sem.": "ultime 13 sett.",
+    "Statistiques lues le": "Statistiche lette il",
+    "Aucune fiche ne correspond.": "Nessuna scheda corrisponde.",
+    "Rien à signaler sur la fiche": "Niente da segnalare sulla scheda",
+    "Baisse probable depuis la semaine du": "Calo probabile dalla settimana del",
 })
 
 # Morceaux exacts du code des scripts ou le francais est accorde par le code (pluriels) : remplaces tels quels, avant la traduction des phrases.
@@ -356,7 +366,10 @@ def _motif(dictionnaire: dict) -> re.Pattern:
 _MOTIF_IT = _motif(TRADUCTIONS_IT)
 # Dans les scripts : seulement les phrases (plusieurs mots, accent ou ponctuation), jamais un mot simple comme "avis" ou "note", qui peut etre du code
 # (une valeur comparee, un nom de classe, un attribut data-vue="avis" dans un morceau de HTML).
-_PHRASES_IT = {fr: it for fr, it in TRADUCTIONS_IT.items() if not re.fullmatch(r"[A-Za-z]+", fr)}
+# Dans le code, l'italien prend l'apostrophe typographique (’) : elle ne ferme jamais une chaine '...' du script. Une phrase ecrite avec \' dans une
+# chaine entre apostrophes (« n\'ont pas ») est aussi reconnue.
+_PHRASES_IT = {fr: it.replace("'", "’") for fr, it in TRADUCTIONS_IT.items() if not re.fullmatch(r"[A-Za-z]+", fr)}
+_PHRASES_IT.update({fr.replace("'", "\\'"): it for fr, it in list(_PHRASES_IT.items()) if "'" in fr})
 _MOTIF_PHRASES_IT = _motif(_PHRASES_IT)
 
 
@@ -371,24 +384,14 @@ def traduire_texte(texte: str, langue: str = "it") -> str:
     return _MOTIF_IT.sub(lambda m: TRADUCTIONS_IT[m.group(0)], texte)
 
 
-_RE_LITTERAL_JS = re.compile(r'"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`')
-
-
 def _traduire_script(code: str) -> str:
-    """Chaines entre guillemets doubles ou accents graves d'un script : on n'y remplace que des phrases (voir _PHRASES_IT), apres les morceaux de code exacts."""
+    """
+    Script de la page : d'abord les morceaux de code exacts (pluriels), puis les phrases (voir _PHRASES_IT) partout dans le code, chaines imbriquees comprises
+    (une phrase francaise avec espace ou accent n'est jamais un identifiant ; les mots simples comme "avis" ne sont pas touches).
+    """
     for francais, italien in CODE_JS_IT:
-        code = code.replace(francais, italien)
-
-    def remplacer(m):
-        brut = m.group(0)
-        guillemet, contenu = brut[0], brut[1:-1]
-        traduit = _MOTIF_PHRASES_IT.sub(lambda x: _PHRASES_IT[x.group(0)], contenu)
-        if traduit == contenu:
-            return brut
-        if guillemet == '"':
-            traduit = re.sub(r'(?<!\\)"', '\\"', traduit)
-        return guillemet + traduit + guillemet
-    return _RE_LITTERAL_JS.sub(remplacer, code)
+        code = code.replace(francais, italien.replace("'", "’"))
+    return _MOTIF_PHRASES_IT.sub(lambda x: _PHRASES_IT[x.group(0)], code)
 
 
 _ATTRIBUTS = re.compile(r'(\s(?:title|placeholder|aria-label|alt)=")([^"]*)(")')
