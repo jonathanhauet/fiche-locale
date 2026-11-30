@@ -414,11 +414,14 @@ def analyser_citation(texte: str, marque: str, donnees: dict, sources: list = No
 MODELE_CHATGPT_RELEVE = "gpt-4.1"      # plus proche de ce que voit un client que le modele economique par defaut (qui ne cite presque aucun site)
 
 
-def interroger_moteur(moteur: str, requete: str, pays: str, ville: str = "") -> tuple:
+def interroger_moteur(moteur: str, requete: str, pays: str, ville: str = "", recherches: list = None) -> tuple:
+    """(texte, sources) de l'IA demandee ; recherches : liste completee avec les recherches que l'IA a lancees (ChatGPT et Gemini)."""
     if moteur == "chatgpt":
-        return ia_visibilite.interroger_chatgpt(requete, modele=MODELE_CHATGPT_RELEVE, lieu={"country": pays if len(pays) == 2 else "FR", "city": ville})
+        return ia_visibilite.interroger_chatgpt(requete, modele=MODELE_CHATGPT_RELEVE, lieu={"country": pays if len(pays) == 2 else "FR", "city": ville}, recherches=recherches)
     if moteur == "mode_ia":
         return interroger_mode_ia(requete, pays)
+    if moteur == "gemini":
+        return ia_visibilite.interroger_gemini(requete, recherches=recherches)
     return ia_visibilite.INTERROGATEURS[moteur](requete)
 
 

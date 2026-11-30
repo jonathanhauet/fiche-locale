@@ -72,10 +72,11 @@ def outil_recherche_web(lieu: dict = None) -> dict:
     return outil
 
 
-def interroger_chatgpt(requete: str, modele: str = None, lieu: dict = None) -> tuple:
+def interroger_chatgpt(requete: str, modele: str = None, lieu: dict = None, recherches: list = None) -> tuple:
     """
     (texte, sources) : ChatGPT avec recherche web ; repli sur l'API classique (sans sources) si la recherche est refusee.
     lieu : {"country": "FR", "city": "Lens"} pour poser la question « depuis » une ville, comme un client sur place (sans lui, ChatGPT repond comme depuis nulle part).
+    recherches : liste a completer avec les recherches web que ChatGPT a vraiment lancees pour repondre (« fan-outs »).
     """
     if not CLE_OPENAI:
         raise RuntimeError("OPENAI_API_KEY manquant dans plateforme_web/.env.")
@@ -87,6 +88,11 @@ def interroger_chatgpt(requete: str, modele: str = None, lieu: dict = None) -> t
     if reponse.status_code == 200:
         texte, sources = "", []
         for element in reponse.json().get("output", []):
+            if element.get("type") == "web_search_call" and recherches is not None:
+                action = element.get("action") or {}
+                for r in [action.get("query")] + list(action.get("queries") or []):
+                    if isinstance(r, str) and r.strip() and r.strip() not in recherches:
+                        recherches.append(r.strip())
             if element.get("type") != "message":
                 continue
             for contenu in element.get("content", []):
@@ -106,8 +112,11 @@ def interroger_chatgpt(requete: str, modele: str = None, lieu: dict = None) -> t
     return reponse.json()["choices"][0]["message"]["content"], []
 
 
-def interroger_gemini(requete: str) -> tuple:
-    """(texte, sources) : Gemini avec Google Search (les sources viennent des pages que Google a consultees)."""
+def interroger_gemini(requete: str, recherches: list = None) -> tuple:
+    """
+    (texte, sources) : Gemini avec Google Search (les sources viennent des pages que Google a consultees).
+    recherches : liste a completer avec les recherches Google que Gemini a lancees pour repondre (« fan-outs »).
+    """
     if not CLE_GEMINI:
         raise RuntimeError("GEMINI_API_KEY manquant dans plateforme_web/.env.")
     from google.genai import types
@@ -132,6 +141,10 @@ def interroger_gemini(requete: str) -> tuple:
         for morceau in (metadonnees.grounding_chunks or []) if metadonnees else []:
             if morceau.web:
                 _ajouter_source(sources, morceau.web.title or "", morceau.web.uri or "")
+        if metadonnees and recherches is not None:
+            for r in metadonnees.web_search_queries or []:
+                if isinstance(r, str) and r.strip() and r.strip() not in recherches:
+                    recherches.append(r.strip())
     except (IndexError, AttributeError):
         pass
     return reponse.text or "", sources

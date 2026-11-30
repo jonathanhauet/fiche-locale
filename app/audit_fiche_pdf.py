@@ -201,6 +201,42 @@ def _carte_ia(pdf: RapportPDF, ia: dict):
         pdf.set_font("Helvetica", "", 9)
         pdf.set_text_color(*COULEUR_GRIS)
         pdf.multi_cell(0, 5, _nettoyer(", ".join(f"{d['domaine']} ({d['nb']})" for d in ia["domaines"][:10])), new_x="LMARGIN", new_y="NEXT")
+    if ia.get("recherches"):
+        _assurer_espace(pdf, 20)
+        pdf.ln(2)
+        pdf.set_x(pdf.l_margin)
+        pdf.set_font("Helvetica", "B", 9.5)
+        pdf.set_text_color(*COULEUR_TEXTE)
+        pdf.cell(0, 6, "Ce que les IA ont cherche pour repondre", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_x(pdf.l_margin)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.set_text_color(*COULEUR_GRIS)
+        pdf.multi_cell(0, 5, _nettoyer("Chaque recherche est une question a laquelle le site doit repondre clairement."), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_text_color(*COULEUR_TEXTE)
+        for r in ia["recherches"][:10]:
+            _assurer_espace(pdf, 6)
+            pdf.set_x(pdf.l_margin + 4)
+            pdf.multi_cell(pdf.w - pdf.l_margin - pdf.r_margin - 4, 5, _nettoyer(f"- {r['requete']}  ({', '.join(r['moteurs'])})"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(5)
+
+
+def _carte_mentions(pdf: RapportPDF, m: dict):
+    """Sites qui parlent de l'entreprise (recherche Google sur son nom), par categorie."""
+    if not m or m.get("erreur"):
+        return
+    _titre_section(pdf, "Ou parle-t-on de l'entreprise ?", f"Recherche Google « {m.get('requete', '')} », 30 premiers resultats, sans son propre site.")
+    for cle, titre in (("presse", "Presse et medias"), ("forums", "Forums et Reddit"), ("videos", "Videos (YouTube...)"), ("autres", "Autres sites"), ("annuaires", "Annuaires et sites d'avis"), ("reseaux", "Reseaux sociaux")):
+        liste = m.get(cle) or []
+        _assurer_espace(pdf, 10)
+        pdf.set_x(pdf.l_margin)
+        pdf.set_font("Helvetica", "B", 9.5)
+        pdf.set_text_color(*(COULEUR_TEXTE if liste else COULEUR_GRIS))
+        pdf.cell(0, 6, _nettoyer(f"{titre} : {len(liste)}"), new_x="LMARGIN", new_y="NEXT")
+        if liste:
+            pdf.set_x(pdf.l_margin + 4)
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_text_color(*COULEUR_GRIS)
+            pdf.multi_cell(pdf.w - pdf.l_margin - pdf.r_margin - 4, 5, _nettoyer(", ".join(sorted({x["domaine"] for x in liste})[:8])), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(5)
 
 
@@ -274,6 +310,7 @@ def generer_audit_fiche_pdf(nom: str, ville: str, donnees: dict, resultat: dict,
         pdf.ln(8)
 
     _carte_ia(pdf, donnees.get("ia"))
+    _carte_mentions(pdf, donnees.get("mentions"))
     _liste(pdf, "Idees propres a votre activite", None, resultat["conseils"] + [o for o in ((resultat.get("synthese") or {}).get("opportunites") or [])])
     _liste(pdf, "Ce que cet audit ne peut pas voir", "Il s'appuie sur des donnees publiques, sans acces a la fiche : ces points se verifient avec le proprietaire.", resultat["a_verifier"], "titre", "detail")
     _page_contact(pdf, signature)

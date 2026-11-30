@@ -171,6 +171,14 @@ RECOS = {
     "cite_gemini": ("Se faire recommander par Gemini", "Gemini s'appuie sur Google : fiche complète, avis nombreux et site lisible sont décisifs.", "Compléter la fiche, obtenir des avis et publier des pages de services précises avec la ville.", 3, 2),
     "robots_ia": ("Autoriser les robots des assistants IA", "Un robots.txt qui bloque OAI-SearchBot, PerplexityBot ou Googlebot empêche les IA de lire le site.", "Retirer les blocages correspondants dans robots.txt (et vérifier le pare-feu de l'hébergeur).", 3, 1),
     "donnees_structurees": ("Ajouter les données structurées LocalBusiness", "Elles donnent aux IA et à Google l'adresse, les horaires et les services sans avoir à les deviner.", "Ajouter le bloc JSON-LD LocalBusiness à la page d'accueil (la plateforme sait le générer).", 2, 2),
+    "reponse_directe": ("Dire dès le haut de page ce que fait l'entreprise, et où", "Les IA citent les pages qui répondent tout de suite : l'activité et la ville doivent être dans le titre et les deux premiers paragraphes.",
+                        "Réécrire le titre principal et le premier paragraphe : « [Activité] à [Ville] : ce que nous faisons, pour qui, sur quelle zone ».", 3, 1),
+    "faits_verifiables": ("Donner des faits vérifiables sur le site", "Une IA reprend plus volontiers des faits précis (prix, délais, années, nombre d'interventions) que des slogans.",
+                          "Ajouter un bloc de faits : tarifs indicatifs, délai d'intervention, année de création, zone couverte, chiffres réels, idéalement sous forme de tableau.", 2, 1),
+    "faq": ("Ajouter une partie questions / réponses", "Les clients posent des questions aux IA : une page qui contient déjà la question et sa réponse a toutes les chances d'être citée.",
+            "Rédiger 5 à 8 vraies questions de clients (prix, délais, zone, garanties légales…) avec des réponses courtes, et les baliser en FAQPage.", 2, 1),
+    "mentions": ("Faire parler de l'entreprise sur d'autres sites", "Les IA croisent les sources : être cité par la presse locale, un forum, une vidéo ou un partenaire, même sans lien, renforce la confiance.",
+                 "Viser la presse locale (événement, ouverture, chantier marquant), les partenaires, les associations du secteur, une vidéo YouTube de présentation.", 2, 3),
     "llms_txt": ("Publier un fichier llms.txt", "Ce petit fichier résume l'activité et les pages importantes pour les assistants IA.", "Déposer un fichier llms.txt à la racine du site (la plateforme sait le générer).", 1, 1),
 }
 
@@ -361,6 +369,36 @@ def _controles_ia(d: dict) -> list:
             cs.append(_controle("donnees_structurees", "ia", 2, "Données structurées de l'entreprise (LocalBusiness)", {"ok": 1.0, "avertissement": 0.4}.get(c["statut"], 0.0), c["detail"]))
         if controles.get("llms_txt"):
             cs.append(_controle("llms_txt", "ia", 1, "Fichier llms.txt", 1.0 if controles["llms_txt"]["statut"] == "ok" else 0.3, controles["llms_txt"]["detail"]))
+    cs.extend(_controles_citable(d))
+    return cs
+
+
+def _controles_citable(d: dict) -> list:
+    """Pages citables (reponse directe, faits, questions / reponses) et mentions sur d'autres sites."""
+    cs = []
+    c = (d.get("site") or {}).get("citable")
+    if c:
+        r = c["reponse_directe"]
+        manque = [lib for lib, ok in (("l'activité", r["activite"]), ("la ville", r["ville"])) if not ok]
+        cs.append(_controle("reponse_directe", "ia", 2, "Réponse directe en haut de la page d'accueil", 1.0 if not manque else 0.4 if len(manque) == 1 else 0.0,
+                            "Le titre et le début de la page disent l'activité et la ville." if not manque else "Le titre et les deux premiers paragraphes ne citent pas " + " ni ".join(manque) + "."))
+        f = c["faits"]
+        fraction = _paliers(f["nb"], [(5, 1.0), (3, 0.7), (1, 0.4)])
+        if f["tableau"]:
+            fraction = max(fraction, 0.85)
+        cs.append(_controle("faits_verifiables", "ia", 2, "Faits vérifiables (prix, délais, chiffres)", fraction,
+                            (f"{f['nb']} fait(s) précis repérés, par exemple : " + ", ".join(f["exemples"][:3]) + "." if f["nb"] else "Aucun chiffre, prix, délai ni année repéré sur la page.")
+                            + (" Un tableau présente des informations." if f["tableau"] else "")))
+        q = c["faq"]
+        cs.append(_controle("faq", "ia", 2, "Questions / réponses (FAQ)", 1.0 if q["schema"] or q["questions"] >= 3 else 0.5 if q["questions"] else 0.0,
+                            ("Questions balisées pour Google et les IA (FAQPage). " if q["schema"] else "") + (f"{q['questions']} question(s) en titre sur la page." if q["questions"] else "Aucune question / réponse sur la page.")))
+    m = d.get("mentions")
+    if m and not m.get("erreur"):
+        tiers = m.get("tiers", 0)
+        exemples = [x["domaine"] for cle in ("presse", "forums", "videos", "autres") for x in m.get(cle, [])][:4]
+        cs.append(_controle("mentions", "ia", 2, "Mentions sur d'autres sites (presse, forums, vidéos)", _paliers(tiers, [(5, 1.0), (3, 0.75), (1, 0.4)]),
+                            (f"{tiers} page(s) d'autres sites parlent de l'entreprise : " + ", ".join(exemples) + ("…" if tiers > len(exemples) else "") + ".") if tiers
+                            else "Hors annuaires et réseaux sociaux, aucun autre site ne parle de l'entreprise dans les 30 premiers résultats Google.", valeur=str(tiers)))
     return cs
 
 
@@ -455,10 +493,13 @@ def collecter_ia(fiche: dict, ville: str, outils: dict, questions: list = None) 
     def une(tache):
         question, moteur = tache
         try:
-            texte, sources = outils["interroger_ia"](moteur, question, "FR", ville)
+            retour = outils["interroger_ia"](moteur, question, "FR", ville)
         except Exception as erreur:
             return question, moteur, {"erreur": str(erreur)[:160]}
-        reponse = {"citee": entreprise_citee(texte, fiche), "extrait": (texte or "")[:900], "sources": [{"domaine": s["domaine"], "url": s["url"], "titre": s["titre"][:100]} for s in (sources or [])[:12]], "concurrents": [], "erreur": ""}
+        texte, sources = retour[0], retour[1]
+        recherches = [str(r) for r in (retour[2] if len(retour) > 2 else [])][:12]          # recherches lancees par l'IA pour repondre (fan-outs)
+        reponse = {"citee": entreprise_citee(texte, fiche), "extrait": (texte or "")[:900], "sources": [{"domaine": s["domaine"], "url": s["url"], "titre": s["titre"][:100]} for s in (sources or [])[:12]],
+                   "concurrents": [], "recherches": recherches, "erreur": ""}
         try:
             analyse = outils["analyser_reponse"](fiche.get("titre") or "", texte)
             reponse["concurrents"] = [c for c in (analyse.get("concurrents_cites") or []) if isinstance(c, str)][:8]
@@ -480,23 +521,27 @@ def collecter_ia(fiche: dict, ville: str, outils: dict, questions: list = None) 
     for _, _, r in resultats:
         for c in r.get("concurrents", []):
             concurrents[c] = concurrents.get(c, 0) + 1
+    from . import geo_citable
     return {"questions": list(par_question.values()), "domaines": [{"domaine": d, "nb": n} for d, n in sorted(domaines.items(), key=lambda x: -x[1])[:12]],
-            "concurrents_cites": [{"nom": n, "nb": c} for n, c in sorted(concurrents.items(), key=lambda x: -x[1])[:8]]}
+            "concurrents_cites": [{"nom": n, "nb": c} for n, c in sorted(concurrents.items(), key=lambda x: -x[1])[:8]],
+            "recherches": geo_citable.regrouper_recherches([(m, r.get("recherches")) for _, m, r in resultats])}
 
 
 def geo_url(url: str) -> str:
     return url if "://" in (url or "") else "https://" + (url or "")
 
 
-def collecter_site(fiche: dict, outils: dict) -> dict:
-    """Controle technique du site, vitesse, autorite, coordonnees et reseaux sociaux de la page."""
+def collecter_site(fiche: dict, outils: dict, ville: str = "") -> dict:
+    """Controle technique du site, vitesse, autorite, coordonnees et reseaux sociaux de la page, et ce qu'une IA peut en citer."""
+    from . import geo_citable
     url = fiche.get("site_web") or ""
-    resultat = {"accessible": True, "erreur": "", "controle": None, "vitesse": None, "autorite": None, "nap": None, "reseaux": None}
+    resultat = {"accessible": True, "erreur": "", "controle": None, "vitesse": None, "autorite": None, "nap": None, "reseaux": None, "citable": None}
     try:
         resultat["controle"] = outils["controler_site"](url)
     except Exception as erreur:
         resultat["accessible"] = False
         resultat["erreur"] = str(erreur)[:200]
+    html = None
     if resultat["accessible"]:
         try:
             html = outils["lire_html"](url)
@@ -504,6 +549,12 @@ def collecter_site(fiche: dict, outils: dict) -> dict:
             texte = outils["texte_visible"](html or "")
             nap = outils["controle_nap"](texte, {"telephone": fiche.get("telephone", ""), "adresse": fiche.get("adresse", "")}, "")
             resultat["nap"] = {"telephone": nap.get("telephone"), "adresse": nap.get("adresse")}
+        except Exception:
+            pass
+        try:
+            if html and len(geo_citable._texte(html)) >= 200:              # page lisible sans JavaScript : sinon, rien a juger (le controle « texte visible » le signale deja)
+                resultat["citable"] = geo_citable.analyser_page(html, " ".join([fiche.get("categorie") or ""] + [c for c in (fiche.get("categories_secondaires") or []) if isinstance(c, str)]),
+                                                                ville or fiche.get("ville_fiche", ""))
         except Exception:
             pass
     domaine = (urlparse(geo_url(url)).netloc or "").lower().removeprefix("www.")
@@ -577,7 +628,7 @@ def collecter_positions(fiche: dict, mots_cles: list, taille_grille: int, outils
 
 def outils_reels() -> dict:
     """Les appels externes reels (remplaces par des faux dans les tests)."""
-    from . import audit_backlinks, audit_prospect, audit_site_technique, baisse_google, citations, geo_technique, ia_visibilite, suivi_goldunion
+    from . import audit_backlinks, audit_prospect, audit_site_technique, baisse_google, citations, geo_citable, geo_technique, ia_visibilite, suivi_goldunion
 
     def pagespeed(url):
         if not audit_site_technique.identifiants_configures():
@@ -591,11 +642,16 @@ def outils_reels() -> dict:
         code, html, _, _ = geo_technique._get(geo_technique.normaliser_url(url))
         return html if code == 200 else ""
 
+    def interroger_ia(moteur, question, pays, ville):
+        recherches = []
+        texte, sources = baisse_google.interroger_moteur(moteur, question, pays, ville, recherches=recherches)
+        return texte, sources, recherches
+
     return {
         "controler_site": geo_technique.controler_site, "pagespeed": pagespeed, "autorite": audit_backlinks.analyser_autorite, "lire_html": lire_html,
         "texte_visible": suivi_goldunion._texte_visible, "controle_nap": baisse_google.controle_nap, "verifier_annuaires": verifier_annuaires, "lire_page": baisse_google.lire_page,
         "grille": lambda nom, mot, lat, lng, taille: audit_prospect.grille_positions_prospect(nom, mot, lat, lng, taille_grille=taille),
-        "interroger_ia": baisse_google.interroger_moteur, "analyser_reponse": ia_visibilite.analyser_reponse, "synthese_ia": synthese_ia,
+        "interroger_ia": interroger_ia, "analyser_reponse": ia_visibilite.analyser_reponse, "synthese_ia": synthese_ia, "mentions": geo_citable.chercher_mentions,
     }
 
 
@@ -623,6 +679,8 @@ def collecter(entree: dict, outils: dict = None, progression=lambda pct, message
     avancement = {"fait": 0}
     verrou = threading.Lock()
     etapes = [("positions", "Position sur la carte"), ("site", "Site web"), ("annuaires", "Annuaires")] + ([("ia", "Réponses de ChatGPT et Gemini")] if entree.get("ia", True) else [])
+    if entree.get("ia", True) and "mentions" in outils:
+        etapes.append(("mentions", "Mentions sur d'autres sites"))
 
     def executer_etape(nom_etape):
         nom, libelle = nom_etape
@@ -630,9 +688,12 @@ def collecter(entree: dict, outils: dict = None, progression=lambda pct, message
             if nom == "positions":
                 valeur = collecter_positions(fiche, donnees["mots_cles"], entree.get("taille_grille") or 3, outils) if donnees["mots_cles"] else {"releves": [], "erreur": "Aucun mot-clé."}
             elif nom == "site":
-                valeur = collecter_site(fiche, outils) if fiche.get("site_web") else None
+                valeur = collecter_site(fiche, outils, ville) if fiche.get("site_web") else None
             elif nom == "annuaires":
                 valeur = collecter_annuaires(fiche, ville, outils)
+            elif nom == "mentions":
+                domaine = (urlparse(geo_url(fiche.get("site_web") or "")).netloc or "").lower().removeprefix("www.") if fiche.get("site_web") else ""
+                valeur = outils["mentions"](noms_recherche(fiche)[0], ville, domaine)
             else:
                 valeur = collecter_ia(fiche, ville, outils, entree.get("questions_ia"))
             donnees[nom] = valeur

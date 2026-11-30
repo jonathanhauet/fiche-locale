@@ -71,6 +71,9 @@
   .af-reponse details { font-size: 0.88rem; margin-top: 0.3rem; }
   .af-reponse summary { cursor: pointer; color: var(--accent); }
   .af-puces { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.3rem; }
+  .af-recherches { margin: 0.4rem 0 0; padding-left: 1.1rem; color: var(--texte); }
+  .af-recherches li { margin: 0.25rem 0; overflow-wrap: anywhere; }
+  .af-recherches a { color: var(--lien, var(--texte)); }
   .af-puce { font-size: 0.8rem; border: 1px solid var(--carte-bordure); border-radius: 999px; padding: 0.1rem 0.6rem; color: var(--texte); background: var(--carte); }
   .af-liste { margin: 0.3rem 0 0; padding-left: 1.1rem; }
   .af-liste li { margin-bottom: 0.4rem; }
@@ -207,6 +210,26 @@
     <section class="af-carte"><h3>Sites que les IA ont consultés pour répondre</h3><p class="af-sous">Pour être cité, il faut être présent et cohérent sur ces sources.</p>
       <div class="af-puces">{% for d in ia.domaines[:12] %}<span class="af-puce">{{ d.domaine }}{% if d.nb > 1 %} ×{{ d.nb }}{% endif %}</span>{% endfor %}</div></section>
     {% endif %}
+    {% if ia.recherches %}
+    <section class="af-carte"><h3>Ce que les IA ont cherché pour répondre</h3>
+      <p class="af-sous">Avant de répondre, ChatGPT et Gemini lancent leurs propres recherches sur le web. Chacune est une question à laquelle le site (ou les sites qui parlent de l'entreprise) doit répondre clairement.</p>
+      <ul class="af-recherches">{% for r in ia.recherches[:12] %}<li>« {{ r.requete }} » <span class="af-sous">{{ r.moteurs|join(', ') }}{% if r.nb > 1 %} · {{ r.nb }} fois{% endif %}</span></li>{% endfor %}</ul></section>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% set m = donnees.mentions %}
+  {% if m and not m.erreur %}
+  <h2>Où parle-t-on de l'entreprise ?</h2>
+  <p class="af-sous">Recherche Google « {{ m.requete }} », 30 premiers résultats, sans le site de l'entreprise. Les IA croisent ces sources : une mention, même sans lien, compte.</p>
+  <div class="af-ia">
+    {% for cle, titre in (('presse', 'Presse et médias'), ('forums', 'Forums et Reddit'), ('videos', 'Vidéos (YouTube…)'), ('autres', 'Autres sites (blogs, partenaires…)'), ('annuaires', 'Annuaires et sites d\'avis'), ('reseaux', 'Réseaux sociaux')) %}
+    {% set liste = m.get(cle) or [] %}
+    <section class="af-carte"><h3>{{ titre }} <span class="af-etiquette {{ 'af-oui' if liste else 'af-non' }}">{{ liste|length }}</span></h3>
+      {% if liste %}<ul class="af-recherches">{% for x in liste[:6] %}<li><a href="{{ x.url }}" target="_blank" rel="noopener nofollow">{{ x.titre }}</a> <span class="af-sous">{{ x.domaine }}</span></li>{% endfor %}</ul>
+      {% else %}<p class="af-sous">Aucune page trouvée.</p>{% endif %}
+    </section>
+    {% endfor %}
   </div>
   {% endif %}
 
