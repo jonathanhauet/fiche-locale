@@ -38,7 +38,7 @@ GRAS, NORMAL, SERIF = "Poppins-Bold.ttf", "Poppins-Regular.ttf", "DMSerifDisplay
 CREME = (250, 244, 235)
 GOOGLE_BORD_CLAIR = (218, 220, 224)
 GOOGLE_BLEU, GOOGLE_ROUGE, GOOGLE_JAUNE, GOOGLE_VERT = personnage.GOOGLE_BLEU, personnage.GOOGLE_ROUGE, personnage.GOOGLE_JAUNE, personnage.GOOGLE_VERT
-STYLES = ("", "google")                  # "" : couleurs du client sur fond sombre ; "google" : fond blanc et palette Google
+STYLES = ("", "clair", "google")         # "" : couleurs du client sur fond sombre ; "clair" : fond creme aux couleurs du client ; "google" : fond blanc et palette Google
 _REMPLACE_SERIF = False                  # vrai pendant un rendu « google » (voir Contexte)
 
 
@@ -139,8 +139,45 @@ def luminance(rgb: tuple) -> float:
     return (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255
 
 
+def contraste(a: tuple, b: tuple) -> float:
+    """Rapport de contraste WCAG entre deux couleurs (1 a 21) : 3 suffit pour un bouton ou un gros titre, 4,5 pour du texte courant."""
+    def lum(c):
+        canaux = [v / 255 for v in c[:3]]
+        canaux = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in canaux]
+        return 0.2126 * canaux[0] + 0.7152 * canaux[1] + 0.0722 * canaux[2]
+    claire, sombre = sorted((lum(a), lum(b)), reverse=True)
+    return (claire + 0.05) / (sombre + 0.05)
+
+
+def lisible_sur(couleur: tuple, fond: tuple, minimum: float = 3.0) -> tuple:
+    """La couleur, eclaircie (fond sombre) ou assombrie (fond clair) juste assez pour ressortir sur ce fond."""
+    cible = (255, 255, 255) if luminance(fond) < 0.5 else (0, 0, 0)
+    part = 0.0
+    while contraste(melanger(couleur, cible, part), fond) < minimum and part < 1:
+        part = round(part + 0.04, 2)
+    return melanger(couleur, cible, part)
+
+
+def accent_lisible(candidats: list, fond: tuple, minimum: float = 3.0) -> tuple:
+    """Premiere couleur de la charte qui ressort sur le fond ; sinon la principale, eclaircie ou assombrie juste assez."""
+    for couleur in candidats:
+        if contraste(couleur, fond) >= minimum:
+            return couleur
+    return lisible_sur(candidats[0], fond, minimum)
+
+
+def encre_sur(couleur: tuple) -> tuple:
+    """Texte pose sur un aplat de cette couleur : blanc ou presque noir, celui qui contraste le plus."""
+    return (255, 255, 255) if contraste((255, 255, 255), couleur) >= contraste((17, 17, 17), couleur) else (17, 17, 17)
+
+
 def theme(charte: dict, style: str = "") -> dict:
-    """Palette de la video a partir de la charte du montage (couleur principale = accent, fond tres sombre teinte de cette couleur) ; style « google » : fond blanc, bleu, rouge, jaune, vert."""
+    """
+    Palette de la video a partir de la charte du montage. Par defaut : fond tres sombre teinte de la couleur principale. « clair » : fond creme teinte
+    de la couleur principale, texte dans la couleur du client si elle est assez foncee (marques foncees). « google » : fond blanc, bleu, rouge, jaune, vert.
+    L'accent (surlignage, boutons, pastilles) est toujours choisi pour ressortir sur le fond : une marque bleu nuit sur fond sombre prend sa couleur
+    secondaire, ou une version eclaircie.
+    """
     if style == "google":
         return {
             "fond": (255, 255, 255), "fond2": (248, 249, 250), "carte": (241, 243, 244), "texte": (32, 33, 36), "texte2": (95, 99, 104), "texte3": (154, 160, 166),
@@ -149,13 +186,27 @@ def theme(charte: dict, style: str = "") -> dict:
         }
     principale = tuple(int(charte["principale"][i:i + 2], 16) for i in (1, 3, 5))
     secondaire = tuple(int(charte["secondaire"][i:i + 2], 16) for i in (1, 3, 5))
+    if style == "clair":
+        papier = (250, 248, 244)
+        fond = melanger(principale, papier, 0.96)
+        texte = principale if contraste(principale, fond) >= 7 else (24, 24, 30)
+        accent = accent_lisible([principale, secondaire], fond)
+        return {
+            "fond": fond, "fond2": melanger(principale, papier, 0.86), "carte": (255, 255, 255), "texte": texte,
+            "texte2": lisible_sur(melanger(texte, fond, 0.28), fond, 5.0), "texte3": lisible_sur(melanger(texte, fond, 0.42), fond, 4.5),
+            "accent": accent, "accent2": secondaire if contraste(secondaire, fond) >= 1.6 else accent,
+            "accent_texte": lisible_sur(accent, fond, 4.5), "sur_accent": encre_sur(accent), "marque_hab": lisible_sur(melanger(texte, fond, 0.3), fond, 4.5),
+            "google": False, "points": None, "clair": True,
+        }
     sombre = (9, 8, 9)
+    fond = melanger(principale, sombre, 0.92)
+    accent = accent_lisible([principale, secondaire], fond)
     return {
-        "fond": melanger(principale, sombre, 0.92), "fond2": melanger(principale, sombre, 0.80), "carte": melanger(principale, sombre, 0.86),
-        "texte": CREME, "accent": principale, "accent2": secondaire,
-        "accent_texte": principale if luminance(principale) > 0.55 else melanger(principale, (255, 255, 255), 0.45),
-        "sur_accent": (17, 17, 17) if luminance(principale) > 0.5 else (255, 255, 255),
-        "texte2": (214, 204, 194), "texte3": (190, 180, 170), "marque_hab": melanger(principale, (255, 255, 255), 0.35), "google": False, "points": None,
+        "fond": fond, "fond2": melanger(principale, sombre, 0.80), "carte": melanger(principale, sombre, 0.86),
+        "texte": CREME, "accent": accent, "accent2": secondaire if contraste(secondaire, fond) >= 1.6 else accent,
+        "accent_texte": lisible_sur(accent, fond, 4.5),
+        "sur_accent": encre_sur(accent),
+        "texte2": (214, 204, 194), "texte3": (190, 180, 170), "marque_hab": lisible_sur(melanger(principale, (255, 255, 255), 0.35), fond, 4.5), "google": False, "points": None,
     }
 
 
@@ -294,6 +345,7 @@ class Contexte:
         self.google = style == "google"
         _REMPLACE_SERIF = self.google                  # un seul rendu a la fois : le reglage vaut pour toute la video
         self.t = theme(charte, style)
+        self.clair = bool(self.t.get("clair"))         # style clair aux couleurs du client : memes precautions que le fond blanc du style Google
         self.marque, self.ville = marque, ville
         self.images, self.logo = list(images or []), logo
         self._fonds = {}
@@ -1033,8 +1085,8 @@ def _bulle(ctx: Contexte, image: Image.Image, texte_img: Image.Image, x: int, y:
     ImageDraw.Draw(ombre).rounded_rectangle((marge, marge + ctx.px(10), marge + l, marge + h + ctx.px(10)), radius=ctx.px(48), fill=(0, 0, 0, 90))
     calque = Image.alpha_composite(calque, ombre.filter(ImageFilter.GaussianBlur(ctx.px(14))))
     d = ImageDraw.Draw(calque)
-    papier = (255, 255, 255) if ctx.google else CREME
-    d.rounded_rectangle((marge, marge, marge + l, marge + h), radius=ctx.px(48), fill=papier + (255,), outline=GOOGLE_BORD_CLAIR + (255,) if ctx.google else None, width=max(2, ctx.px(4)))
+    papier = (255, 255, 255) if (ctx.google or ctx.clair) else CREME
+    d.rounded_rectangle((marge, marge, marge + l, marge + h), radius=ctx.px(48), fill=papier + (255,), outline=GOOGLE_BORD_CLAIR + (255,) if (ctx.google or ctx.clair) else None, width=max(2, ctx.px(4)))
     px_, py_ = pointe[0] - x + marge, pointe[1] - y + marge
     cx = max(marge + ctx.px(70), min(px_, marge + l - ctx.px(70)))
     if px_ < marge or px_ > marge + l:                                 # personnage a cote de la bulle : pointe sur le cote
@@ -1551,7 +1603,7 @@ def scene_personnage(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         perso.info["tete"], perso.info["main"] = (perso_info["tete"][0] * sx, perso_info["tete"][1] * sy), (perso_info["main"][0] * sx, perso_info["main"][1] * sy)
     ombre_rayon = int(unite * 190 * (1 - 0.35 * borne(p["saut"] / 80)))
     ombre = Image.new("RGBA", (ombre_rayon * 2, ombre_rayon // 2), (0, 0, 0, 0))
-    ImageDraw.Draw(ombre).ellipse((0, 0, ombre_rayon * 2 - 1, ombre_rayon // 2 - 1), fill=(0, 0, 0, 34 if ctx.google else 110))
+    ImageDraw.Draw(ombre).ellipse((0, 0, ombre_rayon * 2 - 1, ombre_rayon // 2 - 1), fill=(0, 0, 0, 34 if (ctx.google or ctx.clair) else 110))
     coller(image, ombre, int(sortie_x - ombre_rayon), pieds[1] - ombre_rayon // 5, borne(t / 0.3))
     origine = (sortie_x - personnage.PIEDS[0] * unite * sx, pieds[1] - personnage.PIEDS[1] * unite * sy)
     coller(image, perso, int(origine[0]), int(origine[1]), borne(t / 0.15))
@@ -1595,7 +1647,7 @@ def scene_personnage(ctx: Contexte, sc: dict, t: float) -> Image.Image:
             y = tete[1] - unite * 120 + age * ctx.px(380 + (i % 5) * 60) - ctx.px(420) * (1 - borne(age / 0.5)) ** 2
             if y > ctx.h * 0.86:
                 continue
-            couleur = ctx.t["points"][i % 4] if ctx.google else (ctx.t["accent"], ctx.t["accent2"], CREME)[i % 3]
+            couleur = ctx.t["points"][i % 4] if ctx.google else (ctx.t["accent"], ctx.t["accent2"], ctx.t["texte"] if ctx.clair else CREME)[i % 3]
             r = ctx.px(9 + (i % 3) * 3)
             d.rectangle((x - r, y - r / 2, x + r, y + r / 2), fill=couleur)
     if action == "reflechit":                                          # points d'interrogation
@@ -1834,7 +1886,7 @@ def habillage(ctx: Contexte, image: Image.Image, avancement: float, numero: int,
     etiquette(ctx, image, f"× {ctx.marque} ×" if ctx.marque else "", marge, ctx.px(70), ctx.t["sur_accent"] if sur_accent else ctx.t["marque_hab"], 30)
     y = ctx.h - ctx.px(96)
     d = ImageDraw.Draw(image)
-    d.rounded_rectangle((marge, y, ctx.l - marge, y + 4), radius=2, fill=(GOOGLE_BORD_CLAIR if ctx.google and not sur_accent else melanger(couleur, (0, 0, 0), 0.7)))
+    d.rounded_rectangle((marge, y, ctx.l - marge, y + 4), radius=2, fill=(GOOGLE_BORD_CLAIR if (ctx.google or ctx.clair) and not sur_accent else melanger(couleur, (0, 0, 0), 0.7)))
     d.rounded_rectangle((marge, y, marge + (ctx.l - 2 * marge) * borne(avancement), y + 4), radius=2, fill=couleur)
     compteur = image_texte(f"{numero} / {total}", NORMAL, ctx.px(24), couleur, False, 0.08)
     image.paste(compteur.convert("RGB"), (ctx.l - marge - compteur.size[0] + 10, y + ctx.px(16)), compteur.getchannel("A"))

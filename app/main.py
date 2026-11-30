@@ -11014,7 +11014,7 @@ async def video_motion_apercu_scene(request: Request, db: Session = Depends(obte
     try:
         resultat = await run_in_threadpool(
             motion_video.apercu_scene, scenario, charte, format_video, index, str(donnees.get("nom") or "").strip()[:80], str(donnees.get("ville") or "").strip()[:60], sources_images, source_logo,
-            "google" if donnees.get("style") == "google" else "", tete_bd, polices,
+            (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""), tete_bd, polices,
         )
     except motion_video.ErreurMotion as erreur:
         return JSONResponse({"erreur": str(erreur)}, status_code=409)
@@ -11090,7 +11090,7 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
         scene_couverture = 0
     titre_archive = " ".join(str(donnees.get("titre") or donnees.get("nom") or "Vidéo motion design").split())[:150]
     meta_archive = {"legende": str(donnees.get("legende") or "")[:3000], "scenes": scenario["scenes"][:12], "couleurs": [charte["principale"], charte["secondaire"]],
-                    "nom": str(donnees.get("nom") or "")[:80], "ville": str(donnees.get("ville") or "")[:60], "source": "motion_design", "style": "google" if donnees.get("style") == "google" else "", "voix": voix_off["voix"] if voix_off else ""}
+                    "nom": str(donnees.get("nom") or "")[:80], "ville": str(donnees.get("ville") or "")[:60], "source": "motion_design", "style": (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""), "voix": voix_off["voix"] if voix_off else ""}
 
     def archiver(chemin_video: str, duree_video: float) -> dict:
         with open(chemin_video, "rb") as fichier:
@@ -11106,7 +11106,7 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
 
     try:
         identifiant = motion_video.demarrer(scenario, charte, format_video, str(donnees.get("nom") or "").strip()[:80], str(donnees.get("ville") or "").strip()[:60],
-                                            sources_images, source_logo, url_musique, bpm, archiver, "google" if donnees.get("style") == "google" else "",
+                                            sources_images, source_logo, url_musique, bpm, archiver, (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""),
                                             **({"voix_off": voix_off} if voix_off else {}), **({"tete_bd": tete_bd} if tete_bd else {}),
                                             polices=polices, sous_titres=bool(donnees.get("sous_titres")), scene_couverture=scene_couverture)
     except motion_video.ErreurMotion as erreur:
