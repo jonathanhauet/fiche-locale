@@ -31,6 +31,13 @@ from .security import hacher_mot_de_passe, verifier_mot_de_passe
 from . import geo_technique, geocodage, google_business, google_location, google_oauth, google_performance, google_reviews, models, rank_tracking, reporting_mensuel
 
 MOTS_CLES_DEFAUT = "achat or,rachat or,vente or"
+# Un suivi par pays : chaque pays a ses reglages (lien secret, mot de passe, mots-cles dans sa langue, grille) et ses agences. Les agences d'un pays
+# « dedie » (IT) sont suivies dans son espace ; toutes les autres restent dans celui de la France (comportement d'origine).
+PAYS_SUIVIS = {
+    "FR": {"nom": "France", "mots": MOTS_CLES_DEFAUT, "langue": "fr", "hors": "hors France"},
+    "IT": {"nom": "Italie", "mots": "compro oro,vendere oro,oro usato", "langue": "it", "hors": "hors Italie"},
+}
+PAYS_DEDIES = ("IT",)
 ANCIEN_MOTS_CLES_DEFAUT = "achat or,rachat or,vente or,goldunion"           # reglage d'origine, retire : voir nettoyer_ancienne_mesure
 TAILLES_GRILLE = (1, 3, 5)                    # 1 = un seul point, a l'adresse de l'agence
 ECARTS_KM = (1.0, 2.0, 5.0)
@@ -49,14 +56,39 @@ _dernier_geocodage = [0.0]
 
 # ---------- reglages
 
-def lire_parametre(db) -> "models.ParametreSuiviGoldUnion":
-    """Ligne de reglages (creee au premier appel)."""
-    parametre = db.query(models.ParametreSuiviGoldUnion).first()
+def pays_valide(pays) -> str:
+    """Code pays d'un espace de suivi (FR par defaut)."""
+    pays = (pays or "").strip().upper()
+    return pays if pays in PAYS_SUIVIS else "FR"
+
+
+def pays_espace(parametre) -> str:
+    return pays_valide(getattr(parametre, "pays", "") or "FR")
+
+
+def lire_parametre(db, pays: str = "FR") -> "models.ParametreSuiviGoldUnion":
+    """Ligne de reglages du pays (creee au premier appel). La ligne d'origine, sans pays, est celle de la France."""
+    pays = pays_valide(pays)
+    requete = db.query(models.ParametreSuiviGoldUnion)
+    parametre = requete.filter(models.ParametreSuiviGoldUnion.pays == pays).first()
+    if not parametre and pays == "FR":
+        parametre = requete.filter((models.ParametreSuiviGoldUnion.pays.is_(None)) | (models.ParametreSuiviGoldUnion.pays == "")).first()
+        if parametre:
+            parametre.pays = "FR"
+            db.commit()
     if not parametre:
-        parametre = models.ParametreSuiviGoldUnion(mots_cles=MOTS_CLES_DEFAUT, taille_grille=3, ecart_km=2.0)
+        parametre = models.ParametreSuiviGoldUnion(pays=pays, mots_cles=PAYS_SUIVIS[pays]["mots"], taille_grille=3, ecart_km=2.0)
         db.add(parametre)
         db.commit()
     return parametre
+
+
+def parametre_par_jeton(db, jeton: str):
+    """Reglages de l'espace (pays) dont c'est le lien secret, ou None."""
+    for parametre in db.query(models.ParametreSuiviGoldUnion).all():
+        if jeton_valide(parametre, jeton):
+            return parametre
+    return None
 
 
 def ids_etiquettes(parametre) -> list:
@@ -64,7 +96,7 @@ def ids_etiquettes(parametre) -> list:
 
 
 def mots_cles(parametre) -> list:
-    return [m.strip() for m in (parametre.mots_cles or MOTS_CLES_DEFAUT).split(",") if m.strip()]
+    return [m.strip() for m in (parametre.mots_cles or PAYS_SUIVIS[pays_espace(parametre)]["mots"]).split(",") if m.strip()]
 
 
 MOIS_RECENTE_MAX = 23                           # au-dela, « recente » recouvrirait « 2 ans »
@@ -139,16 +171,39 @@ def nettoyer_ancienne_mesure(connexion) -> dict:
     return bilan
 
 
-def clients_suivis(db, parametre) -> list:
+def clients_suivis(db, parametre, tous_pays: bool = False) -> list:
     """Agences suivies : celles des etiquettes choisies, sinon toutes les etiquettes dont le nom commence par « GoldUnion »."""
     ids = ids_etiquettes(parametre)
     if not ids:
         ids = [e.id for e in db.query(models.Etiquette).all() if (e.nom or "").lower().startswith("goldunion")]
     if not ids:
         return []
-    return (
+    candidats = (
         db.query(models.Client).filter(models.Client.etiquettes.any(models.Etiquette.id.in_(ids))).order_by(models.Client.nom).all()
     )
+    if tous_pays or not candidats:                       # analyses transversales (baisse Google, publicites) : toutes les agences GoldUnion
+        return candidats
+    lus = pays_lus(db, [c.id for c in candidats])
+    return [c for c in candidats if dans_espace(pays_espace(parametre), lus.get(c.id, ""))]
+
+
+_MOTIF_PAYS = re.compile(r'"pays":\s*"([A-Z]{0,3})"')
+
+
+def pays_lus(db, ids: list) -> dict:
+    """{client_id: pays lu sur la fiche Google a la derniere relecture} ("" si jamais lue)."""
+    resultat = {}
+    for client_id, donnees_json in db.query(models.SuiviAgence.client_id, models.SuiviAgence.donnees_json).filter(models.SuiviAgence.client_id.in_(ids or [0])).all():
+        trouve = _MOTIF_PAYS.search(donnees_json or "")
+        resultat[client_id] = trouve.group(1) if trouve else ""
+    return resultat
+
+
+def dans_espace(pays: str, pays_agence: str) -> bool:
+    """Une agence d'un pays dedie (IT) est suivie dans son espace ; toutes les autres (dont celles pas encore lues) dans celui de la France."""
+    if pays in PAYS_DEDIES:
+        return pays_agence == pays
+    return pays_agence not in PAYS_DEDIES
 
 
 def nouveau_jeton() -> str:
@@ -569,15 +624,18 @@ def _mesure_avec_reprises(mesure, *arguments, essais: int = 3):
             time.sleep(1.5 * (numero + 1))
 
 
-def mesurer_positions(donnees: dict, nom_agence: str, mots: list, taille: int = 3, ecart: float = 2.0, mesure=None) -> dict:
+def mesurer_positions(donnees: dict, nom_agence: str, mots: list, taille: int = 3, ecart: float = 2.0, mesure=None, pays: str = "FR") -> dict:
     """
     Position naturelle de l'agence pour chaque mot-cle + ville, en chaque point d'une grille taille x taille (ecart en km entre points) centree sur la
     fiche. Resultat : {"mots": {mot: [position ou None, ...]}, "concurrents": {mot: [[fiches devant l'agence], ...]}} (points de la grille du sud-ouest au
-    nord-est). Agences hors France : non mesurees.
+    nord-est). Agences d'un autre pays que celui de l'espace : non mesurees. Les recherches sont faites dans la langue du pays.
     """
-    mesure = mesure or (lambda mot, la, lo, nom: rank_tracking.verifier_position(mot, la, lo, nom, profondeur=PROFONDEUR_CONCURRENTS))
+    pays = pays_valide(pays)
+    langue = PAYS_SUIVIS[pays]["langue"]
+    options = {} if langue == "fr" else {"langue": langue}       # francais : appel identique a l'origine
+    mesure = mesure or (lambda mot, la, lo, nom: rank_tracking.verifier_position(mot, la, lo, nom, profondeur=PROFONDEUR_CONCURRENTS, **options))
     base = {"maj": datetime.utcnow().isoformat(timespec="seconds"), "taille": taille, "ecart_km": ecart}
-    if (donnees.get("pays") or "FR") != "FR":
+    if (donnees.get("pays") or "FR") != pays:
         return {**base, "mots": {}, "non_applicable": True}
     if donnees.get("erreur") and not donnees.get("adresse"):
         return {**base, "mots": {}, "erreur": "Fiche Google illisible à la dernière relecture : positions non mesurées."}
@@ -641,19 +699,21 @@ def lire_demande_ponctuelle(formulaire: dict, ville_agence: str = "") -> dict:
     return {"mots": mots, "taille": taille, "ecart": round(ecart, 2), "ville": ville, "requetes": requetes}
 
 
-def mesurer_ponctuel(donnees: dict, nom_agence: str, demande: dict, mesure=None, travailleurs: int = 6) -> dict:
+def mesurer_ponctuel(donnees: dict, nom_agence: str, demande: dict, mesure=None, travailleurs: int = 6, pays: str = "FR") -> dict:
     """
     Mesure ponctuelle (rien n'est enregistre) : meme principe que mesurer_positions, avec la recherche exacte au choix et les points interroges en parallele.
     Resultat : {"mots": {recherche: [position ou None, ...]}, "concurrents": {...}, "taille", "ecart_km", "centre", "requetes"} ou {"erreur"}.
     """
-    mesure = mesure or (lambda q, la, lo, nom: rank_tracking.verifier_position(q, la, lo, nom, profondeur=PROFONDEUR_CONCURRENTS))
+    pays = pays_valide(pays)
+    options = {} if PAYS_SUIVIS[pays]["langue"] == "fr" else {"langue": PAYS_SUIVIS[pays]["langue"]}
+    mesure = mesure or (lambda q, la, lo, nom: rank_tracking.verifier_position(q, la, lo, nom, profondeur=PROFONDEUR_CONCURRENTS, **options))
     lat, lng = donnees.get("lat"), donnees.get("lng")
     if donnees.get("erreur") and not donnees.get("adresse"):
         return {"erreur": "Fiche Google illisible à la dernière relecture : relancez d'abord une relecture de cette agence."}
     if lat is None or lng is None:
         return {"erreur": "Adresse de la fiche non localisable (coordonnées introuvables) : relancez une relecture de cette agence."}
-    if (donnees.get("pays") or "FR") != "FR":
-        return {"erreur": "Agence hors France : positions non mesurées."}
+    if (donnees.get("pays") or "FR") != pays:
+        return {"erreur": f"Agence {PAYS_SUIVIS[pays]['hors']} : positions non mesurées."}
     points = rank_tracking.generer_points_grille(lat, lng, demande["taille"], demande["ecart"])
     recherches = [(f"{mot} {demande['ville']}".strip(), mot) for mot in demande["mots"]]
     taches = [(libelle, p) for libelle, _ in recherches for p in points]
@@ -700,7 +760,7 @@ def mesure_a_jour(positions: dict, mois: str = None) -> bool:
     return bool(historique) and historique[-1].get("mois") == mois
 
 
-def raison_non_mesurable(donnees: dict) -> str:
+def raison_non_mesurable(donnees: dict, pays: str = "FR") -> str:
     """Pourquoi une agence ne peut pas etre mesuree (vide si elle peut l'etre ; une agence pas encore relue est consideree mesurable)."""
     if not donnees:
         return ""
@@ -709,8 +769,8 @@ def raison_non_mesurable(donnees: dict) -> str:
         return "fiche non reliée"
     if not donnees.get("adresse"):
         return "fiche illisible à la dernière relecture"
-    if (donnees.get("pays") or "FR") != "FR":
-        return "hors France"
+    if (donnees.get("pays") or "FR") != pays_valide(pays):
+        return PAYS_SUIVIS[pays_valide(pays)]["hors"]
     if not donnees.get("ville"):
         return "ville introuvable sur la fiche"
     if donnees.get("lat") is None or donnees.get("lng") is None:
@@ -718,14 +778,14 @@ def raison_non_mesurable(donnees: dict) -> str:
     return ""
 
 
-def diagnostic_mesure(entrees: list, mots: list, taille: int, mois: str = None) -> dict:
+def diagnostic_mesure(entrees: list, mots: list, taille: int, mois: str = None, pays: str = "FR") -> dict:
     """
     Avant de payer une mesure : quelles agences seront mesurees, lesquelles ne le seront pas (et pourquoi), combien de requetes et quel cout, et combien
     d'agences resteraient a mesurer pour une simple reprise. Les agences pas encore relues sont comptees (elles sont lues avant d'etre mesurees).
     """
     mesurables, a_mesurer, exclues = 0, 0, []
     for e in entrees:
-        raison = raison_non_mesurable(e["donnees"])
+        raison = raison_non_mesurable(e["donnees"], pays)
         if raison:
             exclues.append((e["client"].nom, raison, (e["donnees"].get("erreur") or "")[:240] if raison.startswith("fiche illisible") else ""))
             continue
@@ -918,9 +978,9 @@ def libelle_date_ouverture(valeur: str) -> str:
     return ""
 
 
-def lignes(db, parametre) -> list:
+def lignes(db, parametre, tous_pays: bool = False) -> list:
     """Une entree par agence suivie : {"client", "donnees", "positions", "pos", "avis", "maj_le", "problemes"}, triee par nom."""
-    clients = clients_suivis(db, parametre)
+    clients = clients_suivis(db, parametre, tous_pays)
     suivis = {s.client_id: s for s in db.query(models.SuiviAgence).filter(models.SuiviAgence.client_id.in_([c.id for c in clients] or [0])).all()}
     resultat = []
     for client in clients:
@@ -969,11 +1029,11 @@ def _noms_groupes(travaux_identifiants: dict) -> dict:
     return resultat
 
 
-def _noter(session_factory, **champs):
+def _noter(session_factory, espace: str = "FR", **champs):
     with _verrou_ecriture:
         db = session_factory()
         try:
-            parametre = lire_parametre(db)
+            parametre = lire_parametre(db, espace)
             for cle, valeur in champs.items():
                 setattr(parametre, cle, valeur)
             db.commit()
@@ -1024,19 +1084,20 @@ def est_en_cours(parametre) -> bool:
     return bool(parametre and parametre.statut == "en_cours" and parametre.maj_demarree_le and datetime.utcnow() - parametre.maj_demarree_le < DUREE_MAX_MAJ)
 
 
-def rafraichir(session_factory, avec_positions: bool = False, seulement_positions: bool = False, client_id: int = None, seulement_manquantes: bool = False) -> bool:
+def rafraichir(session_factory, avec_positions: bool = False, seulement_positions: bool = False, client_id: int = None, seulement_manquantes: bool = False, pays: str = "FR") -> bool:
     """
     Relit les fiches et les avis (et mesure les positions si demande). Renvoie False si une mise a jour est deja en cours.
     client_id : ne traiter que cette agence (les autres gardent leurs donnees, et les dates de derniere mise a jour generales ne changent pas).
     seulement_manquantes : ne mesurer que les agences sans mesure complete de ce mois-ci (reprise d'une analyse interrompue, sans repayer les autres).
     A lancer dans un fil (voir lancer) : l'etat d'avancement est ecrit dans ParametreSuiviGoldUnion.
     """
+    pays = pays_valide(pays)
     if not _verrou.acquire(blocking=False):
         return False
     try:
         db = session_factory()
         try:
-            parametre = lire_parametre(db)
+            parametre = lire_parametre(db, pays)
             parametre.statut, parametre.message, parametre.maj_demarree_le = "en_cours", "Préparation…", datetime.utcnow()
             db.commit()
             mots, taille, ecart = mots_cles(parametre), taille_grille(parametre), ecart_km(parametre)
@@ -1058,9 +1119,9 @@ def rafraichir(session_factory, avec_positions: bool = False, seulement_position
         total = len(travaux)
         if not total:
             if client_id is not None:
-                _noter(session_factory, statut="ok", message="Agence introuvable parmi les agences suivies.")
+                _noter(session_factory, espace=pays, statut="ok", message="Agence introuvable parmi les agences suivies.")
                 return True
-            _noter(session_factory, statut="ok", message="Aucune agence suivie : choisissez les étiquettes GoldUnion dans les réglages.", derniere_maj=datetime.utcnow())
+            _noter(session_factory, espace=pays, statut="ok", message="Aucune agence suivie : choisissez les étiquettes GoldUnion dans les réglages.", derniere_maj=datetime.utcnow())
             return True
 
         resultats = {}
@@ -1075,28 +1136,28 @@ def rafraichir(session_factory, avec_positions: bool = False, seulement_position
                 _enregistrer_agence(session_factory, travail["client_id"], donnees=resultats[travail["client_id"]], lat_cache=travail.get("lat_cache"))
                 faits[0] += 1
                 if faits[0] % 10 == 0:
-                    _noter(session_factory, message=f"Lecture des fiches : {faits[0]}/{total}")
+                    _noter(session_factory, espace=pays, message=f"Lecture des fiches : {faits[0]}/{total}")
 
             with ThreadPoolExecutor(max_workers=NB_LECTURES_PARALLELES) as pool:
                 list(pool.map(lire, travaux))
         donnees_finales = {t["client_id"]: resultats.get(t["client_id"]) or anciennes.get(t["client_id"], {}) for t in travaux}
 
         positions = {}
-        a_mesurer = [t for t in travaux if not raison_non_mesurable(donnees_finales.get(t["client_id"])) and (not seulement_manquantes or not mesure_a_jour(anciennes_positions.get(t["client_id"])))]
+        a_mesurer = [t for t in travaux if not raison_non_mesurable(donnees_finales.get(t["client_id"]), pays) and (not seulement_manquantes or not mesure_a_jour(anciennes_positions.get(t["client_id"])))]
         # les agences non mesurables passent aussi (sans aucune requete payante) pour que la page explique pourquoi ; pas en reprise
-        a_traiter = a_mesurer if seulement_manquantes else a_mesurer + [t for t in travaux if raison_non_mesurable(donnees_finales.get(t["client_id"]))]
+        a_traiter = a_mesurer if seulement_manquantes else a_mesurer + [t for t in travaux if raison_non_mesurable(donnees_finales.get(t["client_id"]), pays)]
         if avec_positions or seulement_positions:
             if not rank_tracking.identifiants_configures():
-                _noter(session_factory, message="Positions non mesurées : identifiants DataForSEO manquants.")
+                _noter(session_factory, espace=pays, message="Positions non mesurées : identifiants DataForSEO manquants.")
             else:
                 faits = [0]
 
                 def mesurer(travail):
-                    positions[travail["client_id"]] = mesurer_positions(donnees_finales.get(travail["client_id"]) or {}, travail["nom"], mots, taille, ecart)
+                    positions[travail["client_id"]] = mesurer_positions(donnees_finales.get(travail["client_id"]) or {}, travail["nom"], mots, taille, ecart, **({} if pays == "FR" else {"pays": pays}))
                     _enregistrer_agence(session_factory, travail["client_id"], positions=positions[travail["client_id"]], anciennes_positions=anciennes_positions.get(travail["client_id"]))
                     faits[0] += 1
                     if faits[0] % 5 == 0:
-                        _noter(session_factory, message=f"Positions : {faits[0]}/{len(a_traiter)} agences")
+                        _noter(session_factory, espace=pays, message=f"Positions : {faits[0]}/{len(a_traiter)} agences")
 
                 with ThreadPoolExecutor(max_workers=NB_MESURES_PARALLELES) as pool:
                     list(pool.map(mesurer, a_traiter))
@@ -1104,7 +1165,7 @@ def rafraichir(session_factory, avec_positions: bool = False, seulement_position
         db = session_factory()
         try:
             maintenant = datetime.utcnow()                    # les agences ont deja ete enregistrees une a une (voir _enregistrer_agence)
-            parametre = lire_parametre(db)
+            parametre = lire_parametre(db, pays)
             illisibles = sum(1 for r in resultats.values() if r.get("erreur") and not r.get("adresse"))
             echecs_positions = sum(1 for p in positions.values() if p.get("erreur"))
             parametre.statut = "ok"
@@ -1122,7 +1183,7 @@ def rafraichir(session_factory, avec_positions: bool = False, seulement_position
         return True
     except Exception as erreur:
         try:
-            _noter(session_factory, statut="erreur", message=f"Échec de la mise à jour : {str(erreur)[:200]}")
+            _noter(session_factory, espace=pays, statut="erreur", message=f"Échec de la mise à jour : {str(erreur)[:200]}")
         except Exception:
             pass
         return True
@@ -1130,15 +1191,15 @@ def rafraichir(session_factory, avec_positions: bool = False, seulement_position
         _verrou.release()
 
 
-def lancer(session_factory, avec_positions: bool = False, seulement_positions: bool = False, client_id: int = None, seulement_manquantes: bool = False) -> bool:
-    """Demarre la mise a jour (de toutes les agences, ou d'une seule) dans un fil. False si une mise a jour est deja en cours."""
+def lancer(session_factory, avec_positions: bool = False, seulement_positions: bool = False, client_id: int = None, seulement_manquantes: bool = False, pays: str = "FR") -> bool:
+    """Demarre la mise a jour (de toutes les agences du pays, ou d'une seule) dans un fil. False si une mise a jour est deja en cours."""
     db = session_factory()
     try:
-        if est_en_cours(lire_parametre(db)):
-            return False
+        if any(est_en_cours(p) for p in db.query(models.ParametreSuiviGoldUnion).all()) or est_en_cours(lire_parametre(db, pays)):
+            return False                              # un seul fil a la fois, tous pays confondus (voir _verrou)
     finally:
         db.close()
-    threading.Thread(target=rafraichir, args=(session_factory, avec_positions, seulement_positions, client_id, seulement_manquantes), daemon=True).start()
+    threading.Thread(target=rafraichir, args=(session_factory, avec_positions, seulement_positions, client_id, seulement_manquantes, pays), daemon=True).start()
     return True
 
 

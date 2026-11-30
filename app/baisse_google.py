@@ -582,7 +582,7 @@ def etat_annuaire(annuaires: dict, ident: str) -> dict:
 
 def lignes_baisse(db, parametre) -> list:
     """Une entree par agence suivie, avec tout ce qui a ete releve."""
-    clients = suivi_goldunion.clients_suivis(db, parametre)
+    clients = suivi_goldunion.clients_suivis(db, parametre, tous_pays=True)
     ids = [c.id for c in clients] or [0]
     suivis = {s.client_id: s for s in db.query(models.SuiviAgence).filter(models.SuiviAgence.client_id.in_(ids)).all()}
     baisses = {b.client_id: b for b in db.query(models.SuiviBaisse).filter(models.SuiviBaisse.client_id.in_(ids)).all()}

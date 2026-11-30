@@ -21,7 +21,7 @@
   .pt-case { flex-direction: row !important; align-items: center; gap: 0.4rem !important; }
   .pt-case input { width: auto; }
 </style>
-<p class="fil-retour"><a href="/suivi-goldunion">&larr; Retour au suivi GoldUnion</a></p>
+<p class="fil-retour"><a href="{{ url_retour }}">&larr; Retour au suivi GoldUnion</a></p>
 <div class="barre-titre"><h1>Recherche ponctuelle sur une agence</h1></div>
 <p class="texte-discret">
   Mesure la position d'<strong>une</strong> agence pour les mots-clés, la grille et l'écart que vous choisissez ici. Le résultat s'affiche tout de suite et
@@ -32,7 +32,7 @@
 {% if erreur %}<div class="bandeau-erreur">{{ erreur }}</div>{% endif %}
 {% if not dataforseo_configure %}<div class="bandeau-info">DataForSEO n'est pas configuré : la mesure des positions est indisponible.</div>{% endif %}
 
-<form class="formulaire" method="post" action="/suivi-goldunion/ponctuel" id="formulaire-ponctuel">
+<form class="formulaire" method="post" action="/suivi-goldunion/ponctuel" id="formulaire-ponctuel"><input type="hidden" name="pays" value="{{ pays }}">
   <div class="pt-ligne">
     <label>Agence
       <select name="client_id" required id="pt-agence">

@@ -1483,11 +1483,12 @@ class SuiviBaisse(Base):
 
 
 class ParametreSuiviGoldUnion(Base):
-    """Reglages du suivi GoldUnion : lien secret de la page des responsables, agences suivies, groupe Google attendu, mots-cles. Une seule ligne."""
+    """Reglages du suivi GoldUnion d'un pays : lien secret de la page des responsables, agences suivies, groupe Google attendu, mots-cles. Une ligne par pays."""
 
     __tablename__ = "parametre_suivi_goldunion"
 
     id = Column(Integer, primary_key=True)
+    pays = Column(String, default="FR")                        # un suivi par pays (voir suivi_goldunion.PAYS_SUIVIS)
     token = Column(String, default="")                         # vide = page desactivee
     etiquette_ids = Column(String, default="")                 # vide = toutes les etiquettes dont le nom commence par « GoldUnion »
     groupe_attendu = Column(String, default="")                # morceau du nom du groupe Google attendu (vide = pas de controle)

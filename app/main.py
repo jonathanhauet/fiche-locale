@@ -212,6 +212,9 @@ def _migrer_vers_multi_comptes():
                 connexion.execute(text("ALTER TABLE parametre_suivi_goldunion ADD COLUMN mot_de_passe_hash VARCHAR DEFAULT ''"))
             if "mois_agence_recente" not in colonnes_suivi:
                 connexion.execute(text("ALTER TABLE parametre_suivi_goldunion ADD COLUMN mois_agence_recente INTEGER DEFAULT 6"))
+            if "pays" not in colonnes_suivi:                     # un suivi par pays (voir suivi_goldunion.PAYS_SUIVIS) : la ligne existante est la France
+                connexion.execute(text("ALTER TABLE parametre_suivi_goldunion ADD COLUMN pays VARCHAR DEFAULT 'FR'"))
+                connexion.execute(text("UPDATE parametre_suivi_goldunion SET pays = 'FR' WHERE pays IS NULL OR pays = ''"))
 
     if "enregistrements" in inspecteur.get_table_names():
         colonnes_enregistrements = {c["name"] for c in inspecteur.get_columns("enregistrements")}
@@ -797,6 +800,9 @@ planificateur.add_job(_purge_archive_quotidienne, "cron", hour=4, minute=10, tim
 # Suivi GoldUnion : fiches et avis relus chaque nuit, positions naturelles (payantes) une fois par mois.
 planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal), "cron", hour=5, minute=30, timezone="Europe/Brussels", id="suivi_goldunion_fiches")
 planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, seulement_positions=True), "cron", day=1, hour=6, minute=0, timezone="Europe/Brussels", id="suivi_goldunion_positions")
+# Suivi GoldUnion Italie : meme principe, avant celui de la France (une seule mise a jour a la fois).
+planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, pays="IT"), "cron", hour=4, minute=45, timezone="Europe/Brussels", id="suivi_goldunion_fiches_it")
+planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, seulement_positions=True, pays="IT"), "cron", day=1, hour=5, minute=5, timezone="Europe/Brussels", id="suivi_goldunion_positions_it")
 # Baisse Google : statistiques des fiches et etat des fiches (gratuits) relus chaque lundi ; les releves payants (rangs, IA, annuaires) restent lances a la main.
 planificateur.add_job(lambda: baisse_google.releve_hebdomadaire(SessionLocal), "cron", day_of_week="mon", hour=7, minute=0, timezone="Europe/Brussels", id="suivi_baisse_google")
 # Outils PDF : les documents ouverts (dossier temporaire) sont effaces au bout de quelques heures.
@@ -8045,6 +8051,22 @@ def _url_page_goldunion(request: Request, parametre) -> str:
     return f"{protocole}://{request.headers.get('host') or request.url.netloc}/goldunion/{parametre.token}"
 
 
+def _url_suivi_goldunion(pays: str, message: str = "") -> str:
+    """Page de gestion du suivi d'un pays (la France sans parametre, comme avant)."""
+    morceaux = ([f"pays={pays}"] if pays != "FR" else []) + ([f"message={quote_plus(message)}"] if message else [])
+    return "/suivi-goldunion" + ("?" + "&".join(morceaux) if morceaux else "")
+
+
+def _retour_suivi_goldunion(pays: str, message: str) -> RedirectResponse:
+    return RedirectResponse(_url_suivi_goldunion(pays, message), status_code=303)
+
+
+def _cle_session_goldunion(parametre) -> str:
+    """Mot de passe saisi : retenu par espace (la France garde la cle d'origine)."""
+    pays = suivi_goldunion.pays_espace(parametre)
+    return "goldunion" if pays == "FR" else f"goldunion_{pays}"
+
+
 def _etat_suivi_goldunion(parametre) -> dict:
     return {
         "en_cours": suivi_goldunion.est_en_cours(parametre), "statut": parametre.statut or "", "message": parametre.message or "",
@@ -8058,11 +8080,12 @@ def page_suivi_goldunion(request: Request, db: Session = Depends(obtenir_session
     redirection = rediriger_si_non_connecte(request)
     if redirection:
         return redirection
-    parametre = suivi_goldunion.lire_parametre(db)
+    pays = suivi_goldunion.pays_valide(request.query_params.get("pays"))
+    parametre = suivi_goldunion.lire_parametre(db, pays)
     etiquettes = db.query(models.Etiquette).order_by(models.Etiquette.nom).all()
     entrees = suivi_goldunion.lignes(db, parametre)
     mots = suivi_goldunion.mots_cles(parametre)
-    diag = suivi_goldunion.diagnostic_mesure(entrees, mots, suivi_goldunion.taille_grille(parametre))
+    diag = suivi_goldunion.diagnostic_mesure(entrees, mots, suivi_goldunion.taille_grille(parametre), pays=pays)
     nb_france = diag["mesurables"]
     cout = diag["cout_centimes"]
     formater = lambda c: f"{c:g} ¢" if c < 100 else f"{c / 100:.1f} $".replace(".", ",")
@@ -8074,6 +8097,7 @@ def page_suivi_goldunion(request: Request, db: Session = Depends(obtenir_session
         "mots_cles": ", ".join(mots), "cout_positions": formater(cout), "cout_reprise": formater(diag["cout_reprise_centimes"]), "diag": diag, "nb_france": nb_france,
         "mois_recente": suivi_goldunion.mois_recente(parametre), "taille_grille": suivi_goldunion.taille_grille(parametre), "ecart_km": suivi_goldunion.ecart_km(parametre), "tailles_grille": suivi_goldunion.TAILLES_GRILLE, "ecarts_km": suivi_goldunion.ECARTS_KM,
         "dataforseo_configure": rank_tracking.identifiants_configures(), "message": request.query_params.get("message", ""),
+        "pays": pays, "nom_pays": suivi_goldunion.PAYS_SUIVIS[pays]["nom"], "espaces": [(code, info["nom"]) for code, info in suivi_goldunion.PAYS_SUIVIS.items()],
     })
 
 
@@ -8083,11 +8107,12 @@ async def reglages_suivi_goldunion(request: Request, db: Session = Depends(obten
     if redirection:
         return redirection
     formulaire = await request.form()
-    parametre = suivi_goldunion.lire_parametre(db)
+    pays = suivi_goldunion.pays_valide(formulaire.get("pays"))
+    parametre = suivi_goldunion.lire_parametre(db, pays)
     parametre.etiquette_ids = ",".join(str(int(v)) for v in formulaire.getlist("etiquette_ids") if v.strip().isdigit())
     parametre.groupe_attendu = formulaire.get("groupe_attendu", "").strip()[:120]
     mots = [m.strip() for m in formulaire.get("mots_cles", "").split(",") if m.strip()][:8]
-    parametre.mots_cles = ",".join(mots) or suivi_goldunion.MOTS_CLES_DEFAUT
+    parametre.mots_cles = ",".join(mots) or suivi_goldunion.PAYS_SUIVIS[pays]["mots"]
     try:
         taille, ecart = int(formulaire.get("taille_grille", 3)), float(formulaire.get("ecart_km", 2))
     except ValueError:
@@ -8099,7 +8124,7 @@ async def reglages_suivi_goldunion(request: Request, db: Session = Depends(obten
     parametre.taille_grille = taille if taille in suivi_goldunion.TAILLES_GRILLE else 3
     parametre.ecart_km = ecart if ecart in suivi_goldunion.ECARTS_KM else 2.0
     db.commit()
-    return RedirectResponse("/suivi-goldunion?message=" + quote_plus("Réglages enregistrés."), status_code=303)
+    return _retour_suivi_goldunion(pays, "Réglages enregistrés.")
 
 
 @app.post("/suivi-goldunion/lien")
@@ -8108,7 +8133,8 @@ async def lien_suivi_goldunion(request: Request, db: Session = Depends(obtenir_s
     if redirection:
         return redirection
     formulaire = await request.form()
-    parametre = suivi_goldunion.lire_parametre(db)
+    pays = suivi_goldunion.pays_valide(formulaire.get("pays"))
+    parametre = suivi_goldunion.lire_parametre(db, pays)
     if formulaire.get("action") == "desactiver":
         parametre.token = ""
         message = "Lien désactivé : la page n'est plus accessible."
@@ -8116,7 +8142,7 @@ async def lien_suivi_goldunion(request: Request, db: Session = Depends(obtenir_s
         parametre.token = suivi_goldunion.nouveau_jeton()
         message = "Nouveau lien créé (l'ancien ne fonctionne plus)."
     db.commit()
-    return RedirectResponse("/suivi-goldunion?message=" + quote_plus(message), status_code=303)
+    return _retour_suivi_goldunion(pays, message)
 
 
 def _contexte_ponctuel(db: Session, parametre, entrees: list, formulaire: dict = None, resultat: dict = None, erreur: str = "") -> dict:
@@ -8128,7 +8154,8 @@ def _contexte_ponctuel(db: Session, parametre, entrees: list, formulaire: dict =
             "client_id": str(formulaire.get("client_id") or ""), "mots": formulaire.get("mots") or ", ".join(suivi_goldunion.mots_cles(parametre)), "taille": int(formulaire.get("taille") or suivi_goldunion.taille_grille(parametre)),
             "ecart": str(formulaire.get("ecart") or f"{suivi_goldunion.ecart_km(parametre):g}"), "ville": formulaire.get("ville") or "", "sans_ville": str(formulaire.get("sans_ville") or "") in ("1", "on", "true")},
         "tailles": suivi_goldunion.TAILLES_PONCTUEL, "max_requetes": suivi_goldunion.MAX_REQUETES_PONCTUEL, "cout_point": suivi_goldunion.COUT_PAR_POINT_CENTIMES,
-        "resultat": resultat, "erreur": erreur,
+        "resultat": resultat, "erreur": erreur, "pays": suivi_goldunion.pays_espace(parametre),
+        "url_retour": _url_suivi_goldunion(suivi_goldunion.pays_espace(parametre)),
     }
 
 
@@ -8137,7 +8164,7 @@ def page_recherche_ponctuelle(request: Request, db: Session = Depends(obtenir_se
     redirection = rediriger_si_non_connecte(request)
     if redirection:
         return redirection
-    parametre = suivi_goldunion.lire_parametre(db)
+    parametre = suivi_goldunion.lire_parametre(db, request.query_params.get("pays"))
     entrees = suivi_goldunion.lignes(db, parametre)
     formulaire = {"client_id": request.query_params.get("client_id", "")}
     return templates.TemplateResponse(request, "suivi_goldunion_ponctuel.html", _contexte_ponctuel(db, parametre, entrees, formulaire))
@@ -8150,7 +8177,7 @@ async def lancer_recherche_ponctuelle(request: Request, db: Session = Depends(ob
     if redirection:
         return redirection
     formulaire = dict(await request.form())
-    parametre = suivi_goldunion.lire_parametre(db)
+    parametre = suivi_goldunion.lire_parametre(db, formulaire.get("pays"))
     entrees = suivi_goldunion.lignes(db, parametre)
     contexte = lambda **k: templates.TemplateResponse(request, "suivi_goldunion_ponctuel.html", _contexte_ponctuel(db, parametre, entrees, formulaire, **k))
     cible = next((e for e in entrees if str(e["client"].id) == str(formulaire.get("client_id", "")).strip()), None)
@@ -8161,7 +8188,7 @@ async def lancer_recherche_ponctuelle(request: Request, db: Session = Depends(ob
     demande = suivi_goldunion.lire_demande_ponctuelle(formulaire, cible["donnees"].get("ville", ""))
     if demande.get("erreur"):
         return contexte(erreur=demande["erreur"])
-    mesure = await run_in_threadpool(suivi_goldunion.mesurer_ponctuel, cible["donnees"], cible["client"].nom, demande)
+    mesure = await run_in_threadpool(suivi_goldunion.mesurer_ponctuel, cible["donnees"], cible["client"].nom, demande, pays=suivi_goldunion.pays_espace(parametre))
     if mesure.get("erreur"):
         return contexte(erreur=mesure["erreur"])
     resume = suivi_goldunion.resume_ponctuel(mesure)
@@ -8176,23 +8203,24 @@ async def actualiser_suivi_goldunion(request: Request, db: Session = Depends(obt
         return redirection
     formulaire = await request.form()
     mode = formulaire.get("mode", "fiches")
+    pays = suivi_goldunion.pays_valide(formulaire.get("pays"))
     client_id = None
     if formulaire.get("client_id", "").strip():
-        parametre = suivi_goldunion.lire_parametre(db)
+        parametre = suivi_goldunion.lire_parametre(db, pays)
         suivies = {c.id: c for c in suivi_goldunion.clients_suivis(db, parametre)}
         client_id = int(formulaire["client_id"]) if formulaire["client_id"].strip().isdigit() else None
         if client_id not in suivies:
-            return RedirectResponse("/suivi-goldunion?message=" + quote_plus("Agence introuvable parmi les agences suivies."), status_code=303)
-    demarre = suivi_goldunion.lancer(SessionLocal, avec_positions=(mode == "tout"), seulement_positions=(mode in ("positions", "manquantes")), client_id=client_id, seulement_manquantes=(mode == "manquantes"))
+            return _retour_suivi_goldunion(pays, "Agence introuvable parmi les agences suivies.")
+    demarre = suivi_goldunion.lancer(SessionLocal, avec_positions=(mode == "tout"), seulement_positions=(mode in ("positions", "manquantes")), client_id=client_id, seulement_manquantes=(mode == "manquantes"), pays=pays)
     message = ("Mise à jour de l'agence lancée." if client_id else "Mise à jour lancée.") if demarre else "Une mise à jour est déjà en cours."
-    return RedirectResponse("/suivi-goldunion?message=" + quote_plus(message), status_code=303)
+    return _retour_suivi_goldunion(pays, message)
 
 
 @app.get("/suivi-goldunion/etat")
 def etat_suivi_goldunion(request: Request, db: Session = Depends(obtenir_session)):
     if not utilisateur_connecte(request):
         return JSONResponse({"erreur": "Non connecte."}, status_code=401)
-    return JSONResponse(_etat_suivi_goldunion(suivi_goldunion.lire_parametre(db)))
+    return JSONResponse(_etat_suivi_goldunion(suivi_goldunion.lire_parametre(db, request.query_params.get("pays"))))
 
 
 # « strict-origin » : seul le nom du site est transmis (jamais l'adresse secrete de la page) ; les fonds de carte OpenStreetMap refusent les requetes sans referer.
@@ -8204,7 +8232,7 @@ def _acces_goldunion_autorise(request: Request, parametre) -> bool:
     if not suivi_goldunion.mot_de_passe_actif(parametre) or utilisateur_connecte(request):
         return True
     attendu = suivi_goldunion.empreinte_acces(parametre)
-    return bool(attendu) and request.session.get("goldunion") == attendu
+    return bool(attendu) and request.session.get(_cle_session_goldunion(parametre)) == attendu
 
 
 def _adresse_visiteur(request: Request) -> str:
@@ -8218,7 +8246,7 @@ def _page_acces_goldunion(request: Request, jeton: str, erreur: str = "", code: 
 @app.post("/goldunion/{jeton}/acces")
 async def acces_goldunion(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
     """Saisie du mot de passe de la page des responsables (partage, defini depuis la page de gestion)."""
-    parametre = suivi_goldunion.lire_parametre(db)
+    parametre = suivi_goldunion.parametre_par_jeton(db, jeton)
     if not suivi_goldunion.jeton_valide(parametre, jeton):
         return HTMLResponse("Page introuvable.", status_code=404, headers=ENTETES_PAGE_PRIVEE)
     if not suivi_goldunion.mot_de_passe_actif(parametre):
@@ -8230,13 +8258,14 @@ async def acces_goldunion(jeton: str, request: Request, db: Session = Depends(ob
     if not suivi_goldunion.mot_de_passe_correct(parametre, str(formulaire.get("mot_de_passe", ""))):
         suivi_goldunion.noter_echec(adresse)
         return _page_acces_goldunion(request, jeton, "Mot de passe incorrect.", 401)
-    request.session["goldunion"] = suivi_goldunion.empreinte_acces(parametre)
+    request.session[_cle_session_goldunion(parametre)] = suivi_goldunion.empreinte_acces(parametre)
     return RedirectResponse(f"/goldunion/{jeton}", status_code=303, headers=ENTETES_PAGE_PRIVEE)
 
 
 @app.post("/goldunion/{jeton}/quitter")
-def quitter_goldunion(jeton: str, request: Request):
-    request.session.pop("goldunion", None)
+def quitter_goldunion(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
+    parametre = suivi_goldunion.parametre_par_jeton(db, jeton)
+    request.session.pop(_cle_session_goldunion(parametre) if parametre else "goldunion", None)
     return RedirectResponse(f"/goldunion/{jeton}", status_code=303, headers=ENTETES_PAGE_PRIVEE)
 
 
@@ -8248,7 +8277,7 @@ def page_suivi_pubs(request: Request, db: Session = Depends(obtenir_session)):
         return redirection
     parametre = suivi_goldunion.lire_parametre(db)
     ads = suivi_ads.charger(parametre)
-    agences = suivi_ads.agences_pour_rattachement(suivi_goldunion.lignes(db, parametre))
+    agences = suivi_ads.agences_pour_rattachement(suivi_goldunion.lignes(db, parametre, tous_pays=True))
     try:
         retenues = json.loads(parametre.ads_actions_retenues) if parametre.ads_actions_retenues else []
     except ValueError:
@@ -8392,7 +8421,7 @@ async def annuaire_manuel_baisse_google(request: Request, db: Session = Depends(
         return redirection
     formulaire = await request.form()
     client_id = int(formulaire["client_id"]) if str(formulaire.get("client_id", "")).isdigit() else 0
-    suivies = {c.id for c in suivi_goldunion.clients_suivis(db, suivi_goldunion.lire_parametre(db))}
+    suivies = {c.id for c in suivi_goldunion.clients_suivis(db, suivi_goldunion.lire_parametre(db), tous_pays=True)}
     ok = client_id in suivies and baisse_google.enregistrer_manuel_annuaire(SessionLocal, client_id, str(formulaire.get("annuaire", "")), str(formulaire.get("statut", "")), str(formulaire.get("url", "")), str(formulaire.get("note", "")))
     return RedirectResponse("/suivi-goldunion/baisse?message=" + quote_plus("Annuaire enregistré." if ok else "Saisie refusée.") + "#annuaires", status_code=303)
 
@@ -8405,7 +8434,7 @@ async def ia_manuelle_baisse_google(request: Request, db: Session = Depends(obte
         return redirection
     formulaire = await request.form()
     client_id = int(formulaire["client_id"]) if str(formulaire.get("client_id", "")).isdigit() else 0
-    suivies = {c.id for c in suivi_goldunion.clients_suivis(db, suivi_goldunion.lire_parametre(db))}
+    suivies = {c.id for c in suivi_goldunion.clients_suivis(db, suivi_goldunion.lire_parametre(db), tous_pays=True)}
     requete = str(formulaire.get("requete", "")).strip()[:120]
     ok = client_id in suivies and requete and baisse_google.enregistrer_manuel_ia(SessionLocal, client_id, requete, str(formulaire.get("cite")) == "1", str(formulaire.get("moteur") or "mode_ia"))
     return RedirectResponse("/suivi-goldunion/baisse?message=" + quote_plus("Observation enregistrée." if ok else "Saisie refusée.") + "#ia", status_code=303)
@@ -8427,23 +8456,24 @@ async def mot_de_passe_suivi_goldunion(request: Request, db: Session = Depends(o
     if redirection:
         return redirection
     formulaire = await request.form()
-    parametre = suivi_goldunion.lire_parametre(db)
+    pays = suivi_goldunion.pays_valide(formulaire.get("pays"))
+    parametre = suivi_goldunion.lire_parametre(db, pays)
     if formulaire.get("action") == "retirer":
         parametre.mot_de_passe_hash = ""
         message = "Mot de passe retiré : le lien seul donne accès à la page."
     else:
         erreur = suivi_goldunion.definir_mot_de_passe(parametre, str(formulaire.get("mot_de_passe", "")), str(formulaire.get("confirmation", "")))
         if erreur:
-            return RedirectResponse("/suivi-goldunion?message=" + quote_plus(erreur), status_code=303)
+            return _retour_suivi_goldunion(pays, erreur)
         message = "Mot de passe enregistré. Les personnes déjà connectées devront le saisir de nouveau."
     db.commit()
-    return RedirectResponse("/suivi-goldunion?message=" + quote_plus(message), status_code=303)
+    return _retour_suivi_goldunion(pays, message)
 
 
 @app.get("/goldunion/{jeton}", response_class=HTMLResponse)
 def page_publique_goldunion(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
     """Page des responsables GoldUnion : etat des agences, en lecture seule, accessible par son lien secret (revocable) et, si defini, un mot de passe."""
-    parametre = suivi_goldunion.lire_parametre(db)
+    parametre = suivi_goldunion.parametre_par_jeton(db, jeton)
     if not suivi_goldunion.jeton_valide(parametre, jeton):
         return HTMLResponse("Page introuvable.", status_code=404, headers=ENTETES_PAGE_PRIVEE)
     if not _acces_goldunion_autorise(request, parametre):
@@ -8463,6 +8493,7 @@ def page_publique_goldunion(jeton: str, request: Request, db: Session = Depends(
         "avis_page": suivi_goldunion.avis_pour_page(entrees), "nb_sans_detail_avis": sum(1 for e in entrees if e["donnees"].get("adresse") and (e["donnees"].get("avis") or {}).get("liste") is None), "paliers": suivi_goldunion.repartition_paliers(entrees), "jeton": jeton, "parametre": parametre,
         "libelle_date_ouverture": suivi_goldunion.libelle_date_ouverture,
         "evo_baisse": baisse_google.donnees_evolution(baisse_google.lignes_baisse(db, parametre)),
+        "pays": suivi_goldunion.pays_espace(parametre), "nom_pays": suivi_goldunion.PAYS_SUIVIS[suivi_goldunion.pays_espace(parametre)]["nom"],
         "derniere_maj": heure_locale(parametre.derniere_maj) if parametre.derniere_maj else "", "positions_maj": heure_locale(parametre.positions_maj_le) if parametre.positions_maj_le else "",
     }, headers=ENTETES_PAGE_PRIVEE)
 
@@ -8470,7 +8501,7 @@ def page_publique_goldunion(jeton: str, request: Request, db: Session = Depends(
 @app.get("/goldunion/{jeton}/agence/{client_id}/concurrents")
 def concurrents_publique_goldunion(jeton: str, client_id: int, request: Request, db: Session = Depends(obtenir_session)):
     """Fiches classees devant une agence a chaque point de mesure (charge au clic sur une brique de la grille, pour ne pas alourdir la page)."""
-    parametre = suivi_goldunion.lire_parametre(db)
+    parametre = suivi_goldunion.parametre_par_jeton(db, jeton)
     if not suivi_goldunion.jeton_valide(parametre, jeton) or client_id not in {c.id for c in suivi_goldunion.clients_suivis(db, parametre)}:
         return JSONResponse({"erreur": "Introuvable."}, status_code=404, headers=ENTETES_PAGE_PRIVEE)
     if not _acces_goldunion_autorise(request, parametre):
@@ -8482,14 +8513,14 @@ def concurrents_publique_goldunion(jeton: str, client_id: int, request: Request,
 
 @app.get("/goldunion/{jeton}/export.xlsx")
 def export_publique_goldunion(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
-    parametre = suivi_goldunion.lire_parametre(db)
+    parametre = suivi_goldunion.parametre_par_jeton(db, jeton)
     if not suivi_goldunion.jeton_valide(parametre, jeton):
         return HTMLResponse("Page introuvable.", status_code=404, headers=ENTETES_PAGE_PRIVEE)
     if not _acces_goldunion_autorise(request, parametre):
         return RedirectResponse(f"/goldunion/{jeton}", status_code=303, headers=ENTETES_PAGE_PRIVEE)
     octets = suivi_goldunion.generer_excel(suivi_goldunion.lignes(db, parametre), suivi_goldunion.mots_cles(parametre))
     return Response(content=octets, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={**ENTETES_PAGE_PRIVEE, "Content-Disposition": f'attachment; filename="agences_goldunion_{date.today().isoformat()}.xlsx"'})
+                    headers={**ENTETES_PAGE_PRIVEE, "Content-Disposition": f'attachment; filename="agences_goldunion{"" if suivi_goldunion.pays_espace(parametre) == "FR" else "_" + suivi_goldunion.pays_espace(parametre).lower()}_{date.today().isoformat()}.xlsx"'})
 
 
 @app.get("/reporting", response_class=HTMLResponse)

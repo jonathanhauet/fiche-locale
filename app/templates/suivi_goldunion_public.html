@@ -149,7 +149,7 @@
 {% endmacro %}
 <div class="gu" id="gu-racine" data-vue="visibilite">
   {% if avec_mot_de_passe %}<form method="post" action="/goldunion/{{ jeton }}/quitter" style="float:right"><button type="submit" class="bouton-secondaire">🔒 Se déconnecter</button></form>{% endif %}
-  <h1>Suivi des agences GoldUnion</h1>
+  <h1>Suivi des agences GoldUnion{% if pays and pays != "FR" %} — {{ nom_pays }}{% endif %}</h1>
   <p class="intro">
     État de la fiche Google de chaque agence, coordonnées, horaires, fermetures prévues, page agence du site, avis et positionnement sur Google.
     {% if derniere_maj %}Fiches et avis relus le {{ derniere_maj }}{% endif %}{% if positions_maj %} · positions mesurées le {{ positions_maj }}{% endif %}.
@@ -352,7 +352,7 @@
           {% else %}<span class="gu-doux">—</span>{% endif %}
         </td>
         <td class="col-pos" data-label="Positionnement naturel">
-          {% if e.positions.get("non_applicable") and not pos %}<span class="gu-doux">Non mesuré hors France</span>
+          {% if e.positions.get("non_applicable") and not pos %}<span class="gu-doux">Non mesuré (autre pays)</span>
           {% elif pos %}
           <div><span class="gu-gros gu-pct-{{ e.palier }}">{{ pos.pct3 }} %</span> <span class="gu-doux">des points dans le top 3</span></div>
           <div class="gu-doux">Top 10 : {{ pos.pct10 }} %</div>

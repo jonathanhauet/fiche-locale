@@ -54,7 +54,7 @@ def _mois_precedents(fin: date, nombre: int) -> list:
 def agences_correspondantes(db: Session, q: str) -> list:
     """Agences GoldUnion (suivi + noms contenant « goldunion ») dont le nom ou la ville contient q, sans tenir compte de la casse."""
     q = q.lower()
-    suivies = {c.id: c for c in suivi_goldunion.clients_suivis(db, suivi_goldunion.lire_parametre(db))}
+    suivies = {c.id: c for c in suivi_goldunion.clients_suivis(db, suivi_goldunion.lire_parametre(db), tous_pays=True)}
     for c in db.query(models.Client).filter(models.Client.nom.ilike("%goldunion%")).all():
         suivies.setdefault(c.id, c)
     trouvees = [c for c in suivies.values() if q in (c.nom or "").lower() or q in (c.localisation_ville or "").lower()]
