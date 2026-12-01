@@ -46,6 +46,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import (
     acces_masse,
+    photos_posts,
     audit_backlinks,
     audit_prospect,
     audit_prospect_pdf,
@@ -2585,6 +2586,16 @@ async def generer_masse_et_creer_lots(request: Request, db: Session = Depends(ob
     clients_valides = [db.get(models.Client, cid) for cid in client_ids]
     clients_valides = [c for c in clients_valides if c]
 
+    photos_par_client = {}
+    if _photo_auto_demandee(formulaire):              # chaque fiche recoit SES photos : la plus adaptee a chaque post, jamais vue dans ses 10 derniers posts
+        contextes = {client.id: photos_posts.preparer(db, client) for client in clients_valides}
+
+        def photos_du_client(identifiant):
+            return identifiant, photos_posts.choisir_pour(contextes[identifiant], posts_generes)
+
+        with ThreadPoolExecutor(max_workers=4) as groupe:
+            photos_par_client = dict(await run_in_threadpool(lambda: list(groupe.map(photos_du_client, [c for c in contextes if contextes[c]]))))
+
     lot_ids = []
     for index, post_genere in enumerate(posts_generes):
         date_prevue = None
@@ -2595,11 +2606,13 @@ async def generer_masse_et_creer_lots(request: Request, db: Session = Depends(ob
                 date_prevue = None
         lot_id = uuid.uuid4().hex[:12]
         for client in clients_valides:
+            photos_client = photos_par_client.get(client.id) or []
             db.add(models.Post(
                 client_id=client.id,
                 titre=post_genere.get("titre", ""),
                 texte=post_genere.get("texte", ""),
                 prompt_image=post_genere.get("prompt_image", ""),
+                image_url=photos_client[index] if index < len(photos_client) else "",
                 statut="BROUILLON",
                 lot_id=lot_id,
                 date_prevue=date_prevue,
@@ -4452,6 +4465,35 @@ def marquer_demande_traitee(client_id: int, demande_id: int, request: Request, d
     return RedirectResponse(f"/clients/{client_id}#page-client", status_code=303)
 
 
+_SUGGESTIONS_PHOTO = {}                 # post -> (instant, photo suggeree) : une seule analyse par heure et par brouillon, meme si la page est rechargee
+
+
+@app.get("/posts/{post_id}/photo-suggeree")
+def photo_suggeree_post(post_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """
+    La photo de la fiche qui illustre le mieux ce post, choisie par l'IA parmi celles qui ne sont pas sur les 10 derniers posts du client
+    (voir photos_posts). {"photo": {url, miniature, categorie} ou null, "message"}.
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Non connecte."}, status_code=401)
+    post = db.get(models.Post, post_id)
+    if not post:
+        return JSONResponse({"erreur": "Post introuvable."}, status_code=404)
+    client = db.get(models.Client, post.client_id)
+    deja = _SUGGESTIONS_PHOTO.get(post_id)
+    if deja and datetime.now().timestamp() - deja[0] < 3600:
+        photo = deja[1]
+    else:
+        contexte = photos_posts.preparer(db, client) if client else None
+        if not contexte:
+            return JSONResponse({"photo": None, "message": "Ce client n'a pas de fiche Google reliée."})
+        photo = photos_posts.choisir_pour(contexte, [{"titre": post.titre, "texte": post.texte}], details=True)[0]
+        _SUGGESTIONS_PHOTO[post_id] = (datetime.now().timestamp(), photo)
+    if not photo:
+        return JSONResponse({"photo": None, "message": "Toutes les photos de la fiche ont servi dans les 10 derniers posts : ajoutez-en de nouvelles sur la fiche, ou générez une image."})
+    return JSONResponse({"photo": {k: photo.get(k, "") for k in ("url", "miniature", "categorie")}, "message": ""})
+
+
 @app.get("/clients/{client_id}/photos-fiche")
 def photos_fiche_client(client_id: int, request: Request, token: str = "", db: Session = Depends(obtenir_session)):
     """Une page (24) des photos deja presentes sur la fiche Google, avec le jeton de la suivante : affichage progressif."""
@@ -4644,6 +4686,13 @@ def _dates_publication_choisies(dates_brutes: list) -> list:
     return sorted(dates)
 
 
+def _photo_auto_demandee(formulaire) -> bool:
+    """Case « photo de la fiche sur chaque post » : cochee par defaut (un formulaire qui ne la connait pas encore la demande aussi)."""
+    if not formulaire.get("photo_auto_presente"):
+        return True
+    return formulaire.get("photo_auto") == "1"
+
+
 @app.post("/clients/{client_id}/generer")
 async def generer_posts_client(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
     redirection = rediriger_si_non_connecte(request)
@@ -4684,6 +4733,10 @@ async def generer_posts_client(client_id: int, request: Request, db: Session = D
     except Exception as erreur:
         return _reponse_detail_client(request, db, client, erreur_generation=str(erreur), code=500)
     dates_brutes = [d.isoformat() for d in dates_choisies]
+    photos = [""] * len(posts_generes)
+    if _photo_auto_demandee(formulaire):              # une photo de la fiche sur chaque post : la plus adaptee, differente, pas vue dans les 10 derniers posts
+        contexte_photos = photos_posts.preparer(db, client)
+        photos = await run_in_threadpool(photos_posts.choisir_pour, contexte_photos, posts_generes)
 
     for index, post_genere in enumerate(posts_generes):
         date_prevue = None
@@ -4697,6 +4750,7 @@ async def generer_posts_client(client_id: int, request: Request, db: Session = D
             titre=post_genere["titre"],
             texte=post_genere["texte"],
             prompt_image=post_genere["prompt_image"],
+            image_url=photos[index] if index < len(photos) else "",
             statut="BROUILLON",
             date_prevue=date_prevue,
         ))

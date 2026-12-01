@@ -113,7 +113,7 @@
     <label>Description de l'image (facultatif : sinon l'IA part du texte du post)
       <textarea id="ia-description" rows="2" maxlength="600" placeholder="ex. Une propriétaire souriante remet les clés à un voyageur devant un appartement"></textarea>
     </label>
-    {% set client_oia = client %}{% set oia_ouvert = true %}{% include "_options_image_ia.html" %}
+    {% set client_oia = client %}{% set oia_ouvert = false %}{% include "_options_image_ia.html" %}
     <div class="actions-avis"><button type="button" class="bouton-secondaire" id="ia-generer">✨ Générer l'image</button></div>
     <p class="texte-discret" id="ia-statut" hidden></p>
     <div class="grille-images-edition" id="ia-resultats"></div>

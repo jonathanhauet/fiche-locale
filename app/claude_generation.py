@@ -4626,6 +4626,41 @@ def _json_claude(prompt: str, schema: dict, max_tokens: int = 2500) -> dict:
     return json.loads(bloc)
 
 
+SCHEMA_PHOTOS_POSTS = {"type": "object", "properties": {"choix": {"type": "array", "items": {
+    "type": "object", "properties": {"post": {"type": "integer"}, "photo": {"type": "integer"}}, "required": ["post", "photo"], "additionalProperties": False}}},
+    "required": ["choix"], "additionalProperties": False}
+
+
+def associer_photos_posts(posts: list, vignettes: list) -> list:
+    """
+    Pour chaque post ({"titre", "texte"}), l'indice de la photo de la fiche (vignettes JPEG en base64, dans l'ordre) qui l'illustre le mieux,
+    une photo differente par post ; -1 si l'IA n'en donne pas. L'IA REGARDE les photos (le nom des fichiers ne dit rien).
+    """
+    if not CLE_API:
+        raise RuntimeError("ANTHROPIC_API_KEY manquant dans plateforme_web/.env.")
+    liste = "\n".join(f"Post {k} : {str(p.get('titre') or '')[:120]} - {' '.join(str(p.get('texte') or '').split())[:450]}" for k, p in enumerate(posts))
+    consigne = (
+        f"Voici {len(posts)} posts Google d'une entreprise locale, puis {len(vignettes)} photos de sa fiche Google, numérotées de 0 à {len(vignettes) - 1}.\n\n{liste}\n\n"
+        "Pour chaque post, choisis la photo qui l'illustre le mieux : celle qui montre le sujet du post (le service, le produit, le geste, le lieu, l'équipe dont il parle). "
+        "Une photo DIFFÉRENTE pour chaque post. Si aucune ne montre le sujet, prends une photo valorisante et nette de l'entreprise. "
+        "Évite les photos floues, sombres, de travers, les captures d'écran et les images couvertes de texte. Réponds avec un choix par post."
+    )
+    contenu = [{"type": "text", "text": consigne}]
+    for k, vignette in enumerate(vignettes):
+        contenu += [{"type": "text", "text": f"Photo {k} :"}, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": vignette}}]
+    client = Anthropic(api_key=CLE_API)
+    reponse = client.messages.create(model=MODELE_CLAUDE, max_tokens=1200, thinking={"type": "disabled"},
+                                     output_config={"format": {"type": "json_schema", "schema": SCHEMA_PHOTOS_POSTS}}, messages=[{"role": "user", "content": contenu}])
+    bloc = next((b.text for b in reponse.content if b.type == "text"), None)
+    if not bloc:
+        raise RuntimeError("L'IA n'a renvoye aucun choix de photo.")
+    choix = [-1] * len(posts)
+    for c in json.loads(bloc).get("choix", []):
+        if isinstance(c.get("post"), int) and 0 <= c["post"] < len(posts) and isinstance(c.get("photo"), int):
+            choix[c["post"]] = c["photo"]
+    return choix
+
+
 SCHEMA_IDEES_ACTUALITE = {
     "type": "object",
     "properties": {"idees": {"type": "array", "items": {

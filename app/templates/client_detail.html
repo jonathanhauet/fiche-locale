@@ -794,6 +794,7 @@
         </label>
         <button type="submit" class="bouton">✨ Générer</button>
       </div>
+      <label class="carte-ia-option"><input type="hidden" name="photo_auto_presente" value="1"><input type="checkbox" name="photo_auto" value="1" checked> 📷 Mettre sur chaque post la photo de la fiche qui lui correspond le mieux (une différente par post, jamais une photo des 10 derniers posts)</label>
       <details class="bloc-repliable" open>
         <summary>Préremplir les dates de publication (optionnel)</summary>
         <p class="texte-discret">Les posts générés restent des brouillons à relire et valider un par un — ces dates sont juste préremplies pour vous éviter de les ressaisir à chaque fois. Cliquez sur les jours souhaités (dans l'ordre chronologique, le 1er post generé prendra la date la plus proche).</p>
@@ -1109,7 +1110,7 @@
     <label class="description-image-rapide">Description de l'image à générer (modifiable ; si vide, l'IA s'appuie sur le texte du post)
       <textarea class="prompt-image-rapide" data-post-id="{{ post.id }}" rows="3" maxlength="600">{{ post.prompt_image }}</textarea>
     </label>
-    {% set oia_suffixe = "-" ~ post.id %}{% set oia_ouvert = true %}{% include "_options_image_ia.html" %}
+    {% set oia_suffixe = "-" ~ post.id %}{% set oia_ouvert = false %}{% include "_options_image_ia.html" %}
     {% endif %}
     <div class="ligne-actions-rapides actions-image-rapides">
       {% if post.prompt_image or post.texte %}
@@ -1125,8 +1126,13 @@
       </form>
     </div>
     {% if client.account_id and client.location_id %}
-    <details class="bloc-repliable details-photos-fiche-choix" data-post-id="{{ post.id }}">
-      <summary>Ou choisir une photo déjà présente sur la fiche</summary>
+    <details class="bloc-repliable details-photos-fiche-choix" data-post-id="{{ post.id }}" open>
+      <summary>📷 Photo de la fiche pour ce post</summary>
+      <div class="suggestion-photo-fiche">
+        <p class="texte-discret statut-suggestion-photo">✨ Recherche de la photo de la fiche qui colle le mieux à ce post…</p>
+        <div class="grille-photos grille-photos-choix conteneur-suggestion-photo"></div>
+      </div>
+      <p class="texte-discret">Ou choisissez-en une autre :</p>
       <div class="grille-photos grille-photos-choix conteneur-photos-choix"></div>
       <p class="texte-vide message-photos-choix" hidden></p>
       <button type="button" class="bouton-secondaire bouton-photos-choix-plus" hidden>Afficher plus de photos</button>
@@ -1555,13 +1561,34 @@
       chargeur.charger();
     }
   }
+  // Photo de la fiche suggeree par l'IA pour chaque brouillon sans image (une analyse a la fois, quand le brouillon arrive a l'ecran), puis la grille des autres
+  let fileSuggestions = Promise.resolve();
+  function suggererPhoto(details) {
+    const statut = details.querySelector(".statut-suggestion-photo"), zone = details.querySelector(".conteneur-suggestion-photo");
+    fileSuggestions = fileSuggestions.then(async () => {
+      try {
+        const reponse = await fetch("/posts/" + details.dataset.postId + "/photo-suggeree");
+        const resultat = await reponse.json();
+        if (!reponse.ok) throw new Error(resultat.erreur || "Suggestion impossible.");
+        if (!resultat.photo) { statut.textContent = resultat.message || "Aucune photo libre sur la fiche."; return; }
+        statut.textContent = "✨ La photo de la fiche qui colle le mieux à ce post (pas utilisée dans les 10 derniers posts) : cliquez dessus pour la mettre.";
+        zone.appendChild(carteChoix(resultat.photo, details.dataset.postId));
+      } catch (erreur) { statut.textContent = "Suggestion indisponible pour le moment : choisissez une photo ci-dessous."; }
+    });
+  }
   document.querySelectorAll(".details-photos-fiche-choix").forEach((details) => {
     const postId = details.dataset.postId;
     const chargeur = chargeurPhotos(
       details.querySelector(".conteneur-photos-choix"), details.querySelector(".message-photos-choix"),
       details.querySelector(".bouton-photos-choix-plus"), (photo) => carteChoix(photo, postId),
     );
-    details.addEventListener("toggle", () => { if (details.open && !chargeur.dejaCommence()) chargeur.charger(); });
+    let lance = false;
+    const lancer = () => { if (lance || !details.open) return; lance = true; suggererPhoto(details); if (!chargeur.dejaCommence()) chargeur.charger(); };
+    details.addEventListener("toggle", lancer);
+    if ("IntersectionObserver" in window) {
+      const observateur = new IntersectionObserver((entrees) => { if (entrees.some((e) => e.isIntersecting)) { observateur.disconnect(); lancer(); } }, { rootMargin: "200px" });
+      observateur.observe(details);
+    } else { lancer(); }
   });
 
   const formulaireProgrammerPhotos = document.querySelector(".formulaire-programmer-photos");
