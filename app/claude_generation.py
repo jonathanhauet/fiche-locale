@@ -4504,10 +4504,11 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         + 
         "- avant_apres : curseur qui révèle la photo « après ». titre, photos (2 numéros : avant puis après), legende (une phrase).\n"
         "- realisation : une réalisation. kicker, titre, sous_texte (la commune), texte (description), photos (1 à 3 numéros).\n"
-        "- personnage : un personnage animé qui parle dans une bulle (maximum 3 scènes de ce type, de préférence à la suite). texte (8 à 16 mots, ce qu'il dit), "
+        + ("- personnage : un personnage animé qui parle dans une bulle (maximum 3 scènes de ce type, de préférence à la suite). texte (8 à 16 mots, ce qu'il dit), "
         "action (salut, explique, pointe, idee, celebre ou reflechit), accessoire (aucun, ampoule, cle, maison, voiture, coeur, etoile, telephone, goutte, calendrier, bouclier, epingle, etoiles, recherche, fiche, avis ou carte), "
         "perso (1 à 4, le même numéro dans toutes les scènes personnage), emotion (facultatif : joie, surpris, reflechit, inquiet, clin ou confiant selon ce que dit le personnage ; vide pour laisser l'automatique), puces (facultatif : 0 à 3 mini-étiquettes d'interface flottantes de 2 à 4 mots, comme « Ouvert maintenant », "
-        "« Itinéraire », « Appeler » ; une note comme « 4,9 ★ » UNIQUEMENT si elle figure dans les faits).\n"
+        "« Itinéraire », « Appeler » ; une note comme « 4,9 ★ » UNIQUEMENT si elle figure dans les faits).\n" if modele == "personnage" else "")
+        + 
         "- recherche : une recherche Google locale animée (la requête se tape, le plan apparaît, puis les résultats dont le premier est l'entreprise). texte (la requête, 2 à 4 mots), "
         "nom, libelle (le métier), valeur (note, UNIQUEMENT si fournie dans les faits), suffixe (nombre d'avis, UNIQUEMENT s'il est fourni), legende (phrase pédagogique, facultative). "
         "Une seule scène de ce type par vidéo.\n"
@@ -4566,6 +4567,8 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         return {"titre": _nettoyer_texte_genere(donnees.get("titre", "")).replace("\u2014", "-")[:120], "legende": _nettoyer_texte_genere(donnees.get("legende", "")).replace("\u2014", "-")[:1200],
                 "scenes": adoucir_codes_ia(retenues)}
     scenes = adoucir_codes_ia(scenes)
+    if modele != "personnage":                 # le personnage illustre n'apparait que si on le choisit (modele « Personnage animé »)
+        scenes = [s for s in scenes if s["type"] != "personnage"]
     motion_video.laisser_le_temps_de_lire(scenes)     # l'IA minute souvent trop court : chaque scene dure au moins son temps de lecture
     nb_videos = len(videos or [])
     scenes = [s for s in scenes if s["type"] != "video" or 1 <= s.get("video", 0) <= nb_videos]          # garde-fou : jamais de scene video sans extrait
@@ -4597,7 +4600,7 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
 
 # --------------------------------------------------------------------------- suggestions pour la video motion design (a partir du site du client)
 
-TYPES_VIDEO_IDEES = ("libre", "personnage", "recherche_google", "youtube_promo", "youtube_tuto", "youtube_service")
+TYPES_VIDEO_IDEES = ("libre", "recherche_google", "youtube_promo", "youtube_tuto", "youtube_service")
 SCHEMA_IDEES_MOTION = {
     "type": "object",
     "properties": {"idees": {"type": "array", "items": {
@@ -4705,7 +4708,7 @@ def suggerer_idees_video_motion(nom: str, contenu_site: str, deja: list = None, 
         "Chaque idée = un angle différent et concret : un service précis, une question que se posent ses clients, une façon de travailler, la zone desservie, "
         "un avis client marquant (s'il figure dans la fiche), un conseil utile de son métier, une saison ou un moment de l'année qui s'y prête. "
         "titre : 3 à 7 mots. brief : 1 à 2 phrases qui disent ce que la vidéo doit faire passer, en t'appuyant UNIQUEMENT sur le site et la fiche. "
-        "type_video : libre (vidéo courte pour les réseaux, le cas général), personnage (un personnage explique, idéal pour un conseil), "
+        "type_video : libre (vidéo courte pour les réseaux, le cas général, y compris pour un conseil), "
         "recherche_google (montrer qu'on trouve l'entreprise sur Google), youtube_tuto (un vrai tutoriel de plusieurs étapes), youtube_service (présenter un service en détail), "
         "youtube_promo (présentation complète de l'entreprise) ; au plus deux idées YouTube. "
         "faits : 0 à 5 faits COPIÉS des sources dont la vidéo a besoin (service, zone, ancienneté, coordonnées ; note et nombre d'avis ou un avis cité mot pour mot avec son auteur, "

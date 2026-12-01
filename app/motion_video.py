@@ -634,11 +634,18 @@ def etiquette(ctx: Contexte, image: Image.Image, texte: str, x: int, y: int, cou
 
 # --------------------------------------------------------------------------- scenes
 
-def _objet_decor(ctx: Contexte, image: Image.Image, objet: str, t: float, bas: bool = False) -> None:
-    """Objet illustre (repere, etoiles, fiche...) pose sur un grand disque pale : il rebondit a l'arrivee puis flotte. Sous le texte (vertical, carre) ou a droite (horizontal)."""
+def _objet_decor(ctx: Contexte, image: Image.Image, objet: str, t: float, bas: bool = False, haut: float = None) -> None:
+    """
+    Objet illustre (repere, etoiles, fiche...) pose sur un grand disque pale, qui arrive puis se pose. A droite (horizontal) ; sinon sous le texte :
+    haut = bas du texte, l'objet et son disque tiennent ENTIEREMENT dans la place qui reste (jamais par-dessus un texte).
+    """
     horizontal = ctx.format == "horizontal"
     taille = int(min(ctx.l, ctx.h) * (0.34 if bas else (0.5 if horizontal else 0.46)))
     cx, cy = (ctx.l * 0.5, ctx.h * 0.79) if bas else ((ctx.l * 0.76, ctx.h * 0.5) if horizontal else (ctx.l * 0.5, ctx.h * (0.70 if ctx.format == "vertical" else 0.72)))
+    if haut is not None and not horizontal and not bas:
+        dispo = max(ctx.px(150), ctx.h * 0.88 - haut)
+        taille = int(min(taille, dispo / 1.62))                     # disque de 1,56 fois l'objet : il tient dans la place libre
+        cy = haut + dispo / 2
     pousse = sortie_expo((t - 0.2) / 0.7)
     rayon = taille * (0.64 if bas else 0.78) * pousse
     d = ImageDraw.Draw(image)
@@ -663,8 +670,6 @@ def scene_hook(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     objet = sc.get("accessoire") if sc.get("accessoire") in personnage.ACCESSOIRES and sc.get("accessoire") != "aucun" else ""
     haut_horizontal = ctx.format == "horizontal"
     largeur_zone = ctx.l * 0.52 if (objet and haut_horizontal) else ctx.l - 2 * marge
-    if objet:
-        _objet_decor(ctx, image, objet, t)
 
     def blocs(e):
         titre = composer(ctx, sc.get("texte", ""), ctx.px(base * e), largeur_zone)
@@ -678,6 +683,8 @@ def scene_hook(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     e = echelle_pour(ctx, mesure, ctx.h * 0.40 if (objet and not haut_horizontal) else None)
     bloc, petit = blocs(e)
     y0 = int(ctx.h * 0.13) if (objet and not haut_horizontal) else ctx.haut_centre(mesure(e), -0.01)
+    if objet:                                       # l'objet se place sous le texte mesure (vertical, carre) : il ne le cache jamais
+        _objet_decor(ctx, image, objet, t, haut=None if haut_horizontal else y0 + mesure(e) + ctx.px(36))
     dessiner_bloc(ctx, image, bloc, marge, y0, t, 0.10)
     if petit:
         suite = 0.1 + 0.09 * sum(len(l) for l in bloc["lignes"]) + 0.5
@@ -1043,29 +1050,35 @@ def scene_marque(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     d = ImageDraw.Draw(image)
     horizontal = ctx.format != "vertical"          # carre et horizontal : mise en page compacte
     cx, cy = ctx.l // 2, int(ctx.h * (0.30 if horizontal else 0.34))
-    rayon = ctx.px(120 if horizontal else 190) * sortie_expo(t / 0.9)
-    # forme qui passe du cercle au carre arrondi, entouree de points en orbite
-    arrondi = rayon * (1 - 0.7 * entree_sortie((t - 0.8) / 1.0))
-    d.rounded_rectangle((cx - rayon, cy - rayon, cx + rayon, cy + rayon), radius=max(2, arrondi), fill=(255, 255, 255) if ctx.logo is not None else accent)
-    if ctx.logo is not None and rayon > 10:
-        interieur = int(rayon * 1.5)
-        logo = ctx.logo.copy()
-        logo.thumbnail((interieur, interieur))
-        image.paste(logo.convert("RGB"), (int(cx - logo.size[0] / 2), int(cy - logo.size[1] / 2)), logo.getchannel("A") if logo.mode == "RGBA" else None)
-    for i in range(12):
-        angle = t * 0.9 + i * math.pi / 6
-        rr = ctx.px(190 if horizontal else 300) * sortie_expo((t - 0.2) / 0.9)
-        px_, py_ = cx + rr * math.cos(angle), cy + rr * math.sin(angle)
-        pr = ctx.px(11 if i % 3 else 17)
-        d.ellipse((px_ - pr, py_ - pr, px_ + pr, py_ + pr), fill=ctx.t["points"][i % 4] if ctx.google else (ctx.t["texte"] if i % 3 else ctx.t["accent2"]))
+    # le logo sur une tuile nette qui s'ouvre (pas de forme qui se transforme ni de points en orbite) ; sans logo, un aplat de la couleur de la marque
+    cote = ctx.px(120 if horizontal else 190)
+    ouverture = sortie_expo(t / 0.8)
+    rayon = cote * (0.94 + 0.06 * ouverture)
+    if ouverture > 0.01:
+        tuile = Image.new("RGBA", (int(2 * rayon) + 2, int(2 * rayon) + 2), (0, 0, 0, 0))
+        ImageDraw.Draw(tuile).rounded_rectangle((0, 0, 2 * rayon, 2 * rayon), radius=int(rayon * 0.28), fill=((255, 255, 255) if ctx.logo is not None else accent) + (255,))
+        if ctx.logo is not None:
+            logo = ctx.logo.copy()
+            logo.thumbnail((int(rayon * 1.5), int(rayon * 1.5)))
+            tuile.alpha_composite(logo.convert("RGBA"), (int(rayon - logo.size[0] / 2), int(rayon - logo.size[1] / 2)))
+        masque = Image.new("L", tuile.size, 0)                       # ouverture verticale depuis le centre, comme un volet
+        demi = tuile.size[1] / 2 * ouverture
+        ImageDraw.Draw(masque).rectangle((0, tuile.size[1] / 2 - demi, tuile.size[0], tuile.size[1] / 2 + demi), fill=255)
+        tuile.putalpha(ImageChops.multiply(tuile.getchannel("A"), masque))
+        coller(image, tuile, cx - tuile.size[0] / 2, cy - tuile.size[1] / 2)
     marge = ctx.px(60)
     nom = sans_balises(sc.get("nom") or ctx.marque)
     y_nom = int(ctx.h * (0.55 if horizontal else 0.60))
     image_nom = bloc_texte(nom, GRAS, ctx.px(110 if horizontal else 150), ctx.l - 2 * marge, ctx.px(250 if horizontal else 340), ctx.t["texte"], False, True, 1.0)
-    calque_revele(image, image_nom, int((ctx.l - image_nom.size[0]) / 2), y_nom, image_nom.size[1], sortie_expo((t - 0.6) / 0.7), 0)
+    calque_revele(image, image_nom, int((ctx.l - image_nom.size[0]) / 2), y_nom, image_nom.size[1], sortie_expo((t - 0.55) / 0.7), 0)
+    # un filet de la couleur d'accent se trace sous le nom, du centre vers les bords
+    y_filet = y_nom + image_nom.size[1] + ctx.px(16)
+    demi_filet = min(image_nom.size[0], ctx.l * 0.5) * 0.22 * sortie_expo((t - 0.95) / 0.6)
+    if demi_filet > 1:
+        d.rectangle((ctx.l / 2 - demi_filet, y_filet, ctx.l / 2 + demi_filet, y_filet + max(3, ctx.px(5))), fill=ctx.t["accent_texte"])
     if sc.get("accroche"):
         img = bloc_texte(sc["accroche"], SERIF, ctx.px(64), ctx.l - 2 * marge, ctx.px(230), ctx.t["accent_texte"], True, True)
-        calque_revele(image, img, int((ctx.l - img.size[0]) / 2), y_nom + image_nom.size[1] + ctx.px(10), img.size[1], sortie_expo((t - 0.95) / 0.7), 0)
+        calque_revele(image, img, int((ctx.l - img.size[0]) / 2), y_filet + ctx.px(28), img.size[1], sortie_expo((t - 1.1) / 0.7), 0)
     return image
 
 

@@ -13416,6 +13416,22 @@ def _hex_valide(valeur) -> str:
     return v if REGEX_COULEUR.fullmatch(v) else ""
 
 
+def _client_meme_marque_avec_charte(db: Session, client):
+    """
+    Autre fiche de la MEME marque qui a une couleur de charte enregistree, ou None. La marque est le debut du nom avant « - » : « Nico Serrurerie - Ath »,
+    « Nico Serrurerie - Réseaux »... On prefere la fiche « Réseaux » (ou « Marque »), sinon la plus ancienne.
+    """
+    if " - " not in (client.nom or ""):
+        return None
+    marque = client.nom.split(" - ")[0].strip()
+    if len(marque) < 3:
+        return None
+    candidates = [c for c in db.query(models.Client).filter(models.Client.nom.like(marque + " - %"), models.Client.id != client.id).order_by(models.Client.id).all()
+                  if _hex_valide(c.couleur_marque)]
+    candidates.sort(key=lambda c: 0 if re.search(r"r[ée]seaux|marque", c.nom.split(" - ", 1)[1], re.IGNORECASE) else 1)
+    return candidates[0] if candidates else None
+
+
 def _charte_client(db: Session, client) -> dict:
     """
     Charte graphique d'un client, rassemblee depuis tout ce qui a deja ete regle : identite visuelle (couleurs, logo, nom, decor), couleur d'accent WordPress et reglages des
@@ -13436,6 +13452,12 @@ def _charte_client(db: Session, client) -> dict:
     if not secondaires and video2:
         secondaires = [video2]
         reprises.append(f"Couleur secondaire {video2} : reprise des réglages des vidéos motion design.")
+    soeur = _client_meme_marque_avec_charte(db, client) if not principale else None
+    if soeur:                                    # agence d'une marque (« Nico Serrurerie - Ath ») : la charte de la marque, enregistree sur une autre fiche
+        principale = _hex_valide(soeur.couleur_marque)
+        reprises.append(f"Couleur principale {principale} : reprise de la charte de « {soeur.nom} » (même marque).")
+        if not secondaires:
+            secondaires = couleurs_secondaires_client(soeur)
     nom = nom_affiche_carrousel(client)
     if not (client.nom_affiche_carrousel or "").strip() and profil and (profil.nom_affiche or "").strip() and profil.nom_affiche.strip() != nom:
         nom = profil.nom_affiche.strip()
