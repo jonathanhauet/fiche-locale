@@ -272,10 +272,10 @@
     </form>
     <p class="texte-discret">Lit automatiquement les pages du site (40 au maximum, menus et pieds de page exclus) et en fait un document « Site web : … ». Relancer l'import met ce document à jour. Un site construit en JavaScript peut donner peu de texte.</p>
     <form class="formulaire-ligne" method="post" action="/clients/{{ client.id }}/documents" enctype="multipart/form-data">
-      <input type="file" name="fichier" accept=".pdf,.docx,.html,.htm,.txt,.md" required>
+      <input type="file" name="fichiers" accept=".pdf,.docx,.html,.htm,.txt,.md" multiple required>
       <button type="submit" class="bouton-secondaire">Ajouter</button>
     </form>
-    <p class="texte-discret">PDF, Word (.docx), page web (.html) ou texte (.txt) — vient compléter le "Contenu du site" ci-dessus, pas le remplacer. Seul le texte est conservé, pas le fichier d'origine.</p>
+    <p class="texte-discret">PDF, Word (.docx), page web (.html) ou texte (.txt), plusieurs fichiers à la fois (Ctrl ou Maj pour les sélectionner) — vient compléter le "Contenu du site" ci-dessus, pas le remplacer. Seul le texte est conservé, pas le fichier d'origine.</p>
   </div>
 
   <div class="choix-image-bloc">

@@ -4844,10 +4844,14 @@ def creer_post_manuel(
     return RedirectResponse(f"/clients/{client_id}", status_code=303)
 
 
+NB_MAX_DOCUMENTS_PAR_ENVOI = 30
+
+
 @app.post("/clients/{client_id}/documents")
 def ajouter_document_client(
-    client_id: int, request: Request, fichier: UploadFile = File(...), db: Session = Depends(obtenir_session)
+    client_id: int, request: Request, fichiers: list[UploadFile] = File(default=[]), fichier: UploadFile = File(default=None), db: Session = Depends(obtenir_session)
 ):
+    """Ajoute un ou plusieurs documents (PDF, Word, page web, texte) a la base de connaissances : chaque fichier lisible est ajoute, les autres sont signales un par un."""
     redirection = rediriger_si_non_connecte(request)
     if redirection:
         return redirection
@@ -4856,16 +4860,25 @@ def ajouter_document_client(
     if not client:
         return HTMLResponse("Client introuvable.", status_code=404)
 
-    try:
-        octets = fichier.file.read()
-        texte_extrait = documents.extraire_texte(fichier.filename or "", octets)
-    except Exception as erreur:
-        return _reponse_detail_client(request, db, client, erreur_document=str(erreur), code=400)
-
-    db.add(models.DocumentConnaissance(
-        client_id=client.id, nom_fichier=fichier.filename or "document", texte_extrait=texte_extrait,
-    ))
+    envoyes = [f for f in (list(fichiers or []) + ([fichier] if fichier is not None else [])) if f is not None and (f.filename or "")]
+    if not envoyes:
+        return _reponse_detail_client(request, db, client, erreur_document="Choisissez au moins un fichier.", code=400)
+    if len(envoyes) > NB_MAX_DOCUMENTS_PAR_ENVOI:
+        return _reponse_detail_client(request, db, client, erreur_document=f"{NB_MAX_DOCUMENTS_PAR_ENVOI} fichiers au maximum par envoi.", code=400)
+    ajoutes, erreurs = 0, []
+    for envoye in envoyes:
+        nom = (envoye.filename or "document")[:200]
+        try:
+            texte_extrait = documents.extraire_texte(nom, envoye.file.read())
+        except Exception as erreur:
+            erreurs.append(f"{nom} : {erreur}")
+            continue
+        db.add(models.DocumentConnaissance(client_id=client.id, nom_fichier=nom, texte_extrait=texte_extrait))
+        ajoutes += 1
     db.commit()
+    if erreurs:                                           # certains fichiers n'ont pas pu etre lus : les autres sont deja ajoutes
+        debut = f"{ajoutes} document{'s' if ajoutes > 1 else ''} ajouté{'s' if ajoutes > 1 else ''}. " if ajoutes else ""
+        return _reponse_detail_client(request, db, client, erreur_document=debut + " ; ".join(erreurs), code=200 if ajoutes else 400)
 
     return RedirectResponse(f"/clients/{client_id}", status_code=303)
 
