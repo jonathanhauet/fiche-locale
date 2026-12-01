@@ -20,6 +20,7 @@ Jonathan travaille sur son PC fixe, son portable et claude.ai/code. Dépôt priv
 - Textes publics : pas de « certifié », « agréé », « officiel » (sauf vraie source d'État), « label », « garanti », superlatifs, promesses absolues, « avis vérifiés ».
 - Ne jamais présenter le filtrage d'avis (review gating) comme une bonne pratique.
 - **Motion design (décision du 01/12/2026)** : les vidéos ne doivent jamais « faire IA », on doit croire qu'un motion designer les a faites. Donc : montage en coupes franches avec une transition signature aux moments clés (mode « montage » par défaut), texte révélé ligne par ligne, fond en aplat avec une grande forme ton sur ton et un grain léger, ni halo, ni objets qui flottent, ni rebond élastique, ni barre de progression ; mises en valeur et icônes avec parcimonie ; écriture de concepteur-rédacteur (pas de « Découvrez », « Boostez », points d'exclamation ni emoji). Filet de sécurité : `adoucir_codes_ia` dans `claude_generation.py`.
+- **Idées de vidéos motion design (décision du 01/12/2026)** : proposées d'après le site ET la fiche Google du client, faites en un clic ; tout sujet fait ou écarté est mémorisé par client (`ProfilVideoClient.sujets_deja`) et n'est plus jamais reproposé.
 
 ## Tests
 Les tests ne sont **pas** dans ce dépôt : ils sont dans `tests_plateforme/` du dépôt racine jonathanhauet/cc-fiche-locale (dossier `CC Fiche Locale`, dont ce projet est le sous-dossier `plateforme_web`).
