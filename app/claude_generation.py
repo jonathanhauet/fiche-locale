@@ -4697,6 +4697,54 @@ def associer_photos_posts(posts: list, vignettes: list) -> list:
     return choix
 
 
+SCHEMA_IDEES_IMAGES = {"type": "object", "properties": {"idees": {"type": "array", "items": {
+    "type": "object", "properties": {"titre": {"type": "string"}, "description": {"type": "string"}, "format": {"type": "string", "enum": ["4:3", "1:1", "4:5", "9:16", "16:9"]}},
+    "required": ["titre", "description", "format"], "additionalProperties": False}}}, "required": ["idees"], "additionalProperties": False}
+
+
+def suggerer_images_ambiance(nom: str, contexte: str, vignettes: list, nombre: int = 6, deja: list = None) -> list:
+    """
+    Idees d'images a creer pour une entreprise, d'apres ce que montrent ses photos d'ambiance (vignettes JPEG en base64, l'IA les REGARDE) : des images
+    DIFFERENTES les unes des autres, [{"titre", "description", "format"}]. description : la demande telle qu'on la donne au generateur d'images. deja : idees
+    deja proposees ou faites (a ne pas repeter).
+    """
+    if not CLE_API:
+        raise RuntimeError("ANTHROPIC_API_KEY manquant dans plateforme_web/.env.")
+    nombre = max(1, min(int(nombre or 6), 8))
+    exclusions = ("\nIdées déjà proposées (n'en reproduis aucune, même reformulée) :\n" + "\n".join(f"- {x[:120]}" for x in (deja or [])[-30:]) + "\n") if deja else ""
+    consigne = (
+        f"{contexte_temporel()}\n\nEntreprise : « {(nom or '').strip()[:120]} ».\n"
+        + (f"Ce qu'on sait d'elle :\n{(contexte or '').strip()[:2500]}\n\n" if (contexte or '').strip() else "\n")
+        + (f"Voici {len(vignettes)} de ses photos d'ambiance (lieux, matériel, produits, gestes, couleurs), numérotées. Regarde-les attentivement : elles montrent ce qui est vrai chez elle.\n"
+           if vignettes else "Aucune photo n'est disponible : appuie-toi seulement sur ce qu'on sait d'elle.\n")
+        + f"{exclusions}\n"
+        f"Propose {nombre} idées d'images à créer avec un générateur d'images IA, pour ses réseaux sociaux et sa fiche Google. Elles doivent être DIFFÉRENTES les unes des autres : "
+        "sujets, plans et moments variés (par exemple le lieu vu de l'extérieur, un détail de matériel ou de produit, un geste de métier, l'accueil, une scène de saison, "
+        "une ambiance de fin de journée), tous cohérents avec ce que les photos montrent (types de lieux, matériel, couleurs, matières, style). "
+        "N'invente aucun produit, service ni lieu qu'on ne voit ni ne lit nulle part. Aucun texte écrit dans l'image, aucun logo, aucune enseigne, aucun visage reconnaissable "
+        "(des personnes de dos, de profil, de loin ou seulement leurs mains vont bien). "
+        "titre : 3 à 6 mots. description : la demande au générateur, en français, 25 à 55 mots, concrète (lieu, sujet, cadrage, lumière, ambiance). "
+        "format : 4:3 (post Google) par défaut, 1:1 ou 4:5 pour Instagram, 9:16 pour une story ou un Reel, 16:9 pour un bandeau ; varie-les selon l'idée. "
+        "Écris en français soigné avec accents, jamais de tiret cadratin."
+    )
+    contenu = [{"type": "text", "text": consigne}]
+    for k, vignette in enumerate(vignettes or []):
+        contenu += [{"type": "text", "text": f"Photo {k + 1} :"}, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": vignette}}]
+    client = Anthropic(api_key=CLE_API)
+    reponse = client.messages.create(model=MODELE_CLAUDE, max_tokens=2500, thinking={"type": "disabled"},
+                                     output_config={"format": {"type": "json_schema", "schema": SCHEMA_IDEES_IMAGES}}, messages=[{"role": "user", "content": contenu}])
+    bloc = next((b.text for b in reponse.content if b.type == "text"), None)
+    if not bloc:
+        raise RuntimeError("L'IA n'a renvoye aucune idee exploitable.")
+    nettoyer = lambda x, n: _nettoyer_texte_genere(str(x or "")).replace("\u2014", "-").strip()[:n]
+    idees = [{"titre": nettoyer(i.get("titre"), 70), "description": nettoyer(i.get("description"), 600), "format": i.get("format") if i.get("format") in ("4:3", "1:1", "4:5", "9:16", "16:9") else "4:3"}
+             for i in json.loads(bloc).get("idees", [])]
+    idees = [i for i in idees if i["titre"] and i["description"]][:nombre]
+    if not idees:
+        raise RuntimeError("L'IA n'a propose aucune idee exploitable.")
+    return idees
+
+
 SCHEMA_IDEES_ACTUALITE = {
     "type": "object",
     "properties": {"idees": {"type": "array", "items": {

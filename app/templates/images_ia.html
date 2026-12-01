@@ -56,12 +56,28 @@
     <button type="button" id="ia-generer" class="bouton"><span class="spinner" id="ia-spinner" hidden></span>🎨 Générer l'image</button>
     <p class="texte-discret">Vérifiez chaque résultat avant de l'utiliser (logos et textes éventuels). Chaque image créée est gardée dans « Créations par client ».</p>
   </div>
+  <p id="ia-progression" class="texte-discret" role="status" hidden></p>
   <p id="ia-erreur" class="message-erreur" role="alert" hidden></p>
+</section>
+
+<section class="ia-etape" id="ia-etape-suggestions" hidden>
+  <h2><span class="ia-num">4</span> Ou laissez l'IA vous suggérer des images</h2>
+  <p class="texte-discret">L'IA regarde les photos d'ambiance de la fiche (étape 2) et propose plusieurs images différentes, cohérentes avec ce qu'elles montrent. Cochez celles que vous voulez, modifiez la description si besoin, puis créez-les toutes d'un coup.</p>
+  <div class="ia-action">
+    <button type="button" id="ia-suggerer" class="bouton-secondaire"><span class="spinner" id="ia-spinner-suggestions" hidden></span>💡 Me suggérer des images</button>
+    <select id="ia-nombre-suggestions" aria-label="Nombre d'idées"><option value="4">4 idées</option><option value="6" selected>6 idées</option><option value="8">8 idées</option></select>
+  </div>
+  <p id="ia-suggestions-statut" class="texte-discret" role="status" hidden></p>
+  <div id="ia-suggestions" class="ia-suggestions"></div>
+  <div id="ia-suggestions-actions" class="ia-action" hidden>
+    <button type="button" id="ia-generer-selection" class="bouton"><span class="spinner" id="ia-spinner-selection" hidden></span><span id="ia-generer-selection-libelle">🎨 Créer les images cochées</span></button>
+    <button type="button" id="ia-autres-suggestions" class="bouton-secondaire">💡 D'autres idées</button>
+  </div>
 </section>
 
 <section class="ia-etape" id="ia-resultats" hidden>
   <h2>Images créées</h2>
-  <div class="ia-galerie" id="ia-galerie"></div>
+  <div id="ia-lots"></div>
 </section>
 
 <style>
@@ -77,6 +93,13 @@
   .ia-action .bouton { width: 100%; justify-content: center; font-size: 1.05rem; padding: .8rem 1rem; }
   .ia-action .texte-discret { text-align: center; margin: .4rem 0 0; }
   .ia-galerie { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+  .ia-suggestions { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: .8rem; margin: .6rem 0; }
+  .ia-suggestion { border: 1px solid var(--carte-bordure); border-radius: 12px; padding: .7rem .8rem; background: var(--fond); color: var(--texte); }
+  .ia-suggestion label.ia-suggestion-titre { display: flex; gap: .5rem; align-items: center; font-weight: 700; margin: 0 0 .4rem; cursor: pointer; }
+  .ia-suggestion textarea { width: 100%; font-size: .85rem; }
+  .ia-suggestion select { margin-top: .3rem; }
+  .ia-lot { margin: 0 0 1.4rem; }
+  .ia-lot-entete { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin-bottom: .5rem; }
   .ia-resultat img { width: 100%; border-radius: 10px; border: 1px solid var(--carte-bordure); display: block; }
   .ia-resultat .ia-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .5rem; }
   .ia-resultat .ia-note { margin: .3rem 0 0; }
@@ -100,7 +123,7 @@
 
   async function chargerPhotos(recocher) {
     const id = idClient();
-    $("ia-etape-photos").hidden = $("ia-etape-image").hidden = !id;
+    $("ia-etape-photos").hidden = $("ia-etape-image").hidden = $("ia-etape-suggestions").hidden = !id;
     if (!id) return;
     try {
       const reponse = await fetch("/clients/" + id + "/photos_ambiance"); const donnees = await reponse.json();
@@ -165,40 +188,122 @@
     } catch (e) { dire("ia-erreur", "Téléchargement impossible pour le moment : faites un clic droit sur l'image pour l'enregistrer."); }
     finally { bouton.disabled = false; }
   }
-  function ajouterResultat(donnees) {
+  // Un lot = un bloc daté, avec ses images qui arrivent au fur et a mesure et un bouton pour tout telecharger.
+  function creerLot(nombre) {
+    $("ia-resultats").hidden = false;
+    const lot = document.createElement("div"); lot.className = "ia-lot";
+    const entete = document.createElement("div"); entete.className = "ia-lot-entete";
+    const titre = document.createElement("strong");
+    const heure = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    titre.textContent = nombre > 1 ? "Lot de " + nombre + " images (" + heure + ")" : "Image de " + heure;
+    const progression = document.createElement("span"); progression.className = "texte-discret";
+    const tout = document.createElement("button"); tout.type = "button"; tout.className = "bouton-secondaire bouton-mini"; tout.textContent = "⬇ Tout télécharger"; tout.hidden = true;
+    const zone = document.createElement("div"); zone.className = "ia-galerie";
+    tout.addEventListener("click", async () => {
+      tout.disabled = true;
+      for (const bouton of Array.from(zone.querySelectorAll(".ia-telecharger"))) { bouton.click(); await new Promise((ok) => setTimeout(ok, 700)); }
+      tout.disabled = false;
+    });
+    entete.append(titre, progression, tout); lot.append(entete, zone);
+    $("ia-lots").prepend(lot);
+    return { zone, maj: (faites, echecs) => { progression.textContent = nombre > 1 ? faites + "/" + nombre + " créée" + (faites > 1 ? "s" : "") + (echecs ? " · " + echecs + " échec" + (echecs > 1 ? "s" : "") : "") : ""; tout.hidden = faites < 2; } };
+  }
+  function ajouterResultat(donnees, zone) {
     $("ia-resultats").hidden = false;
     const carte = document.createElement("div"); carte.className = "ia-resultat";
     const img = document.createElement("img"); img.src = donnees.url; img.alt = "Image créée par l'IA";
     const actions = document.createElement("div"); actions.className = "ia-actions";
-    const dl = document.createElement("button"); dl.type = "button"; dl.className = "bouton-secondaire bouton-mini"; dl.textContent = "⬇ Télécharger"; dl.addEventListener("click", () => telecharger(donnees.url, dl));
+    const dl = document.createElement("button"); dl.type = "button"; dl.className = "bouton-secondaire bouton-mini ia-telecharger"; dl.textContent = "⬇ Télécharger"; dl.addEventListener("click", () => telecharger(donnees.url, dl));
     actions.appendChild(dl);
     const note = document.createElement("p"); note.className = "texte-discret ia-note";
     const controle = donnees.controle === "ok" ? "✓ Contrôle automatique : aucun texte ni logo détecté. " : (donnees.controle === "attention" ? "⚠️ " : "");
     note.textContent = controle + (donnees.controle === "non_applicable" ? "À vérifier : logos, enseignes et textes éventuels, parfois inexacts." : "À vérifier avant de l'utiliser.") + (donnees.references_utilisees ? " (" + donnees.references_utilisees + " photos de la fiche utilisées pour l'ambiance)" : "") + (donnees.avertissement ? " " + donnees.avertissement : "");
     if (donnees.controle === "attention") note.style.color = "var(--danger, #c0392b)";
     carte.appendChild(img); carte.appendChild(actions); carte.appendChild(note);
-    $("ia-galerie").prepend(carte);
+    zone.prepend(carte);
   }
 
-  $("ia-generer").addEventListener("click", async () => {
+  // Un lot d'images : chacune avec SA description ; trois en meme temps au plus (une image prend une trentaine de secondes)
+  const reglagesImage = () => ({ options: window.optionsImageIA ? window.optionsImageIA() : {}, utiliser_bibliotheque: $("ia-bibliotheque").checked });
+  async function lancerLot(taches, bouton, spinner) {
+    dire("ia-erreur", "");
+    const lot = creerLot(taches.length), erreurs = [];
+    let faites = 0, echecs = 0, suivante = 0;
+    bouton.disabled = true; spinner.hidden = false;
+    $("ia-progression").hidden = taches.length < 2;
+    $("ia-progression").textContent = "Création de " + taches.length + " images (trois à la fois, environ " + Math.ceil(taches.length / 3) * 30 + " secondes)… gardez la page ouverte.";
+    const travailleur = async () => {
+      while (suivante < taches.length) {
+        const tache = taches[suivante++];
+        try {
+          const reponse = await fetch("/images-ia/" + idClient() + "/generer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reglagesImage(), description: tache.description, format: tache.format }) });
+          const donnees = await reponse.json().catch(() => ({}));
+          if (!reponse.ok) { echecs++; erreurs.push(donnees.erreur || "Échec de la génération de l'image."); }
+          else { faites++; ajouterResultat(donnees, lot.zone); }
+        } catch (e) { echecs++; erreurs.push("Génération impossible pour le moment : réessayez dans un instant."); }
+        lot.maj(faites, echecs);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, taches.length) }, travailleur));
+    if (erreurs.length) dire("ia-erreur", (faites ? faites + " image(s) créée(s) sur " + taches.length + ". " : "") + erreurs[0]);
+    $("ia-progression").hidden = true; bouton.disabled = false; spinner.hidden = true;
+    return faites;
+  }
+
+  $("ia-generer").addEventListener("click", () => {
     const description = $("ia-description").value.trim();
     if (!description) { dire("ia-erreur", "Décrivez d'abord l'image voulue."); $("ia-description").focus(); return; }
-    dire("ia-erreur", "");
-    const corps = {
-      description: description, format: document.querySelector('input[name="ia-format"]:checked').value,
-      options: window.optionsImageIA ? window.optionsImageIA() : {}, utiliser_bibliotheque: $("ia-bibliotheque").checked,
-    };
-    const bouton = $("ia-generer"); bouton.disabled = true; $("ia-spinner").hidden = false;
-    try {
-      const reponse = await fetch("/images-ia/" + idClient() + "/generer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) });
-      const donnees = await reponse.json().catch(() => ({}));
-      if (!reponse.ok) { dire("ia-erreur", donnees.erreur || "Échec de la génération de l'image."); return; }
-      ajouterResultat(donnees);
-    } catch (e) { dire("ia-erreur", "Génération impossible pour le moment : réessayez dans un instant."); }
-    finally { bouton.disabled = false; $("ia-spinner").hidden = true; }
+    lancerLot([{ description: description, format: document.querySelector('input[name="ia-format"]:checked').value }], $("ia-generer"), $("ia-spinner"));
   });
 
-  majBibliotheque();
+  // ---------- suggestions : l'IA regarde les photos d'ambiance et propose plusieurs images differentes
+  const FORMATS = Array.from(document.querySelectorAll('input[name="ia-format"]')).map((r) => [r.value, r.parentElement.textContent.trim()]);
+  const ideesDejaProposees = [];
+  const cartesCochees = () => Array.from(document.querySelectorAll("#ia-suggestions .ia-suggestion")).filter((c) => c.querySelector('input[type="checkbox"]').checked);
+  function majLibelleSelection() {
+    const n = cartesCochees().length;
+    $("ia-generer-selection-libelle").textContent = n ? "🎨 Créer " + (n > 1 ? "les " + n + " images cochées" : "l'image cochée") : "🎨 Cochez au moins une idée";
+    $("ia-generer-selection").disabled = !n;
+  }
+  function ajouterSuggestions(liste) {
+    liste.forEach((idee) => {
+      ideesDejaProposees.push(idee.titre);
+      const carte = document.createElement("div"); carte.className = "ia-suggestion";
+      const etiquette = document.createElement("label"); etiquette.className = "ia-suggestion-titre";
+      const case_ = document.createElement("input"); case_.type = "checkbox"; case_.checked = true; case_.addEventListener("change", majLibelleSelection);
+      etiquette.append(case_, document.createTextNode(idee.titre));
+      const texte = document.createElement("textarea"); texte.rows = 4; texte.maxLength = 800; texte.value = idee.description; texte.setAttribute("aria-label", "Description de l'image : " + idee.titre);
+      const format = document.createElement("select"); format.setAttribute("aria-label", "Format de l'image");
+      FORMATS.forEach(([valeur, libelle]) => { const o = document.createElement("option"); o.value = valeur; o.textContent = libelle; format.appendChild(o); });
+      format.value = idee.format;
+      carte.append(etiquette, texte, format); $("ia-suggestions").appendChild(carte);
+    });
+    $("ia-suggestions-actions").hidden = !$("ia-suggestions").children.length; majLibelleSelection();
+  }
+  async function suggerer(bouton) {
+    dire("ia-erreur", ""); bouton.disabled = true; $("ia-spinner-suggestions").hidden = false;
+    dire("ia-suggestions-statut", "L'IA regarde les photos de la fiche et cherche des idées d'images (environ 20 secondes)…");
+    try {
+      const reponse = await fetch("/images-ia/" + idClient() + "/suggestions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: parseInt($("ia-nombre-suggestions").value, 10) || 6, deja: ideesDejaProposees }) });
+      const donnees = await reponse.json().catch(() => ({}));
+      if (!reponse.ok) { dire("ia-suggestions-statut", donnees.erreur || "Suggestions impossibles pour le moment."); return; }
+      ajouterSuggestions(donnees.suggestions || []);
+      dire("ia-suggestions-statut", (donnees.suggestions || []).length + " idées d'après " + (donnees.photos_vues ? donnees.photos_vues + " photo" + (donnees.photos_vues > 1 ? "s" : "") + " de la fiche" : "le site de la fiche")
+        + ". Décochez celles qui ne vous plaisent pas, modifiez les descriptions si besoin.");
+    } catch (e) { dire("ia-suggestions-statut", "Suggestions impossibles pour le moment : réessayez dans un instant."); }
+    finally { bouton.disabled = false; $("ia-spinner-suggestions").hidden = true; }
+  }
+  $("ia-suggerer").addEventListener("click", () => { $("ia-suggestions").textContent = ""; ideesDejaProposees.length = 0; suggerer($("ia-suggerer")); });
+  $("ia-autres-suggestions").addEventListener("click", () => suggerer($("ia-autres-suggestions")));
+  $("ia-generer-selection").addEventListener("click", async () => {
+    const taches = cartesCochees().map((c) => ({ description: c.querySelector("textarea").value.trim(), format: c.querySelector("select").value })).filter((t) => t.description);
+    if (!taches.length) { dire("ia-erreur", "Cochez au moins une idée."); return; }
+    const faites = await lancerLot(taches, $("ia-generer-selection"), $("ia-spinner-selection"));
+    if (faites) cartesCochees().forEach((c) => { c.querySelector('input[type="checkbox"]').checked = false; });        // les idees creees ne sont plus cochees
+    majLibelleSelection();
+  });
+  $("ia-client").addEventListener("change", () => { $("ia-suggestions").textContent = ""; ideesDejaProposees.length = 0; $("ia-suggestions-actions").hidden = true; dire("ia-suggestions-statut", ""); });
+
   if (idClient()) chargerPhotos(true);
 })();
 </script>

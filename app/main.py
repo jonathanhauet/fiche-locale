@@ -5605,6 +5605,52 @@ def lister_photos_ambiance_client(client_id: int, request: Request, db: Session 
     })
 
 
+NB_VIGNETTES_SUGGESTIONS = 14           # photos de la fiche montrees a l'IA pour lui faire suggerer des images (reparties sur toute la bibliotheque)
+
+
+def _vignettes_pour_suggestions(client) -> list:
+    """Quelques photos de la fiche (reference puis ambiance, reparties sur toute la bibliotheque) en petites vignettes JPEG base64, pour que l'IA les regarde."""
+    urls = [p.image_url for p in client.photos_reference] + [p.image_url for p in client.photos_ambiance]
+    if len(urls) > NB_VIGNETTES_SUGGESTIONS:
+        urls = [urls[int(k * len(urls) / NB_VIGNETTES_SUGGESTIONS)] for k in range(NB_VIGNETTES_SUGGESTIONS)]
+    with ThreadPoolExecutor(max_workers=6) as groupe:
+        vignettes = list(groupe.map(lambda url: photos_posts._vignette({"url": url}), urls))
+    return [v for v in vignettes if v]
+
+
+@app.post("/images-ia/{client_id}/suggestions")
+async def images_ia_suggestions(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """
+    Idees d'images DIFFERENTES a creer pour cette fiche, d'apres ce que montrent ses photos d'ambiance (l'IA les regarde) et ce que dit son site. Corps :
+    nombre (1 a 8, 6 par defaut), deja (idees deja proposees : a ne pas repeter). Renvoie suggestions : [{titre, description, format}] ; chaque description
+    est ensuite envoyee a /images-ia/{id}/generer.
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expiree, merci de recharger la page."}, status_code=401)
+    client = db.get(models.Client, client_id)
+    if not client:
+        return JSONResponse({"erreur": "Client introuvable."}, status_code=404)
+    try:
+        recu = await request.json()
+    except Exception:
+        recu = {}
+    recu = recu if isinstance(recu, dict) else {}
+    try:
+        nombre = max(1, min(int(recu.get("nombre") or 6), 8))
+    except (TypeError, ValueError):
+        nombre = 6
+    deja = [str(x)[:120] for x in (recu.get("deja") or []) if str(x).strip()][:30] if isinstance(recu.get("deja"), list) else []
+    vignettes = await run_in_threadpool(_vignettes_pour_suggestions, client)
+    contexte = _texte_site_client(client)[:2500] or _contexte_ia_client(client)[:2500]
+    if not vignettes and not contexte.strip():
+        return JSONResponse({"erreur": "Cette fiche n'a ni photos d'ambiance ni contenu de site : ajoutez des photos (étape 2) pour que l'IA s'en inspire."}, status_code=400)
+    try:
+        idees = await run_in_threadpool(claude_generation.suggerer_images_ambiance, client.nom, contexte, vignettes, nombre, deja)
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Suggestions impossibles pour le moment ({str(erreur)[:120]})."}, status_code=502)
+    return JSONResponse({"suggestions": idees, "photos_vues": len(vignettes)})
+
+
 @app.post("/images-ia/{client_id}/generer")
 async def images_ia_generer(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
     """
