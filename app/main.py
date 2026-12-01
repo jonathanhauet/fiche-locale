@@ -4686,6 +4686,50 @@ def _dates_publication_choisies(dates_brutes: list) -> list:
     return sorted(dates)
 
 
+IMAGES_IA_EN_COURS = set()           # posts dont l'image IA est en cours de creation (voir _lancer_images_ia_posts)
+
+
+def _mode_image_demande(formulaire) -> str:
+    """
+    Image des posts generes sur la fiche d'un client : « fiche » (photo de la fiche choisie par l'IA, par defaut), « ia » (image creee par l'IA pour
+    chaque post, utile quand la fiche a peu de photos) ou « aucune ». Ancien formulaire (case a cocher) : comme _photo_auto_demandee.
+    """
+    mode = formulaire.get("mode_image")
+    if mode in ("fiche", "ia", "aucune"):
+        return mode
+    return "fiche" if _photo_auto_demandee(formulaire) else "aucune"
+
+
+def _images_ia_des_posts(identifiants: list) -> None:
+    """Cree l'image IA de chaque post (4:3, d'apres sa description ou son texte), l'un apres l'autre, chacun avec sa propre session ; un echec laisse le post sans image."""
+    for identifiant in identifiants:
+        session = SessionLocal()
+        try:
+            post = session.get(models.Post, identifiant)
+            if post and not post.image_url and post.statut == "BROUILLON":
+                donnees = {"prompt_image": post.prompt_image or "", "texte_post": post.texte or "", "inclure_reference": False, "options": {}}
+                charge, code = asyncio.run(_generer_image_ia_pour_client(session, post.client, donnees, "4:3", f"post-{post.id}-ia", securite=_securite_image({})))
+                if code == 200 and charge.get("url"):
+                    post.image_url = charge["url"]
+                    session.commit()
+        except Exception:
+            session.rollback()
+        finally:
+            session.close()
+            IMAGES_IA_EN_COURS.discard(identifiant)
+
+
+def _lancer_images_ia_posts(identifiants: list) -> None:
+    """Images IA des posts en arriere-plan : la page du client s'affiche tout de suite, chaque image arrive des qu'elle est prete."""
+    if not identifiants:
+        return
+    IMAGES_IA_EN_COURS.update(identifiants)
+    threading.Thread(target=_images_ia_des_posts, args=(list(identifiants),), daemon=True).start()
+
+
+templates.env.globals["image_ia_en_cours"] = lambda post_id: post_id in IMAGES_IA_EN_COURS
+
+
 def _photo_auto_demandee(formulaire) -> bool:
     """Case « photo de la fiche sur chaque post » : cochee par defaut (un formulaire qui ne la connait pas encore la demande aussi)."""
     if not formulaire.get("photo_auto_presente"):
@@ -4734,10 +4778,12 @@ async def generer_posts_client(client_id: int, request: Request, db: Session = D
         return _reponse_detail_client(request, db, client, erreur_generation=str(erreur), code=500)
     dates_brutes = [d.isoformat() for d in dates_choisies]
     photos = [""] * len(posts_generes)
-    if _photo_auto_demandee(formulaire):              # une photo de la fiche sur chaque post : la plus adaptee, differente, pas vue dans les 10 derniers posts
+    mode_image = _mode_image_demande(formulaire)
+    if mode_image == "fiche":                         # une photo de la fiche sur chaque post : la plus adaptee, differente, pas vue dans les 10 derniers posts
         contexte_photos = photos_posts.preparer(db, client)
         photos = await run_in_threadpool(photos_posts.choisir_pour, contexte_photos, posts_generes)
 
+    nouveaux_posts = []
     for index, post_genere in enumerate(posts_generes):
         date_prevue = None
         if index < len(dates_brutes) and dates_brutes[index].strip():
@@ -4745,7 +4791,7 @@ async def generer_posts_client(client_id: int, request: Request, db: Session = D
                 date_prevue = date.fromisoformat(dates_brutes[index].strip())
             except ValueError:
                 date_prevue = None
-        db.add(models.Post(
+        nouveau = models.Post(
             client_id=client.id,
             titre=post_genere["titre"],
             texte=post_genere["texte"],
@@ -4753,8 +4799,12 @@ async def generer_posts_client(client_id: int, request: Request, db: Session = D
             image_url=photos[index] if index < len(photos) else "",
             statut="BROUILLON",
             date_prevue=date_prevue,
-        ))
+        )
+        db.add(nouveau)
+        nouveaux_posts.append(nouveau)
     db.commit()
+    if mode_image == "ia":                            # une image creee par l'IA pour chaque post, en arriere-plan (la page s'affiche tout de suite)
+        _lancer_images_ia_posts([p.id for p in nouveaux_posts])
 
     return RedirectResponse(f"/clients/{client_id}", status_code=303)
 
@@ -11290,7 +11340,8 @@ async def video_motion_apercu_scene(request: Request, db: Session = Depends(obte
     except Exception:
         return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
     format_video = donnees.get("format") if donnees.get("format") in motion_video.FORMATS else "vertical"
-    scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations")}
+    scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations"),
+                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)}}
     scenes_valides = motion_video.nettoyer_scenario(scenario)
     try:
         index = int(donnees.get("index"))
@@ -11379,7 +11430,8 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
     except Exception:
         return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
     format_video = donnees.get("format") if donnees.get("format") in motion_video.FORMATS else "vertical"
-    scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations")}
+    scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations"),
+                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)}}
     valides = motion_video.nettoyer_scenario(scenario)
     if not valides:
         return JSONResponse({"erreur": "Le scénario ne contient aucune scène."}, status_code=400)
@@ -11396,7 +11448,8 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
         scene_apercu = dict(seule[0])
         if scene_apercu["type"] != "video":
             scene_apercu["duree"] = min(scene_apercu["duree"], DUREE_MAX_APERCU_ANIME)
-        scenario = {"scenes": [scene_apercu], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations"), "apercu": True}
+        scenario = {"scenes": [scene_apercu], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations"),
+                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)}, "apercu": True}
     charte = charte_montage.nettoyer({**charte_montage.lire(db), **{k: v for k, v in (("principale", donnees.get("couleur1")), ("secondaire", donnees.get("couleur2"))) if isinstance(v, str)}})
     sources_images = []
     for brut in (donnees.get("images") or [])[:12]:
@@ -13422,6 +13475,9 @@ templates.env.globals["titre_pictos"] = titre_photo.PICTOS
 templates.env.globals["titre_cadres"] = titre_photo.CADRES
 templates.env.globals["libelles_decor"] = carrousel_visuel.LIBELLES_DECOR
 templates.env.globals["libelles_transitions"] = motion_video.LIBELLES_TRANSITIONS
+templates.env.globals["libelles_directions"] = motion_video.LIBELLES_DIRECTIONS
+templates.env.globals["libelles_rythmes"] = motion_video.LIBELLES_RYTHMES
+templates.env.globals["libelles_anims_texte"] = motion_video.LIBELLES_ANIMS_TEXTE
 templates.env.globals["modes_illustrations"] = illustrations_catalogue.MODES
 templates.env.globals["modeles_youtube"] = {k: v["libelle"] for k, v in claude_generation.MODELES_YOUTUBE.items()}
 templates.env.globals["illustrations_json"] = json.dumps({"choix": illustrations.choix_pour_page(), "avec_emoji": [k for k, v in illustrations_catalogue.CATALOGUE.items() if v[2]],

@@ -100,6 +100,9 @@ def texte_a_dire(scene: dict) -> str:
         "intro": [],
         "fin_youtube": [scene.get("texte") or "Merci d'avoir regardé", scene.get("sous_texte") or "Abonnez-vous pour ne rien manquer"],
         "video": [],                                   # un extrait video ne parle que si une narration est ecrite (son d'origine sinon)
+        "mots": [". ".join(str(p).strip().rstrip(".") for p in scene.get("items") or [] if str(p).strip())],
+        "fenetre": [scene.get("texte"), scene.get("sous_texte")],
+        "graphique": [scene.get("titre")],
     }.get(genre, [])
     return nettoyer_texte(". ".join(str(m).strip().rstrip(".") for m in morceaux if m and str(m).strip()))
 

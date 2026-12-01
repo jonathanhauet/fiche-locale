@@ -794,7 +794,12 @@
         </label>
         <button type="submit" class="bouton">✨ Générer</button>
       </div>
-      <label class="carte-ia-option"><input type="hidden" name="photo_auto_presente" value="1"><input type="checkbox" name="photo_auto" value="1" checked> 📷 Mettre sur chaque post la photo de la fiche qui lui correspond le mieux (une différente par post, jamais une photo des 10 derniers posts)</label>
+      <fieldset class="choix-mode-image">
+        <legend>Image de chaque post</legend>
+        <label><input type="radio" name="mode_image" value="fiche" checked> 📷 La photo de la fiche qui lui correspond le mieux (une différente par post, jamais une des 10 derniers posts)</label>
+        <label><input type="radio" name="mode_image" value="ia"> 🎨 Une image créée par l'IA pour chaque post (quand la fiche a peu de photos ; elles arrivent en une à deux minutes)</label>
+        <label><input type="radio" name="mode_image" value="aucune"> Sans image (je la choisirai moi-même)</label>
+      </fieldset>
       <details class="bloc-repliable" open>
         <summary>Préremplir les dates de publication (optionnel)</summary>
         <p class="texte-discret">Les posts générés restent des brouillons à relire et valider un par un — ces dates sont juste préremplies pour vous éviter de les ressaisir à chaque fois. Cliquez sur les jours souhaités (dans l'ordre chronologique, le 1er post generé prendra la date la plus proche).</p>
@@ -1105,6 +1110,9 @@
     {% endif %}
     <p class="texte-complet-post">{{ post.texte }}</p>
 
+    {% if not post.image_url and image_ia_en_cours(post.id) %}
+    <p class="texte-discret statut-image-ia-auto">🎨 Image créée par l'IA en cours… elle s'affichera en rechargeant la page dans une minute ou deux.</p>
+    {% endif %}
     {% if not post.image_url %}
     {% if post.prompt_image or post.texte %}
     <label class="description-image-rapide">Description de l'image à générer (modifiable ; si vide, l'IA s'appuie sur le texte du post)
@@ -1125,7 +1133,7 @@
         <button type="submit" class="bouton-secondaire">Téléverser</button>
       </form>
     </div>
-    {% if client.account_id and client.location_id %}
+    {% if client.account_id and client.location_id and not image_ia_en_cours(post.id) %}
     <details class="bloc-repliable details-photos-fiche-choix" data-post-id="{{ post.id }}" open>
       <summary>📷 Photo de la fiche pour ce post</summary>
       <div class="suggestion-photo-fiche">

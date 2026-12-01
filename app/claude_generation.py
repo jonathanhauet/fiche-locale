@@ -82,6 +82,12 @@ LIBELLES_MOIS = [
 ]
 
 
+def _debut_periode_publication_cible() -> date:
+    """Premier jour du mois suivant (voir _periode_publication_cible) : date a partir de laquelle les posts d'un lot sans date seront lus."""
+    aujourdhui = date.today()
+    return date(aujourdhui.year + (aujourdhui.month == 12), aujourdhui.month % 12 + 1, 1)
+
+
 def _periode_publication_cible() -> str:
     """
     Mois suivant le mois courant : Jonathan genere systematiquement ses posts
@@ -119,6 +125,23 @@ CONSIGNE_SAISON_SEULE = (
 )
 
 
+def consigne_annees(reference: date) -> str:
+    """
+    Regle des dates et des annees pour un contenu lu a partir de `reference` (sa date de publication) : un evenement du site deja passe a cette date
+    n'est jamais presente comme a venir, et « l'an prochain » est l'annee suivant la publication (un post de fin decembre 2026 parle de 2027, pas de 2026).
+    """
+    suivante = reference.year + 1
+    fin_annee = reference.month >= 11
+    return (
+        f"DATES ET ANNÉES (règle stricte) : ce contenu est lu à partir du {reference.day} {LIBELLES_MOIS[reference.month - 1]} {reference.year}. Tout événement, stage, atelier, salon, promotion ou programme "
+        f"du site daté AVANT cette date est PASSÉ : ne le présente jamais comme à venir, ne propose pas de s'y inscrire (au plus, cite-le comme une réussite passée). "
+        f"« Cette année » = {reference.year} ; « l'an prochain », « l'année à venir » = {suivante}"
+        + (f" (elle commence dans quelques semaines : un bilan de fin d'année regarde vers {suivante}, jamais vers {reference.year})" if fin_annee else "")
+        + f". N'écris jamais « {reference.year} » pour parler de l'avenir. Si le site ne donne pas encore les dates de {suivante}, "
+        "n'en invente aucune et ne reprends pas les dates passées : invite plutôt à se renseigner sur les prochaines dates.\n"
+    )
+
+
 def contexte_temporel(aujourdhui: date = None, publication: date = None) -> str:
     """
     Contexte de date a placer en tete des prompts de redaction. Sans `publication` : la date du jour. Avec une date de publication future (au moins 2 jours plus tard) : le contenu est
@@ -138,7 +161,7 @@ def contexte_temporel(aujourdhui: date = None, publication: date = None) -> str:
         "a cette date (ni celle du moment de la redaction si elle sera terminee). Pas de reference relative au moment "
         "de la redaction (« aujourd'hui », « cette semaine », « ce week-end », « demain », « en ce moment ») sauf si elle reste vraie a la date de publication. N'ecris jamais la date ni le mois "
         "en toutes lettres : prefere des formulations naturelles (« a l'approche de Noel », « avec les premiers froids »). Pour une activite saisonniere, choisis l'angle de cette periode. "
-        "Si aucun lien avec la periode n'est naturel, n'en evoque aucune.\n" + CONSIGNE_SAISON_SEULE
+        "Si aucun lien avec la periode n'est naturel, n'en evoque aucune.\n" + CONSIGNE_SAISON_SEULE + consigne_annees(publication)
     )
 
 
@@ -153,7 +176,7 @@ def _contexte_du_jour(aujourdhui: date = None) -> str:
         "n'evoque jamais une saison ou une meteo qui n'est pas celle du moment (pas de canicule, de forte chaleur ni de vacances d'ete en automne ou en hiver ; "
         "pas de neige ni de verglas en ete...). Pour une activite saisonniere (climatisation, chauffage, jardin, piscine, etc.), choisis l'angle qui correspond a la periode : "
         "preparer la saison qui arrive ou entretenir apres celle qui s'acheve, jamais promouvoir la saison opposee comme si elle etait la. "
-        "Si aucun lien avec la periode n'est naturel pour le sujet, n'en evoque aucune.\n" + CONSIGNE_SAISON_SEULE
+        "Si aucun lien avec la periode n'est naturel pour le sujet, n'en evoque aucune.\n" + CONSIGNE_SAISON_SEULE + consigne_annees(aujourdhui)
     )
 
 
@@ -178,6 +201,7 @@ def bloc_dates_publication(dates: list, nombre: int) -> str:
         "sauf si elle reste vraie à la date du post. N'écris jamais la date ni le mois en toutes lettres (« le 2 novembre », « en novembre 2026 ») : préfère des formulations naturelles "
         "(« avec les premiers froids », « quand les jours raccourcissent »). Si aucune période n'est naturelle pour un post, n'en évoque aucune. "
         "COHERENCE SAISONNIERE : aucun sujet, exemple ni conseil ne doit évoquer une saison ou une météo qui ne correspond pas à la date du post.\n" + CONSIGNE_SAISON_SEULE
+        + consigne_annees(dates[0]) + "Chaque post applique cette règle à SA propre date (un post de fin décembre parle de l'année suivante).\n"
     )
 
 
@@ -238,6 +262,7 @@ def _construire_prompt(
         f"l'hiver », « ces prochaines semaines »...), ou n'evoque tout simplement aucune "
         f"periode si ce n'est pas naturel pour ce post. COHERENCE SAISONNIERE : aucun sujet, exemple ni conseil ne doit evoquer une saison ou une meteo qui "
         f"ne correspond pas a cette periode (pas de canicule en automne, pas de neige en ete).\n{CONSIGNE_SAISON_SEULE}"
+        + consigne_annees(_debut_periode_publication_cible())
     )
 
     if dates:                                                            # dates choisies dans le calendrier : chaque post est ecrit pour sa propre date
@@ -4221,7 +4246,7 @@ SCHEMA_SCENARIO_MOTION = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "type": {"type": "string", "enum": ["hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video", "chapitre"]},
+                    "type": {"type": "string", "enum": ["hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video", "chapitre", "mots", "fenetre", "graphique"]},
                     "duree": {"type": "number"},
                     "puces": {"type": "array", "items": {"type": "string"}},
                     "perso": {"type": "integer"},
@@ -4254,7 +4279,7 @@ MODELES_MOTION = {
     "avant_apres": {"scenes": ("hook", "avant_apres", "cta"), "durees": (2.8, 5.2, 3.2), "photos_min": 2},
     "realisation": {"scenes": ("hook", "realisation", "cta"), "durees": (2.8, 5.2, 3.2), "photos_min": 1},
     "personnage": {"scenes": ("hook", "personnage", "personnage", "personnage", "cta"), "durees": (2.6, 4.2, 4.2, 4.4, 3.2), "photos_min": 0},
-    "recherche_google": {"scenes": ("hook", "recherche", "personnage", "personnage", "cta"), "durees": (2.6, 8.4, 4.2, 4.4, 3.2), "photos_min": 0},
+    "recherche_google": {"scenes": ("hook", "recherche", "fiche", "cta"), "durees": (2.6, 8.4, 6.0, 3.2), "photos_min": 0},          # sans personnage (decision du 01/12/2026)
 }
 # Videos longues pour YouTube : voix off obligatoire (elle donne le rythme), format 16:9, chapitres.
 MODELES_YOUTUBE = {
@@ -4289,13 +4314,12 @@ CONSIGNES_MODELES = {
         "5) cta : texte (3 à 6 mots), bouton, contact."
     ),
     "recherche_google": (
-        "MODÈLE « RECHERCHE GOOGLE » : une recherche locale animée, puis un personnage qui en tire la leçon. Écris EXACTEMENT 5 scènes, dans cet ordre : 1) hook : accroche "
+        "MODÈLE « RECHERCHE GOOGLE » : une recherche locale animée, puis la fiche Google qui se complète. Écris EXACTEMENT 4 scènes, dans cet ordre : 1) hook : accroche "
         "(texte de 4 à 9 mots) ; 2) recherche : texte = la requête qu'un client taperait (2 à 4 mots, métier et ville, comme « plombier Pessac »), nom = nom de l'entreprise, "
         "libelle = son métier (1 à 2 mots), valeur = sa note UNIQUEMENT si elle figure dans les faits (sinon vide), suffixe = son nombre d'avis UNIQUEMENT s'il figure dans les faits "
-        "(sinon vide), legende = une phrase pédagogique courte, sans chiffre ni promesse ; 3) et 4) personnage : texte = ce que dit le personnage (8 à 16 mots, une idée par bulle : "
-        "pourquoi la fiche compte, comment la compléter), action (salut, explique, pointe, idee, celebre ou reflechit), accessoire (parmi epingle, etoiles, recherche, fiche, avis, "
-        "carte, aucun), puces (0 à 3 mini-étiquettes d'interface de 2 à 4 mots, comme « Ouvert maintenant », « Itinéraire », « Appeler » ; une note comme « 4,9 ★ » UNIQUEMENT si elle "
-        "figure dans les faits), perso (1 à 4, le même dans les 2 scènes) ; 5) cta : texte (3 à 6 mots), bouton, contact."
+        "(sinon vide), legende = une phrase pédagogique courte, sans chiffre ni promesse ; 3) fiche : titre (3 à 7 mots : pourquoi une fiche complète compte), nom = nom de "
+        "l'entreprise, libelle = son métier, valeur et suffixe = note et nombre d'avis UNIQUEMENT s'ils figurent dans les faits, items = 3 à 5 points à cocher de 2 à 5 mots "
+        "(ex. « Horaires à jour », « Photos récentes », « Réponses aux avis ») ; 4) cta : texte (3 à 6 mots), bouton, contact."
     ),
     "realisation": (
         "MODÈLE « RÉALISATION DE LA SEMAINE » : écris EXACTEMENT 3 scènes, dans cet ordre : 1) hook : accroche qui présente la réalisation (texte de 4 à 9 mots) ; "
@@ -4494,6 +4518,15 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         + 
         "- chiffre : un chiffre fourni dans les faits. valeur (nombre seul, ex. 4,8 ou 127), suffixe (ex. /5, ans, %), libelle (3 à 6 mots), legende (source ou précision courte).\n"
         "- liste : titre (3 à 6 mots), items (3 ou 4 éléments de 2 à 6 mots).\n"
+        "- mots : typographie cinétique, le texte en très gros plein écran. items : 2 à 5 phrases TRÈS courtes (1 à 5 mots chacune) qui s'enchaînent et se répondent "
+        "(ex. « Porte claquée ? », « Clé cassée ? », « On arrive en 30 min » seulement si ce délai est dans les faits). Idéale juste après l'accroche ou pour relancer le rythme. "
+        "Au plus 2 scènes de ce type, jamais à la suite.\n"
+        + ("- fenetre : un mot en lettres géantes à travers lesquelles on voit une photo du client, qui s'ouvrent ensuite sur la photo. photo (son numéro), "
+           "texte (1 ou 2 mots forts, ex. « Toitures »), sous_texte (facultatif, une phrase courte). Au plus une scène de ce type.\n" if nb_photos else "")
+        + ("- graphique : barres animées construites UNIQUEMENT avec des chiffres écrits dans les faits (jamais inventés ni calculés). titre (3 à 7 mots), "
+           "items (2 à 5 lignes « Libellé : nombre », la première étant l'entreprise, ex. « Notre délai : 30 »), suffixe (unité commune : min, %, €...), "
+           "legende (la source ou la précision). Seulement si les faits contiennent au moins deux nombres comparables.\n" if faits else "")
+        +
         "- etape : numero (01, 02...), kicker (1 à 2 mots), titre (3 à 7 mots), texte (une phrase). Utilise TOUJOURS au moins 2 étapes à la suite (01, 02, éventuellement 03), jamais une seule.\n"
         "- citation : texte (un avis ou une phrase client, 8 à 20 mots, UNIQUEMENT s'il est fourni dans les faits), auteur.\n"
         "- cta : texte (3 à 6 mots), bouton (2 à 4 mots), contact (lignes : site, téléphone ou adresse, UNIQUEMENT ceux fournis), accessoire (facultatif : telephone, calendrier, etoiles, fiche... ; vide sinon).\n"
@@ -4507,7 +4540,7 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         + ("- personnage : un personnage animé qui parle dans une bulle (maximum 3 scènes de ce type, de préférence à la suite). texte (8 à 16 mots, ce qu'il dit), "
         "action (salut, explique, pointe, idee, celebre ou reflechit), accessoire (aucun, ampoule, cle, maison, voiture, coeur, etoile, telephone, goutte, calendrier, bouclier, epingle, etoiles, recherche, fiche, avis ou carte), "
         "perso (1 à 4, le même numéro dans toutes les scènes personnage), emotion (facultatif : joie, surpris, reflechit, inquiet, clin ou confiant selon ce que dit le personnage ; vide pour laisser l'automatique), puces (facultatif : 0 à 3 mini-étiquettes d'interface flottantes de 2 à 4 mots, comme « Ouvert maintenant », "
-        "« Itinéraire », « Appeler » ; une note comme « 4,9 ★ » UNIQUEMENT si elle figure dans les faits).\n" if modele == "personnage" else "")
+        "« Itinéraire », « Appeler » ; une note comme « 4,9 ★ » UNIQUEMENT si elle figure dans les faits).\n" if "personnage" in (structure or {}).get("scenes", ()) else "")
         + 
         "- recherche : une recherche Google locale animée (la requête se tape, le plan apparaît, puis les résultats dont le premier est l'entreprise). texte (la requête, 2 à 4 mots), "
         "nom, libelle (le métier), valeur (note, UNIQUEMENT si fournie dans les faits), suffixe (nombre d'avis, UNIQUEMENT s'il est fourni), legende (phrase pédagogique, facultative). "
@@ -4567,6 +4600,9 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         return {"titre": _nettoyer_texte_genere(donnees.get("titre", "")).replace("\u2014", "-")[:120], "legende": _nettoyer_texte_genere(donnees.get("legende", "")).replace("\u2014", "-")[:1200],
                 "scenes": adoucir_codes_ia(retenues)}
     scenes = adoucir_codes_ia(scenes)
+    scenes = [s for s in scenes if not (s["type"] == "mots" and len(s.get("items") or []) < 2)
+              and not (s["type"] == "fenetre" and not nb_photos)
+              and not (s["type"] == "graphique" and (not faits or len(motion_video._barres(s)) < 2))]           # garde-fous des nouvelles scenes
     if modele != "personnage":                 # le personnage illustre n'apparait que si on le choisit (modele « Personnage animé »)
         scenes = [s for s in scenes if s["type"] != "personnage"]
     motion_video.laisser_le_temps_de_lire(scenes)     # l'IA minute souvent trop court : chaque scene dure au moins son temps de lecture

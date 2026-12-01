@@ -146,6 +146,15 @@
       <option value="clair">Aux couleurs du client (fond clair) : idéal pour une marque à la couleur foncée</option>
       <option value="google">Style Google : fond blanc, bleu, rouge, jaune, vert, personnage en illustration</option>
     </select>
+    <label for="vm-direction">Direction artistique</label>
+    <select id="vm-direction">{% for code, libelle in libelles_directions.items() %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}</select>
+    <div class="ligne-champs">
+      <div><label for="vm-rythme">Rythme</label>
+        <select id="vm-rythme">{% for code, libelle in libelles_rythmes.items() %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}</select></div>
+      <div><label for="vm-anim-texte">Animation des titres</label>
+        <select id="vm-anim-texte">{% for code, libelle in libelles_anims_texte.items() %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}</select></div>
+    </div>
+    <p class="texte-discret" style="margin:.2rem 0">La direction artistique règle d'un coup le décor, le rythme et l'animation des titres, toujours aux couleurs du client. Un rythme ou une animation choisis ici l'emportent ; chaque scène peut aussi avoir sa propre animation (« Plus d'options »).</p>
     <label class="vm-case"><input type="checkbox" id="vm-voix-active"> Voix off (voix de synthèse OpenAI, environ 1 centime par vidéo)</label>
     <div id="vm-voix-bloc" hidden>
       <div class="ligne-champs">
@@ -457,7 +466,7 @@
   const $ = (id) => document.getElementById(id);
   const voixOff = () => $("vm-voix-active").checked ? { voix: $("vm-voix").value, voix_personnage: $("vm-voix-perso").value, ton: $("vm-ton").value } : null;
   const LIBELLES = {
-    hook: "Accroche", avant_apres: "Avant / Après", realisation: "Réalisation de la semaine", personnage: "Personnage animé", recherche: "Recherche Google", photo: "Photo", video: "Extrait vidéo", chapitre: "Chapitre (vidéos longues)", intro: "Intro de marque (YouTube)", fin_youtube: "Écran de fin YouTube (20 s)", mosaique: "Mosaïque de photos", marque: "Nom de la marque", chiffre: "Chiffre", liste: "Liste", etape: "Étape", citation: "Avis client", cta: "Appel à l'action", avis: "Carte d'avis Google", carte: "Zone d'intervention (plan)", fiche: "Fiche Google qui se complète",
+    hook: "Accroche", avant_apres: "Avant / Après", realisation: "Réalisation de la semaine", personnage: "Personnage animé", recherche: "Recherche Google", photo: "Photo", video: "Extrait vidéo", chapitre: "Chapitre (vidéos longues)", intro: "Intro de marque (YouTube)", fin_youtube: "Écran de fin YouTube (20 s)", mots: "Mots-chocs (texte plein écran)", fenetre: "Texte fenêtre sur une photo", graphique: "Graphique animé (barres)", mosaique: "Mosaïque de photos", marque: "Nom de la marque", chiffre: "Chiffre", liste: "Liste", etape: "Étape", citation: "Avis client", cta: "Appel à l'action", avis: "Carte d'avis Google", carte: "Zone d'intervention (plan)", fiche: "Fiche Google qui se complète",
   };
   const CHAMPS = {
     hook: [["texte", "Texte"], ["sous_texte", "Sous-texte"], ["illustration", "Illustration animée"], ["accessoire", "Objet illustré (facultatif)"]],
@@ -466,6 +475,9 @@
     video: [["video", "Extrait n°"], ["texte", "Texte posé sur la vidéo (facultatif)"], ["sous_texte", "Sous-texte (facultatif)"]],
     chapitre: [["titre", "Titre du chapitre"], ["sous_texte", "Sous-titre (facultatif)"]],
     intro: [["nom", "Nom affiché"], ["accroche", "Accroche (facultatif)"]],
+    mots: [["items", "Phrases (une par ligne, 2 à 5, très courtes : elles s'enchaînent en très gros)"]],
+    fenetre: [["texte", "Mot en lettres géantes (1 ou 2 mots : la photo se voit à travers)"], ["sous_texte", "Sous-texte (facultatif)"], ["photo", "Photo n°"]],
+    graphique: [["titre", "Titre"], ["items", "Barres (une par ligne, « Libellé : nombre », la 1re est l'entreprise ; uniquement des chiffres vrais)"], ["suffixe", "Unité (min, %, €...)"], ["legende", "Source ou précision"]],
     fin_youtube: [["texte", "Titre"], ["sous_texte", "Sous-titre"]],
     avant_apres: [["titre", "Titre"], ["photos", "Photos : n° avant, n° après (2 numéros séparés par une virgule)"], ["legende", "Légende"]],
     realisation: [["kicker", "Étiquette"], ["titre", "Titre"], ["sous_texte", "Commune"], ["texte", "Description"], ["photos", "Photos (1 à 3 numéros séparés par des virgules)"]],
@@ -487,6 +499,8 @@
     accessoire: [["aucun", "Aucun"], ["ampoule", "Ampoule"], ["cle", "Clé"], ["maison", "Maison"], ["voiture", "Voiture"], ["coeur", "Cœur"], ["etoile", "Étoile"], ["telephone", "Téléphone"], ["goutte", "Goutte d'eau"], ["calendrier", "Calendrier"], ["bouclier", "Bouclier"], ["epingle", "Repère de localisation (Google)"], ["etoiles", "Cinq étoiles d'avis (Google)"], ["recherche", "Barre de recherche (Google)"], ["fiche", "Fiche d'établissement (Google)"], ["avis", "Avis client (Google)"], ["carte", "Plan Maps (Google)"]],
     perso: [["1", "Personnage 1 (cheveux courts)"], ["2", "Personnage 2 (chignon)"], ["3", "Personnage 3 (casquette)"], ["4", "Personnage 4 (cheveux longs)"]],
   };
+  CHOIX.anim_texte = [["", "Comme toute la vidéo"]].concat({{ libelles_anims_texte.items()|list|tojson }}.filter(([code]) => code));
+  const DUREE_MAX = { recherche: 10, video: 300, fin_youtube: 20, mots: 10, graphique: 8 };
   const ILLUSTRATIONS = JSON.parse($("vm-illustrations-donnees").textContent);
   CHOIX.illustration = ILLUSTRATIONS.choix;
   // Emoji animes de Google : licence CC BY 4.0, le credit est ajoute au texte du post des qu'une scene en montre un
@@ -496,10 +510,10 @@
   }
   // ---------- types de scene classes par usage (ouvrir, expliquer, prouver, montrer, conclure), avec une description
   const GROUPES_SCENES = [
-    ["ouvrir", "Ouvrir", ["hook", "intro", "marque", "chapitre"]],
+    ["ouvrir", "Ouvrir", ["hook", "mots", "intro", "marque", "chapitre"]],
     ["expliquer", "Expliquer", ["liste", "etape", "chiffre", "personnage", "recherche", "fiche", "carte"]],
-    ["prouver", "Prouver", ["citation", "avis", "avant_apres", "realisation"]],
-    ["montrer", "Montrer", ["photo", "mosaique", "video"]],
+    ["prouver", "Prouver", ["citation", "avis", "graphique", "avant_apres", "realisation"]],
+    ["montrer", "Montrer", ["photo", "fenetre", "mosaique", "video"]],
     ["conclure", "Conclure", ["cta", "fin_youtube"]],
   ];
   const GROUPE_DE = {};
@@ -514,6 +528,9 @@
     avis: "La carte d'un avis Google : la note, les étoiles, puis le texte.", avant_apres: "Un curseur qui révèle la photo « après » (2 photos).",
     realisation: "Un chantier ou une réalisation : photos, commune et description.", photo: "Une photo en plein cadre, avec un texte posé dessus.",
     mosaique: "Trois photos qui arrivent en cartes.", video: "Un extrait vidéo (fiche Google ou ordinateur) joué en plein cadre.",
+    mots: "Typographie cinétique : 2 à 5 phrases très courtes, en très gros, qui s'enchaînent (une sur deux sur la couleur de la marque).",
+    fenetre: "Un mot en lettres géantes à travers lesquelles on voit une photo, qui s'ouvrent ensuite sur toute la photo.",
+    graphique: "Des barres qui poussent et des valeurs qui défilent, avec des chiffres vrais (la 1re barre aux couleurs de l'entreprise).",
     cta: "L'appel à l'action : un bouton et les coordonnées.", fin_youtube: "L'écran de fin de 20 s, avec les emplacements « Vidéo suivante » et « S'abonner ».",
   };
   GROUPES_SCENES.forEach(([, titre, types]) => {
@@ -1104,6 +1121,9 @@
     cta: { texte: "Parlons de votre projet", bouton: "Nous contacter", contact: "", duree: 3.5 }, photo: { texte: "Texte sur la photo", sous_texte: "", photo: 1, duree: 3 },
     chapitre: { titre: "Titre du chapitre", sous_texte: "", duree: 2.6 },
     intro: { nom: $("vm-nom").value || "Votre marque", accroche: "", duree: 2.6 },
+    mots: { items: ["Une question ?", "Une autre ?", "La réponse"], duree: 3.3 },
+    fenetre: { texte: ($("vm-nom").value || "Votre métier").split(" ")[0], sous_texte: "", photo: 1, duree: 3.5 },
+    graphique: { titre: "Titre du graphique", items: ["Nous : 30", "Moyenne : 60"], suffixe: "min", legende: "Source", duree: 4.5 },
     fin_youtube: { texte: "Merci d'avoir regardé", sous_texte: "Abonnez-vous pour ne rien manquer", duree: 20 },
     video: { video: 1, texte: "", sous_texte: "", duree: extraits.length ? Math.min(300, Math.max(1.8, dureeEcran(extraits[0]))) : 4 },
     mosaique: { titre: "Nos réalisations", photos: [1, 2, 3], duree: 3.5 }, avant_apres: { titre: "Avant / Après", photos: [1, 2], legende: "", duree: 5 },
@@ -1116,7 +1136,8 @@
   const propre = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith("_")));       // les marques de l'interface (couverture...) ne partent pas au serveur
   const indiceCouverture = () => Math.max(0, item().scenes.findIndex((s) => s._couverture));
   const corpsApercu = (i) => JSON.stringify({
-    scenes: item().scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), index: i, style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, client_id: $("vm-client").value,
+    scenes: item().scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), index: i, style: $("vm-style").value,
+    direction: $("vm-direction").value, rythme: $("vm-rythme").value, anim_texte: $("vm-anim-texte").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, client_id: $("vm-client").value,
     format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
     images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), videos: extraitsPourRendu(),
     logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null, polices_charte: $("vm-polices").checked,
@@ -1212,7 +1233,8 @@
   }
 
   // ---------- reecriture d'une scene par l'IA
-  const textesScene = (s) => ["texte", "titre", "sous_texte", "accroche", "nom", "libelle"].map((c) => s && s[c]).filter((x) => typeof x === "string" && x.trim()).join(" · ");
+  const textesScene = (s) => ["texte", "titre", "sous_texte", "accroche", "nom", "libelle"].map((c) => s && s[c]).filter((x) => typeof x === "string" && x.trim()).join(" · ")
+    || ((s && s.items) || []).join(" / ");
   function panneauReecriture(sc, i, carte) {
     const panneau = document.createElement("div"); panneau.className = "vm-reecrire";
     const etat = document.createElement("span"); etat.className = "texte-discret";
@@ -1305,7 +1327,7 @@
   }
 
   // ---------- cartes de scene : l'essentiel visible, le reste dans « Plus d'options »
-  const SECONDAIRES = new Set(["illustration", "accessoire", "bandeau_titre", "bandeau_sous_titre", "emotion", "puces", "perso"]);
+  const SECONDAIRES = new Set(["illustration", "accessoire", "bandeau_titre", "bandeau_sous_titre", "emotion", "puces", "perso", "anim_texte"]);
   function dessiner() {
     const zone = $("vm-scenes"); zone.textContent = "";
     const scenes = item().scenes;
@@ -1345,10 +1367,11 @@
       options.addEventListener("toggle", () => { sc._options = options.open; });
       const resume = document.createElement("summary"); options.appendChild(resume);
       const remplies = [];
-      (CHAMPS[sc.type] || []).concat(bandeau, [["duree", "Durée de la scène (secondes)"], ["voix", "Voix off : ce que dit la voix pendant cette scène (facultatif)"]]).forEach(([cle, libelle]) => {
+      const animation = ["video", "fin_youtube", "intro", "fenetre", "personnage", "recherche"].includes(sc.type) ? [] : [["anim_texte", "Animation des titres de cette scène"]];
+      (CHAMPS[sc.type] || []).concat(bandeau, animation, [["duree", "Durée de la scène (secondes)"], ["voix", "Voix off : ce que dit la voix pendant cette scène (facultatif)"]]).forEach(([cle, libelle]) => {
         const secondaire = SECONDAIRES.has(cle) || (cle === "voix" && !voixVisible);
         const cible = secondaire ? options : carte;
-        if (secondaire && sc[cle] && !(cle === "accessoire" && sc[cle] === "aucun") && !(cle === "perso") && !(Array.isArray(sc[cle]) && !sc[cle].length)) remplies.push(libelle.split(" (")[0].split(" :")[0].toLowerCase());
+        if (secondaire && sc[cle] && !(cle === "accessoire" && sc[cle] === "aucun") && !(cle === "anim_texte" && !sc[cle]) && !(cle === "perso") && !(Array.isArray(sc[cle]) && !sc[cle].length)) remplies.push(libelle.split(" (")[0].split(" :")[0].toLowerCase());
         const label = document.createElement("label"); label.textContent = libelle; cible.appendChild(label);
         if (CHOIX[cle]) {
           const liste = document.createElement("select");
@@ -1361,7 +1384,7 @@
         }
         const multi = cle === "items" || cle === "contact" || cle === "puces";
         const champ = document.createElement(multi ? "textarea" : "input"); if (multi) champ.rows = 3; else champ.type = cle === "duree" ? "number" : "text";
-        if (cle === "duree") { champ.min = "1.8"; champ.max = sc.type === "recherche" ? "10" : sc.type === "video" ? "300" : sc.type === "fin_youtube" ? "20" : "6"; champ.step = "0.1"; }
+        if (cle === "duree") { champ.min = "1.8"; champ.max = String(DUREE_MAX[sc.type] || 6); champ.step = "0.1"; }
         champ.value = cle === "items" ? (sc.items || []).join("\n") : cle === "puces" ? (sc.puces || []).join("\n") : cle === "photos" ? (sc.photos || []).join(", ") : (sc[cle] === undefined ? "" : sc[cle]);
         const rendu = document.createElement("div"); rendu.className = "vm-rendu-texte";
         champ.addEventListener("input", () => {
@@ -1369,7 +1392,7 @@
           else if (cle === "puces") sc.puces = champ.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 3);
           else if (cle === "photos") sc.photos = champ.value.split(/[ ,;]+/).map((x) => parseInt(x, 10)).filter((x) => x >= 1 && x <= 12);
           else if (cle === "photo") sc.photo = parseInt(champ.value, 10) || 0;
-          else if (cle === "duree") { const n = parseFloat(String(champ.value).replace(",", ".")); if (n >= 1.8) sc.duree = Math.min(n, sc.type === "recherche" ? 10 : sc.type === "video" ? 300 : sc.type === "fin_youtube" ? 20 : 6); }
+          else if (cle === "duree") { const n = parseFloat(String(champ.value).replace(",", ".")); if (n >= 1.8) sc.duree = Math.min(n, DUREE_MAX[sc.type] || 6); }
           else sc[cle] = champ.value;
           if ((TEXTES_STYLABLES[sc.type] || []).includes(cle)) rendu.innerHTML = /[*_]/.test(champ.value) ? "Rendu : " + renduMarques(champ.value) : "";
           dessinerFrise();
@@ -1586,6 +1609,7 @@
     return Object.assign({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
       images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), videos: extraitsPourRendu(),
       logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null,
+      direction: $("vm-direction").value, rythme: $("vm-rythme").value, anim_texte: $("vm-anim-texte").value,
       musique_id: $("vm-musique").value, bpm: $("vm-bpm").value, volume_musique: Number($("vm-volume-musique").value), volume_bruitages: Number($("vm-volume-bruitages").value), polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) }, extra || {});
   }
   // Génère la vidéo i (un seul rendu à la fois côté serveur : en cas d'occupation, on réessaie). Renvoie true si la vidéo est prête.
@@ -1638,7 +1662,7 @@
   const CLE_BROUILLON = "vm-brouillon-v1";
   const DUREE_FICHIERS = 5 * 3600 * 1000;         // les fichiers envoyes au serveur (imports, extraits, voix) sont gardes 6 h : au-dela, on ne les reprend pas
   const CHAMPS_BROUILLON = ["vm-client", "vm-nom", "vm-ville", "vm-modele", "vm-brief", "vm-faits", "vm-duree", "vm-format", "vm-ton", "vm-style", "vm-illustrations", "vm-transition",
-                            "vm-forme", "vm-voix-active", "vm-voix", "vm-voix-perso", "vm-soustitres", "vm-musique", "vm-bpm", "vm-volume-musique", "vm-volume-bruitages",
+                            "vm-forme", "vm-direction", "vm-rythme", "vm-anim-texte", "vm-voix-active", "vm-voix", "vm-voix-perso", "vm-soustitres", "vm-musique", "vm-bpm", "vm-volume-musique", "vm-volume-bruitages",
                             "vm-couleur1", "vm-couleur2", "vm-logo", "vm-polices", "vm-legende"];
   function lireBrouillon() { try { return JSON.parse(localStorage.getItem(CLE_BROUILLON) || "null"); } catch (e) { return null; } }
   function sauver() {

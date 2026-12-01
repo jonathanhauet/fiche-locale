@@ -31,7 +31,7 @@ DOSSIER_POLICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stat
 FPS = 30
 FORMATS = {"vertical": (1080, 1920), "carre": (1080, 1080), "horizontal": (1920, 1080)}
 DUREE_TRANSITION = 0.45
-TYPES_SCENES = ("hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video", "chapitre", "intro", "fin_youtube")
+TYPES_SCENES = ("hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video", "chapitre", "intro", "fin_youtube", "mots", "fenetre", "graphique")
 DUREE_FIN_YOUTUBE = 20.0                 # ecran de fin YouTube : 5 a 20 s (on prend le maximum pour placer « video suivante » et « s'abonner »)
 MAX_SCENES = 40                          # videos longues (YouTube) : jusqu'a 40 scenes, une dizaine de minutes avec la voix off
 HOTES_IMAGES = (".googleusercontent.com", ".ggpht.com", ".google.com")
@@ -42,6 +42,32 @@ GOOGLE_BORD_CLAIR = (218, 220, 224)
 GOOGLE_BLEU, GOOGLE_ROUGE, GOOGLE_JAUNE, GOOGLE_VERT = personnage.GOOGLE_BLEU, personnage.GOOGLE_ROUGE, personnage.GOOGLE_JAUNE, personnage.GOOGLE_VERT
 STYLES = ("", "clair", "google")         # "" : couleurs du client sur fond sombre ; "clair" : fond creme aux couleurs du client ; "google" : fond blanc et palette Google
 _REMPLACE_SERIF = False                  # vrai pendant un rendu « google » (voir Contexte)
+
+# Rythme de toute la video (comme le « Smooth » de Jitter ou la courbe de vitesse d'After Effects) : duree d'une animation d'entree, ecart entre
+# les elements, et forme de la courbe. « net » est le reglage historique.
+RYTHMES = {
+    "pose": {"duree": 0.85, "pas": 1.4, "courbe": "douce"},
+    "net": {"duree": 0.6, "pas": 1.0, "courbe": "expo"},
+    "energique": {"duree": 0.42, "pas": 0.7, "courbe": "vive"},
+}
+LIBELLES_RYTHMES = {"": "Selon la direction artistique", "pose": "Posé : gestes lents qui se posent en douceur", "net": "Net : rapide puis précis (par défaut)",
+                    "energique": "Énergique : arrivées vives, enchaînements serrés"}
+# Animation des titres (comme les animations de texte par ligne, mot ou lettre de Jitter et After Effects)
+ANIMS_TEXTE = ("lignes", "cascade", "glissement", "flou", "echelle")
+LIBELLES_ANIMS_TEXTE = {"": "Selon la direction artistique", "lignes": "Ligne par ligne : chaque ligne monte derrière un masque",
+                        "cascade": "Cascade : les lettres montent l'une après l'autre", "glissement": "Glissement : la ligne se dévoile de gauche à droite",
+                        "flou": "Mise au point : chaque mot sort du flou", "echelle": "Impact : chaque mot arrive un peu plus grand et se pose"}
+# Directions artistiques : un ensemble coherent (rythme, animation du texte, decor du fond, titres), toujours aux couleurs du client
+DIRECTIONS = {
+    "": {"rythme": "net", "anim": "lignes", "decor": "forme"},
+    "minimal": {"rythme": "net", "anim": "lignes", "decor": "aucun"},
+    "editorial": {"rythme": "pose", "anim": "glissement", "decor": "filets", "titres_serif": True},
+    "energique": {"rythme": "energique", "anim": "echelle", "decor": "bandes"},
+    "premium": {"rythme": "pose", "anim": "flou", "decor": "cadre"},
+}
+LIBELLES_DIRECTIONS = {"": "Studio : aplat, grande forme ton sur ton, grain (par défaut)", "minimal": "Minimal : fond uni, beaucoup d'air, rien qui distrait",
+                       "editorial": "Éditorial : titres en serif, filets fins, gestes posés", "energique": "Énergique : bandes de couleur, mots qui claquent, rythme serré",
+                       "premium": "Premium : cadre fin, mise au point lente, très sobre"}
 
 
 class ErreurMotion(Exception):
@@ -126,6 +152,12 @@ def sortie_rebond(x: float) -> float:
     x = borne(x)
     c1, c3 = 1.0, 2.0
     return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2
+
+
+def courbe_douce(x: float) -> float:
+    """« Smooth » : demarre doucement, accelere, puis se pose sans a-coup (smootherstep)."""
+    x = borne(x)
+    return x * x * x * (x * (6 * x - 15) + 10)
 
 
 def entree_sortie(x: float) -> float:
@@ -358,10 +390,29 @@ class Contexte:
         self.videos = []                               # extraits video (voir motion_extraits.extrait), numerotes a partir de 1 dans les scenes « video »
         self._lecteurs = {}
         self.indice_scene = 0                          # scene en cours de dessin (la forme du fond change d'une scene a l'autre)
+        self.direction, self.decor, self.rythme = "", "forme", RYTHMES["net"]
+        self.anim_defaut = self.anim = "lignes"          # animation des titres : celle de la video, ou celle choisie pour la scene en cours
         self.zone_bas = None                           # pendant une scene illustree : bas de la zone du texte (fraction de la hauteur), l'illustration occupe le dessous
 
     def px(self, valeur: float) -> int:
         return int(round(valeur * self.u))
+
+    def configurer(self, direction: str = "", rythme: str = "", anim: str = "") -> None:
+        """Direction artistique, rythme et animation des titres de la video (un rythme ou une animation choisis l'emportent sur la direction)."""
+        self.direction = direction if direction in DIRECTIONS else ""
+        regle = DIRECTIONS[self.direction]
+        self.rythme = RYTHMES.get(rythme) or RYTHMES[regle["rythme"]]
+        self.anim_defaut = self.anim = anim if anim in ANIMS_TEXTE else regle["anim"]
+        self.decor = regle["decor"]
+        if regle.get("titres_serif") and not self.google and GRAS not in _CHEMINS_POLICES:      # titres en serif (sauf police de titres du client)
+            _CHEMINS_POLICES[GRAS] = os.path.join(DOSSIER_POLICES, SERIF)
+            _CHEMINS_POLICES[SERIF] = os.path.join(DOSSIER_POLICES, GRAS)                       # les mots mis en valeur passent alors en gras penche
+            _image_texte.cache_clear()
+
+    def courbe(self, x: float) -> float:
+        """Courbe des animations d'entree selon le rythme de la video."""
+        nom = self.rythme["courbe"]
+        return courbe_douce(x) if nom == "douce" else sortie_rebond(x) if nom == "vive" else sortie_expo(x)
 
     def morceau(self, numero) -> dict:
         """Extrait numero n (a partir de 1), ou None."""
@@ -466,6 +517,25 @@ class Contexte:
                 rayon = min(self.l, self.h) * r
                 d.ellipse((x - rayon, y - rayon, x + rayon, y + rayon), outline=trait, width=max(2, self.px(2)))
             return
+        if self.decor == "aucun":
+            return
+        if self.decor in ("filets", "cadre"):            # editorial : deux filets fins ; premium : un cadre fin a quelques pixels du bord
+            trait = melanger(couleur, CREME if luminance(couleur) < 0.5 else (0, 0, 0), 0.22)
+            m, epaisseur = self.px(40), max(1, self.px(2))
+            if self.decor == "filets":
+                for y in (self.px(118), self.h - self.px(80)):
+                    d.rectangle((self.px(76), y, self.l - self.px(76), y + epaisseur - 1), fill=trait)
+            else:
+                d.rectangle((m, m, self.l - m, self.h - m), outline=trait, width=epaisseur)
+            return
+        if self.decor == "bandes":                       # energique : deux bandes obliques franches, teintees de la marque, qui filent
+            ton = melanger(couleur, self.t["accent"] if contraste(couleur, self.t["accent"]) > 1.4 else (CREME if luminance(couleur) < 0.5 else (0, 0, 0)), 0.16)
+            l, h = self.l, self.h
+            avance = (t * 0.06) % 1.0
+            for k, (debut, largeur) in enumerate(((0.55, 0.16), (0.78, 0.07))):
+                x = l * (debut - 0.25 * avance) + (self.indice_scene % 2) * l * 0.1
+                d.polygon([(x, h), (x + l * largeur, h), (x + l * largeur + h * 0.6, 0), (x + h * 0.6, 0)], fill=ton)
+            return
         sombre = luminance(couleur) < 0.5                    # forme teintee de la couleur de la marque (ou plus claire / plus foncee sur un fond deja de cette couleur)
         teinte = self.t["accent"] if contraste(couleur, self.t["accent"]) > 1.4 else (CREME if sombre else (0, 0, 0))
         ton = melanger(couleur, teinte, 0.10 if sombre else 0.06)
@@ -521,7 +591,9 @@ def decouper_segments(texte: str) -> list:
         else:
             style, mots = "n", sans_balises(morceau).split()
         for i, mot in enumerate(mots):
-            if mot:
+            if mot and segments and re.fullmatch(r"[?!:;»%]+", mot):           # « claquée ? » : la ponctuation reste sur la ligne de son mot
+                segments.append((" " + mot, style if style != "pastille" else "n", True))
+            elif mot:
                 segments.append((mot, style, i == 0 and bool(segments) and not morceau[0].isspace() and not precedent_fini_par_espace))
         precedent_fini_par_espace = morceau[-1].isspace() if mots else True
     return segments
@@ -572,13 +644,16 @@ def dessiner_bloc(ctx: Contexte, image: Image.Image, bloc: dict, x0: int, y0: in
     couleur_accent = couleur_accent or ctx.t["accent"]
     couleur_serif = couleur_serif or ctx.t["accent_texte"]
     rang = 0
-    pas_ligne = pas * 1.5 + 0.04
+    duree, anim = ctx.rythme["duree"], ctx.anim
+    pas_ligne = (pas * 1.5 + 0.04) * ctx.rythme["pas"]
     for numero, ligne in enumerate(bloc["lignes"]):
         total = ligne[-1][2] + ligne[-1][3] - ligne[0][2]
         decalage = 0 if alignement == "gauche" else (largeur_zone - total) / 2
         y = y0 + numero * hauteur_ligne
+        x_ligne = x0 + decalage + ligne[0][2]
         for k, (mot, style, x, w) in enumerate(ligne):
-            avance = (t - debut - pas_ligne * numero - 0.03 * k) / 0.6
+            ecart_mot = {"flou": 0.08, "echelle": 0.07}.get(anim, 0.03) * ctx.rythme["pas"]
+            avance = (t - debut - pas_ligne * numero - (0 if anim == "glissement" else ecart_mot * k)) / duree
             rang += 1
             if avance <= 0:
                 continue
@@ -603,12 +678,44 @@ def dessiner_bloc(ctx: Contexte, image: Image.Image, bloc: dict, x0: int, y0: in
                 cy = y + hauteur_ligne * 0.5
                 coller(image, calque, cx - calque.size[0] / 2, cy - calque.size[1] / 2, borne(avance * 8))
             else:
-                if style == "serif":
-                    calque = image_texte(mot, SERIF, int(taille * 1.12), couleur_serif, True)
-                else:
-                    calque = image_texte(mot, nom, taille, couleur)
-                calque_revele(image, calque, xm - 10, y, hauteur_ligne, sortie_expo(avance))
+                police_mot, taille_mot, encre, penche = (SERIF, int(taille * 1.12), couleur_serif, True) if style == "serif" else (nom, taille, couleur, False)
+                calque = image_texte(mot, police_mot, taille_mot, encre, penche)
+                _animer_mot(ctx, image, calque, anim, mot, police_mot, taille_mot, encre, penche, xm, y, hauteur_ligne, avance, x_ligne, total,
+                            t - debut - pas_ligne * numero, duree)
     return rang
+
+
+def _animer_mot(ctx, image, calque, anim, mot, police_mot, taille_mot, encre, penche, xm, y, hauteur_ligne, avance, x_ligne, total, t_ligne, duree) -> None:
+    """Un mot d'un titre selon l'animation choisie (voir ANIMS_TEXTE). avance : progression du mot (0 -> 1) ; t_ligne : temps depuis le depart de sa ligne."""
+    c = ctx.courbe(avance)
+    if anim == "cascade" and not penche and len(mot) > 1:
+        f = police(police_mot, taille_mot)
+        for j, lettre in enumerate(mot):
+            avance_lettre = (t_ligne - (xm - x_ligne) / max(1.0, total) * 0.35 - 0.028 * j) / (duree * 0.8)
+            if avance_lettre > 0 and lettre.strip():
+                calque_revele(image, image_texte(lettre, police_mot, taille_mot, encre), int(xm + f.getlength(mot[:j])) - 10, y, hauteur_ligne, ctx.courbe(avance_lettre))
+        return
+    if anim == "glissement":                         # la ligne entiere se devoile de gauche a droite, en glissant un peu
+        visible = (x_ligne + total * ctx.courbe(t_ligne / (duree * 1.25))) - (xm - 10)
+        if visible <= 0:
+            return
+        morceau = calque.crop((0, 0, int(min(calque.size[0], visible + 10)), calque.size[1]))
+        coller(image, morceau, xm - 10 - (1 - c) * ctx.px(24), y - 5)
+        return
+    if anim == "flou":                               # mise au point : le mot sort du flou en apparaissant
+        rayon = (1 - c) * taille_mot * 0.11
+        flou = calque.filter(ImageFilter.GaussianBlur(rayon)) if rayon > 0.4 else calque
+        coller(image, flou, xm - 10, y - 5, borne(c * 1.4))
+        return
+    if anim == "echelle":                            # impact : un peu plus grand, il se pose a sa place
+        s = 1.22 - 0.22 * c
+        if abs(s - 1) > 0.004:
+            grand = calque.resize((max(1, int(calque.size[0] * s)), max(1, int(calque.size[1] * s))), Image.BILINEAR)
+            coller(image, grand, xm - 10 - (grand.size[0] - calque.size[0]) / 2, y - 5 - (grand.size[1] - calque.size[1]) / 2, borne(c * 2.5))
+        else:
+            coller(image, calque, xm - 10, y - 5)
+        return
+    calque_revele(image, calque, xm - 10, y, hauteur_ligne, c)
 
 
 def echelle_pour(ctx: Contexte, mesure, zone: float = None, minimum: float = 0.5) -> float:
@@ -691,6 +798,145 @@ def scene_hook(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         for i, ligne in enumerate(petit["lignes"]):
             texte = " ".join(m for m, _, _, _ in ligne)
             coller(image, image_texte(texte, NORMAL, ctx.px(44 * e), ctx.t["texte2"]), marge - 10, y0 + bloc["hauteur"] + ctx.px(36 * e) + i * petit["hauteur_ligne"], borne((t - suite) / 0.5))
+    return image
+
+
+def _phrase_mots(sc: dict, t: float) -> tuple:
+    """(phrases, numero de la phrase a l'ecran, temps depuis son arrivee, sur un aplat de couleur ?) pour une scene « mots »."""
+    phrases = [str(p) for p in (sc.get("items") or []) if str(p).strip()][:5] or [str(sc.get("texte") or "")]
+    part = max(0.5, float(sc.get("duree") or 3.0) / len(phrases))
+    k = min(len(phrases) - 1, int(max(0.0, t) / part))
+    return phrases, k, t - k * part, k % 2 == 1
+
+
+def scene_mots(ctx: Contexte, sc: dict, t: float) -> Image.Image:
+    """
+    Typographie cinetique : 2 a 5 phrases tres courtes en tres gros, plein cadre, qui se coupent l'une l'autre (une sur deux sur un aplat de la couleur
+    de la marque, alignement qui change) : le texte est le sujet, comme dans les Reels regardes sans le son.
+    """
+    phrases, k, local, inverse = _phrase_mots(sc, t)
+    inverse = inverse and not ctx.google
+    fond = ctx.t["accent"] if inverse else ctx.t["fond"]
+    encre = ctx.t["sur_accent"] if inverse else ctx.t["texte"]
+    image = ctx.fond(fond, t)
+    phrase = sans_balises(phrases[k]) if inverse else phrases[k]
+    marge = ctx.px(76)
+    largeur = ctx.l - 2 * marge
+    base = 220 if ctx.format != "horizontal" else 170
+    def mesure(e):                                     # hauteur du bloc ; un mot plus large que l'ecran compte comme « trop grand »
+        essai = composer(ctx, phrase, ctx.px(base * e), largeur, GRAS, 0.98)
+        trop_large = any(ligne[-1][2] + ligne[-1][3] > largeur for ligne in essai["lignes"])
+        return ctx.h * 10 if trop_large else essai["hauteur"]
+
+    e = echelle_pour(ctx, mesure, ctx.h * 0.6, 0.3)
+    bloc = composer(ctx, phrase, ctx.px(base * e), largeur, GRAS, 0.98)
+    y0 = int((ctx.h - bloc["hauteur"]) / 2)
+    dessiner_bloc(ctx, image, bloc, marge, y0, local, 0.0, 0.05, "centre" if k % 3 == 2 else "gauche", largeur, encre, ctx.t["accent"],
+                  encre if inverse else ctx.t["accent_texte"])
+    return image
+
+
+_MASQUES_FENETRE = {}
+
+
+def scene_fenetre(ctx: Contexte, sc: dict, t: float) -> Image.Image:
+    """
+    Texte fenetre : un ou deux mots en lettres geantes a travers lesquelles on voit une photo du client, qui derive lentement ; a la fin, les lettres
+    s'ouvrent jusqu'a remplir l'ecran (la photo prend tout le cadre, comme une transition).
+    """
+    image = ctx.fond(ctx.t["fond"], t)
+    mot = " ".join(sans_balises(sc.get("texte") or ctx.marque or "").split()).upper()[:24] or "·"
+    duree = float(sc.get("duree") or 3.5)
+    taille = ctx.px(420)
+    while taille > 40 and (largeur_texte(mot, GRAS, taille) > ctx.l * 0.88 or taille > ctx.h * 0.4):
+        taille = int(taille * 0.92)
+    cy = ctx.h * 0.44
+    cle = (mot, taille, ctx.l, ctx.h, _CHEMINS_POLICES.get(GRAS, ""))
+    if cle not in _MASQUES_FENETRE:
+        if len(_MASQUES_FENETRE) > 24:
+            _MASQUES_FENETRE.clear()
+        masque = Image.new("L", (ctx.l, ctx.h), 0)
+        f = police(GRAS, taille)
+        boite = ImageDraw.Draw(masque).textbbox((0, 0), mot, font=f)
+        ImageDraw.Draw(masque).text(((ctx.l - (boite[2] - boite[0])) / 2 - boite[0], cy - (boite[3] - boite[1]) / 2 - boite[1]), mot, font=f, fill=255)
+        traits, debut_trait = [], None                                                     # traits pleins sur la ligne du milieu : on zoomera au coeur du plus epais
+        for x in range(ctx.l + 1):
+            plein = x < ctx.l and masque.getpixel((x, int(cy))) > 200
+            if plein and debut_trait is None:
+                debut_trait = x
+            elif not plein and debut_trait is not None:
+                traits.append((x - debut_trait, -abs((x + debut_trait) / 2 - ctx.l / 2), (x + debut_trait) / 2))
+                debut_trait = None
+        x_trait = int(max(traits)[2]) if traits else ctx.l // 2
+        haut_trait = bas_trait = int(cy)                                                   # puis le milieu du trait a la verticale
+        while haut_trait > 0 and masque.getpixel((x_trait, haut_trait - 1)) > 200:
+            haut_trait -= 1
+        while bas_trait < ctx.h - 1 and masque.getpixel((x_trait, bas_trait + 1)) > 200:
+            bas_trait += 1
+        _MASQUES_FENETRE[cle] = (masque, x_trait, (haut_trait + bas_trait) / 2)
+    masque, cx, cy_trait = _MASQUES_FENETRE[cle]
+    arrivee = ctx.courbe(t / (ctx.rythme["duree"] * 1.6))
+    ouverture = borne((t - (duree - 0.8)) / 0.7) ** 3                    # la photo a pris tout l'ecran 0,1 s avant la fin
+    s = (1.16 - 0.16 * arrivee) * (1 + 120 * ouverture)                  # a la fin, la lettre grossit jusqu'a remplir tout l'ecran
+    if abs(s - 1) > 0.002:
+        vise = min(1.0, ouverture * 4)
+        centre_x, centre_y = ctx.l / 2 + (cx - ctx.l / 2) * vise, cy + (cy_trait - cy) * vise
+        masque = masque.transform(masque.size, Image.AFFINE, (1 / s, 0, centre_x * (1 - 1 / s), 0, 1 / s, centre_y * (1 - 1 / s)), resample=Image.BILINEAR)
+    if t < 0.35:
+        opacite = borne(t / 0.35)
+        masque = masque.point(lambda v: int(v * opacite))
+    photo = ctx.photo(sc.get("photo") or 1)
+    contenu = recadrer(photo, ctx.l, ctx.h, 1.12 - 0.08 * borne(t / duree)) if photo is not None else Image.new("RGB", (ctx.l, ctx.h), ctx.t["accent"])
+    image.paste(contenu.convert("RGB"), (0, 0), masque)
+    if sc.get("sous_texte") and ouverture < 0.05:
+        img = bloc_texte(sc["sous_texte"], NORMAL, ctx.px(46), ctx.l - 2 * ctx.px(76), ctx.px(150), ctx.t["texte2"], False, True)
+        calque_revele(image, img, int((ctx.l - img.size[0]) / 2), int(cy + taille * 0.62), img.size[1], ctx.courbe((t - 0.6) / ctx.rythme["duree"]), 0)
+    return image
+
+
+def _barres(sc: dict) -> list:
+    """Barres d'une scene « graphique » : lignes « Libelle : valeur » -> [(libelle, valeur, texte de la valeur)], 5 au plus."""
+    barres = []
+    for ligne in sc.get("items") or []:
+        m = re.match(r"^(.*?)[\s:=]+(-?\d+(?:[.,]\d+)?)\s*\S*\s*$", sans_balises(str(ligne)).strip())
+        if m and m.group(1).strip(" :-"):
+            barres.append((m.group(1).strip(" :-"), float(m.group(2).replace(",", ".")), m.group(2)))
+    return barres[:5]
+
+
+def scene_graphique(ctx: Contexte, sc: dict, t: float) -> Image.Image:
+    """
+    Graphique en barres construit uniquement avec des chiffres fournis : les barres poussent l'une apres l'autre et leur valeur defile. La premiere
+    barre (le client) prend la couleur de la marque, les autres restent neutres.
+    """
+    image = ctx.fond(ctx.t["fond"], t)
+    barres = _barres(sc)
+    marge = ctx.px(76)
+    largeur = ctx.l - 2 * marge
+    titre = composer(ctx, sc.get("titre") or "", ctx.px(80 if ctx.format != "horizontal" else 66), largeur)
+    h_barre = ctx.px(62 if ctx.format != "horizontal" else 48)
+    taille_lib = ctx.px(36 if ctx.format != "horizontal" else 30)
+    pas_barre = int(h_barre + taille_lib * 1.35 + ctx.px(34))
+    y0 = ctx.haut_centre(titre["hauteur"] + ctx.px(50) + max(1, len(barres)) * pas_barre)
+    dessiner_bloc(ctx, image, titre, marge, y0, t, 0.1)
+    maxi = max([b[1] for b in barres] + [1e-9])
+    suffixe = sans_balises(sc.get("suffixe") or "")
+    d = ImageDraw.Draw(image)
+    neutre = melanger(ctx.t["texte"], ctx.t["fond"], 0.6)
+    for k, (libelle, valeur, brut) in enumerate(barres):
+        p = ctx.courbe((t - 0.45 - 0.16 * k) / (ctx.rythme["duree"] * 2.2))
+        if p <= 0:
+            continue
+        y = y0 + titre["hauteur"] + ctx.px(50) + k * pas_barre
+        coller(image, image_texte(libelle, NORMAL, taille_lib, ctx.t["texte2"]), marge - 10, y - 10, borne(p * 3))
+        yb = y + int(taille_lib * 1.35)
+        longueur = max(h_barre * 0.3, largeur * 0.74 * max(0.0, valeur) / maxi * min(1.0, p))
+        d.rounded_rectangle((marge, yb, marge + longueur, yb + h_barre), radius=int(h_barre * 0.22), fill=ctx.t["accent"] if k == 0 else neutre)
+        decimales = len(brut.replace(",", ".").split(".")[1]) if ("," in brut or "." in brut) else 0
+        valeur_img = image_texte(_formater_nombre(valeur * min(1.0, p), decimales) + (" " + suffixe if suffixe else ""), GRAS, int(h_barre * 0.6), ctx.t["texte"])
+        coller(image, valeur_img, marge + longueur + ctx.px(16) - 10, yb + (h_barre - valeur_img.size[1]) / 2, borne(p * 2))
+    if sc.get("legende"):
+        etiquette(ctx, image, sc["legende"], marge, int(ctx.h * 0.9), ctx.t["texte3"], 24, borne((t - 1.6) / 0.5))
     return image
 
 
@@ -2264,7 +2510,7 @@ def scene_fiche(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     return image
 
 
-SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "etape": scene_etape, "citation": scene_citation, "marque": scene_marque, "cta": scene_cta, "photo": scene_photo, "mosaique": scene_mosaique, "avant_apres": scene_avant_apres, "realisation": scene_realisation, "personnage": scene_personnage, "recherche": scene_recherche, "avis": scene_avis, "carte": scene_carte, "fiche": scene_fiche, "video": scene_video, "chapitre": scene_chapitre, "intro": scene_intro, "fin_youtube": scene_fin_youtube}
+SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "etape": scene_etape, "citation": scene_citation, "marque": scene_marque, "cta": scene_cta, "photo": scene_photo, "mosaique": scene_mosaique, "avant_apres": scene_avant_apres, "realisation": scene_realisation, "personnage": scene_personnage, "recherche": scene_recherche, "avis": scene_avis, "carte": scene_carte, "fiche": scene_fiche, "video": scene_video, "chapitre": scene_chapitre, "intro": scene_intro, "fin_youtube": scene_fin_youtube, "mots": scene_mots, "fenetre": scene_fenetre, "graphique": scene_graphique}
 
 
 # --------------------------------------------------------------------------- habillage, transitions, assemblage
@@ -2542,6 +2788,13 @@ def nettoyer_scenario(scenario: dict) -> list:
             scene["items"] = [sans_balises(str(x).replace("—", "-")).strip()[:80] for x in brut["items"] if str(x).strip()][:5]
         if brut.get("transition") in TRANSITIONS:
             scene["transition"] = brut["transition"]
+        if brut.get("anim_texte") in ANIMS_TEXTE:
+            scene["anim_texte"] = brut["anim_texte"]
+        if scene["type"] == "mots":                    # typographie cinetique : 1,1 s par phrase si la duree n'est pas donnee, 10 s au plus
+            scene["items"] = scene.get("items") or ([scene["texte"]] if scene.get("texte") else [])
+            scene["duree"] = round(max(1.8, min(float(brut.get("duree") or 1.1 * max(2, len(scene["items"]))), 10.0)), 2)
+        if scene["type"] == "graphique":
+            scene["duree"] = round(max(2.4, min(float(brut.get("duree") or 4.5), 8.0)), 2)
         if scene["type"] == "chapitre" and re.fullmatch(r"\d{1,2}", str(brut.get("numero") or "")):
             scene["numero"] = f"{int(brut['numero']):02d}"
         for cle in ("bandeau_titre", "bandeau_sous_titre"):                   # bandeau de presentation (nom, metier), sur n'importe quelle scene
@@ -2660,6 +2913,13 @@ def evenements_sons(scenes: list) -> list:
             evenements.append((debut + 0.55, "whoosh"))
         if scene["type"] == "citation":
             evenements.append((debut + 1.05, "ding"))
+        if scene["type"] == "mots":                    # un petit claquement a chaque phrase qui coupe la precedente
+            phrases = len([p for p in scene.get("items") or [] if str(p).strip()]) or 1
+            evenements += [(debut + k * scene["duree"] / phrases, "clic") for k in range(1, phrases)]
+        if scene["type"] == "graphique":
+            evenements += [(debut + 0.45 + 0.16 * k, "pop") for k in range(len(_barres(scene)))]
+        if scene["type"] == "fenetre":
+            evenements.append((debut + max(0.5, scene["duree"] - 0.6), "whoosh"))
         if scene["type"] == "recherche":
             tt = _temps_recherche(scene)
             evenements += [(debut + 0.35, "pop"), (debut + tt["carte"], "pop")] + [(debut + c, "pop") for c in tt["cartes"]] + [(debut + tt["badge"], "ding")]
@@ -2776,6 +3036,7 @@ def scene_a(ctx: Contexte, scenes: list, positions: list, i: int, t: float) -> I
     """
     debut, fin = positions[i]
     ctx.indice_scene = i
+    ctx.anim = scenes[i].get("anim_texte") if scenes[i].get("anim_texte") in ANIMS_TEXTE else ctx.anim_defaut
     illustree = illustration_affichee(ctx, scenes[i])
     if illustree:                                   # le texte se range au-dessus, l'illustration prend le bas de l'ecran
         cx, cy, taille, diametre = place_illustration(ctx)
@@ -2811,7 +3072,8 @@ def image_a(ctx: Contexte, scenes: list, positions: list, t: float, flou: bool =
             p = (t - debut) / DUREE_TRANSITION
             nom = scenes[courante].get("transition") or "balayage"
             image = transition_floue(ctx, avant, image, p, nom) if flou else TRANSITIONS.get(nom, transition_balayage)(ctx, avant, image, p)
-    habillage(ctx, image, t / max(0.1, positions[-1][1]), courante + 1, n, scenes[courante]["type"] == "chiffre" and (t - debut) > DUREE_TRANSITION)
+    sur_accent = (scenes[courante]["type"] == "chiffre" and (t - debut) > DUREE_TRANSITION) or (scenes[courante]["type"] == "mots" and _phrase_mots(scenes[courante], t - debut)[3])
+    habillage(ctx, image, t / max(0.1, positions[-1][1]), courante + 1, n, sur_accent)
     if ctx.sous_titres:
         dessiner_sous_titres(ctx, image, t)
     return grain(ctx, image, t)
@@ -2860,6 +3122,7 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
                 scene["parole"] = {"debut": DELAI_VOIX, "fin": DELAI_VOIX + voix[i][1], "enveloppe": niveaux}
     tete = personnage_bd.preparer_pour_rendu(tete_bd) if tete_bd else None
     ctx = Contexte(format_video, charte, marque, ville, images, logo, style if style in STYLES else "", tete, polices)
+    ctx.configurer(scenario.get("direction", ""), scenario.get("rythme", ""), scenario.get("anim_texte", ""))
     ctx.illustrations = scenario.get("illustrations") if scenario.get("illustrations") in ("icones", "emoji", "aucune") else "icones"
     ctx.videos = videos
     if ctx.illustrations == "emoji":                    # emoji telecharges une fois avant le dessin (repli sur l'icone si l'un manque)
