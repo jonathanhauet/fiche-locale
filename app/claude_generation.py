@@ -4312,6 +4312,14 @@ CONSIGNE_VOIX = (
     "Pour une scène personnage, laisse voix VIDE : c'est le personnage qui parle avec sa propre voix et il lit sa bulle, donc écris le champ texte comme une phrase parlée à la première personne "
     "(8 à 16 mots). Compte environ 2,5 mots par seconde de scène : la phrase doit tenir dans la durée de la scène, sinon la scène sera allongée. Laisse voix vide pour une scène qui doit rester silencieuse.\n"
 )
+CONSIGNE_ECRITURE_HUMAINE = (
+    "ÉCRITURE (la vidéo ne doit jamais sentir l'IA) : écris comme un concepteur-rédacteur d'agence qui connaît le métier du client : des mots concrets "
+    "du métier, un geste, un lieu, un fait précis, une phrase qu'un artisan dirait vraiment. Interdits : « Découvrez », « Plongez », « Et si », « Imaginez », "
+    "« Dans un monde où », « Ne cherchez plus », « Prêt à », « N'attendez plus », « Boostez », « Sublimez », « Révolutionnez », « Transformez », « incontournable », "
+    "« véritable », « au cœur de », « votre partenaire », « l'art de », « bien plus qu'un », « Mais ce n'est pas tout », « Le secret », « Dans cette vidéo, nous allons », "
+    "« Plongeons », « Sans plus attendre », « En résumé », « Vous l'aurez compris ». Pas de point d'exclamation, pas d'emoji, au plus une question dans toute la vidéo, "
+    "pas d'énumération de trois adjectifs, pas de formule en « Pas X. Pas Y. Juste Z. », pas de phrase qui commence par « Grâce à ». Des phrases de longueurs variées.\n\n"
+)
 CONSIGNE_STYLE_GOOGLE = (
     "Style visuel GOOGLE (fond blanc, couleurs de Google, illustrations) : la vidéo explique à des chefs d'entreprise comment fonctionne la présence locale sur Google "
     "(fiche d'établissement, avis, recherche locale, Google Maps). Ton pédagogique et factuel, aucune promesse de résultat, aucun chiffre qui ne figure pas dans les faits. "
@@ -4322,6 +4330,47 @@ CONSIGNE_STYLE_GOOGLE = (
 
 LONGUEUR_MAX_BRIEF_MOTION = 8000        # assez pour coller un script de video entier
 LONGUEUR_MAX_FAITS_MOTION = 3000
+
+
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2700-\u27BF\uFE0F\u200D]")
+_CHAMPS_ECRAN = ("texte", "titre", "sous_texte", "accroche", "bouton", "libelle", "kicker", "legende")
+
+
+def adoucir_codes_ia(scenes: list) -> list:
+    """
+    Filet de securite contre les codes des videos generees, apres l'IA : pas de point d'exclamation ni d'emoji a l'ecran (la voix off garde un
+    point a la place du « ! », sinon la synthese surjoue), une mise en valeur (*pastille* ou _serif_) au plus une scene sur deux et jamais les deux
+    dans le meme texte, une illustration au plus toutes les trois scenes. Les choix faits a la main dans l'editeur ne passent pas par ici.
+    """
+    derniere_mise_en_valeur, derniere_illustration = -2, -3
+    for i, scene in enumerate(scenes):
+        for cle in _CHAMPS_ECRAN:
+            if isinstance(scene.get(cle), str):
+                propre = re.sub(r"\s*!", "", _EMOJI.sub("", scene[cle]))
+                scene[cle] = re.sub(r"\s{2,}", " ", propre).strip()
+        if isinstance(scene.get("items"), list):
+            scene["items"] = [re.sub(r"\s{2,}", " ", _EMOJI.sub("", x).replace("!", "")).strip() for x in scene["items"]]
+        if isinstance(scene.get("voix"), str):
+            scene["voix"] = re.sub(r"\s*!", ".", _EMOJI.sub("", scene["voix"])).replace("..", ".").strip()
+        marque = False
+        for cle in ("texte", "titre"):
+            valeur = scene.get(cle)
+            if not isinstance(valeur, str) or not re.search(r"\*[^*]+\*|_[^_]+_", valeur):
+                continue
+            if marque or i - derniere_mise_en_valeur < 2:
+                scene[cle] = re.sub(r"\*([^*]+)\*|_([^_]+)_", lambda m: m.group(1) or m.group(2), valeur)
+            else:
+                if "*" in valeur and re.search(r"_[^_]+_", valeur):      # pastille ET serif : on garde la pastille
+                    valeur = re.sub(r"_([^_]+)_", r"\1", valeur)
+                scene[cle], marque = valeur, True
+        if marque:
+            derniere_mise_en_valeur = i
+        if scene.get("illustration"):
+            if i - derniere_illustration < 3:
+                scene.pop("illustration")
+            else:
+                derniere_illustration = i
+    return scenes
 
 
 def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: str = "", contenu_site: str = "", ton: str = "dynamique", duree_cible: int = 30,
@@ -4409,12 +4458,14 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         "valeur (rayon, ex. 15 km, UNIQUEMENT s'il est fourni).\n"
         "- fiche : une fiche Google d'entreprise qui se complète point par point. titre (3 à 7 mots), nom, libelle (le métier), valeur (note) et suffixe (nombre d'avis) UNIQUEMENT si fournis, items (3 à 5 points à cocher de 2 à 5 mots, "
         "ex. « Horaires à jour », « Photos récentes »). Idéale pour un tutoriel sur la fiche Google.\n\n"
-        "Illustration animée : pour les scènes hook, chiffre, liste, etape, citation et cta, remplis « illustration » avec UN thème de la liste ci-dessous qui illustre "
-        "concrètement le propos de la scène (une horloge pour un délai, une goutte pour la plomberie, une fusée pour un lancement...). Mets-en sur la plupart de ces scènes, "
-        "jamais deux fois le même thème dans la vidéo, et laisse vide quand aucun ne colle vraiment ou quand la scène a déjà un accessoire. Thèmes : "
+        "Illustration animée (avec parcimonie : une vidéo couverte d'icônes fait « générée ») : pour les scènes hook, chiffre, liste, etape, citation et cta, tu peux remplir "
+        "« illustration » avec UN thème de la liste ci-dessous, seulement quand il dit quelque chose de concret (une horloge pour un délai, une goutte pour la plomberie). "
+        "Au plus une scène sur trois, jamais deux scènes de suite, jamais deux fois le même thème ; laisse vide le reste du temps et quand la scène a déjà un accessoire. Thèmes : "
         f"{motion_video.illustrations.liste_pour_ia()}.\n\n"
-        "Dans les champs texte, texte et titre uniquement : entoure UN mot clé de *astérisques* pour le surligner sur une pastille de couleur, et "
-        "UN autre mot de _tirets bas_ pour le mettre en serif italique.\n\n"
+        "Mise en valeur, avec parcimonie (champs texte et titre uniquement) : dans une scène sur deux environ, pas plus, entoure UN mot clé de *astérisques* "
+        "(surligné sur une pastille de couleur) OU mets UN mot en _tirets bas_ (serif italique), jamais les deux dans le même texte. Les autres scènes restent "
+        "en typographie simple : c'est ce qui donne de la force aux mises en valeur.\n\n"
+        + CONSIGNE_ECRITURE_HUMAINE +
         "Trame obligatoire : une accroche (hook) qui arrête le pouce, la révélation (marque), 2 ou 3 temps forts (chiffre, liste, etape, citation), "
         "puis une chute (cta). Chaque texte doit rester lisible : pas plus de 9 mots par ligne de titre. "
         "Règles : français soigné avec accents ; jamais de tiret cadratin ; pas de formule creuse (« leader », « excellence », « solutions sur mesure ») ; "
@@ -4454,7 +4505,8 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
             elif scene["type"] == "realisation":
                 scene["photos"] = list(range(1, min(nb_photos, 3) + 1))
         return {"titre": _nettoyer_texte_genere(donnees.get("titre", "")).replace("\u2014", "-")[:120], "legende": _nettoyer_texte_genere(donnees.get("legende", "")).replace("\u2014", "-")[:1200],
-                "scenes": retenues}
+                "scenes": adoucir_codes_ia(retenues)}
+    scenes = adoucir_codes_ia(scenes)
     motion_video.laisser_le_temps_de_lire(scenes)     # l'IA minute souvent trop court : chaque scene dure au moins son temps de lecture
     nb_videos = len(videos or [])
     scenes = [s for s in scenes if s["type"] != "video" or 1 <= s.get("video", 0) <= nb_videos]          # garde-fou : jamais de scene video sans extrait

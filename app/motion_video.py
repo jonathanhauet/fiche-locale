@@ -22,7 +22,7 @@ import uuid
 from urllib.parse import urlparse
 
 import requests
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from . import illustrations, motion_extraits, personnage, personnage_bd, polices_client, sons, synthese_vocale
 from .montage_video import FFMPEG
@@ -122,9 +122,9 @@ def sortie_expo(x: float) -> float:
 
 
 def sortie_rebond(x: float) -> float:
-    """Depasse un peu la cible puis revient (overshoot)."""
+    """Depasse a peine la cible (environ 4 %) puis se pose : l'arrivee d'un objet pose par un motion designer, pas le rebond elastique des modeles tout faits."""
     x = borne(x)
-    c1, c3 = 1.70158, 2.70158
+    c1, c3 = 1.0, 2.0
     return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2
 
 
@@ -357,6 +357,7 @@ class Contexte:
         self.illustrations = "icones"                  # rendu des illustrations : "icones" (dessinees aux couleurs du client) ou "emoji" (emoji animes de Google)
         self.videos = []                               # extraits video (voir motion_extraits.extrait), numerotes a partir de 1 dans les scenes « video »
         self._lecteurs = {}
+        self.indice_scene = 0                          # scene en cours de dessin (la forme du fond change d'une scene a l'autre)
         self.zone_bas = None                           # pendant une scene illustree : bas de la zone du texte (fraction de la hauteur), l'illustration occupe le dessous
 
     def px(self, valeur: float) -> int:
@@ -413,13 +414,22 @@ class Contexte:
         return int(max(zone_haut, zone_haut + (zone_bas - zone_haut - hauteur_contenu) / 2 + decalage * self.h))
 
     def fond(self, couleur: tuple, t: float, glow: tuple = None) -> Image.Image:
-        """Fond en degrade vertical (mis en cache) avec une lueur douce qui derive lentement."""
-        clair = luminance(couleur) > 0.85                # fond blanc du style Google : degrade vers un gris tres doux, lueur bleutee a peine visible
+        """
+        Fond de scene. Style Google : degrade doux, lueur bleutee et formes pastel (l'univers de Google). Autres styles, direction « studio » :
+        un aplat a peine degrade et UNE grande forme ton sur ton (disque ou bloc, differente d'une scene a l'autre) qui glisse lentement,
+        comme le decor d'un motion designer. Ni halo flou ni motifs qui flottent : ce sont les marques des videos generees a la chaine.
+        """
+        clair = luminance(couleur) > 0.85
+        if not self.google:
+            glow = None
         if clair and glow is not None:
             glow = melanger(glow, (255, 255, 255), 0.84)
         cle = (couleur, glow)
         if cle not in self._fonds:
-            haut, bas = couleur, melanger(couleur, (206, 212, 222), 0.30) if clair else melanger(couleur, (0, 0, 0), 0.45)
+            if clair:
+                haut, bas = couleur, melanger(couleur, (206, 212, 222), 0.30 if self.google else 0.08)
+            else:
+                haut, bas = couleur, melanger(couleur, (0, 0, 0), 0.45 if self.google else 0.20)
             ligne = Image.new("RGB", (1, self.h))
             ligne.putdata([melanger(haut, bas, y / max(1, self.h - 1)) for y in range(self.h)])
             self._fonds[cle] = ligne.resize((self.l, self.h))
@@ -439,28 +449,39 @@ class Contexte:
         return image
 
     def _decor(self, image: Image.Image, couleur: tuple, t: float) -> None:
-        """Deux grands anneaux fins et quelques croix qui derivent lentement : de la vie derriere le texte, sans le gener."""
-        trait = melanger(couleur, CREME if luminance(couleur) < 0.5 else (0, 0, 0), 0.10)
+        """Decor du fond : formes Google (style Google), sinon une grande forme ton sur ton qui change a chaque scene et derive tres lentement (parallaxe)."""
         d = ImageDraw.Draw(image)
-        if self.google and luminance(couleur) > 0.85:                  # formes pastel qui dérivent, et quatre points aux couleurs de Google sur le bord droit
-            for k, (cx, cy, r, pastel) in enumerate(((0.96, 0.10, 0.26, (244, 248, 254)), (0.0, 0.55, 0.30, (253, 244, 243)), (0.92, 0.88, 0.24, (255, 250, 232)))):
-                x, y, rr = self.l * cx + math.sin(t * 0.5 + k) * self.l * 0.02, self.h * cy + math.cos(t * 0.4 + k) * self.h * 0.015, min(self.l, self.h) * r
-                d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=pastel)
-            for k, couleur_point in enumerate(self.t["points"]):
-                x, y = self.l * 0.965 + math.sin(t * 0.9 + k * 1.3) * self.px(8), self.h * (0.22 + 0.13 * k) + math.cos(t * 0.7 + k) * self.px(10)
-                d.ellipse((x - self.px(8), y - self.px(8), x + self.px(8), y + self.px(8)), fill=couleur_point)
-        for k, (cx, cy, r, vitesse) in enumerate(((0.88, 0.16, 0.34, 0.35), (0.04, 0.80, 0.42, -0.25))):
-            x = self.l * cx + math.sin(t * vitesse + k) * self.l * 0.03
-            y = self.h * cy + math.cos(t * vitesse * 0.8 + k) * self.h * 0.02
-            rayon = min(self.l, self.h) * r
-            d.ellipse((x - rayon, y - rayon, x + rayon, y + rayon), outline=trait, width=max(2, self.px(2)))
-        for k, (cx, cy) in enumerate(((0.12, 0.22), (0.86, 0.5), (0.2, 0.62), (0.78, 0.84), (0.5, 0.12))):
-            x = self.l * cx + math.sin(t * 0.6 + k * 1.7) * self.px(14)
-            y = self.h * cy + math.cos(t * 0.5 + k * 2.1) * self.px(14)
-            demi = self.px(11)
-            d.line((x - demi, y, x + demi, y), fill=trait, width=self.px(3))
-            d.line((x, y - demi, x, y + demi), fill=trait, width=self.px(3))
-
+        if self.google:
+            trait = melanger(couleur, CREME if luminance(couleur) < 0.5 else (0, 0, 0), 0.10)
+            if luminance(couleur) > 0.85:                  # formes pastel qui dérivent, et quatre points aux couleurs de Google sur le bord droit
+                for k, (cx, cy, r, pastel) in enumerate(((0.96, 0.10, 0.26, (244, 248, 254)), (0.0, 0.55, 0.30, (253, 244, 243)), (0.92, 0.88, 0.24, (255, 250, 232)))):
+                    x, y, rr = self.l * cx + math.sin(t * 0.5 + k) * self.l * 0.02, self.h * cy + math.cos(t * 0.4 + k) * self.h * 0.015, min(self.l, self.h) * r
+                    d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=pastel)
+                for k, couleur_point in enumerate(self.t["points"]):
+                    x, y = self.l * 0.965 + math.sin(t * 0.9 + k * 1.3) * self.px(8), self.h * (0.22 + 0.13 * k) + math.cos(t * 0.7 + k) * self.px(10)
+                    d.ellipse((x - self.px(8), y - self.px(8), x + self.px(8), y + self.px(8)), fill=couleur_point)
+            for k, (cx, cy, r, vitesse) in enumerate(((0.88, 0.16, 0.34, 0.35), (0.04, 0.80, 0.42, -0.25))):
+                x = self.l * cx + math.sin(t * vitesse + k) * self.l * 0.03
+                y = self.h * cy + math.cos(t * vitesse * 0.8 + k) * self.h * 0.02
+                rayon = min(self.l, self.h) * r
+                d.ellipse((x - rayon, y - rayon, x + rayon, y + rayon), outline=trait, width=max(2, self.px(2)))
+            return
+        sombre = luminance(couleur) < 0.5                    # forme teintee de la couleur de la marque (ou plus claire / plus foncee sur un fond deja de cette couleur)
+        teinte = self.t["accent"] if contraste(couleur, self.t["accent"]) > 1.4 else (CREME if sombre else (0, 0, 0))
+        ton = melanger(couleur, teinte, 0.10 if sombre else 0.06)
+        m, l, h = min(self.l, self.h), self.l, self.h
+        derive = t * m * 0.014                               # glisse lineaire et lente : une camera qui passe, pas une forme qui flotte
+        forme = self.indice_scene % 4
+        if forme == 0:                                      # grand disque coupe par le bord droit
+            r, cx, cy = m * 0.62, l * 1.02 - derive, h * 0.26
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ton)
+        elif forme == 1:                                    # grand triangle ancre dans le coin bas gauche
+            d.polygon([(0, h * 0.40 + derive * 0.4), (0, h), (l * 0.64 + derive, h)], fill=ton)
+        elif forme == 2:                                    # disque qui deborde en bas a gauche
+            r, cx, cy = m * 0.72, -l * 0.04 + derive, h * 1.02
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ton)
+        else:                                               # bloc vertical sur la droite
+            d.rectangle((l * 0.76 - derive, 0, l, h), fill=ton)
 
 def coller(image: Image.Image, calque: Image.Image, x: int, y: int, opacite: float = 1.0) -> None:
     """Colle un calque RGBA sur l'image RGB (opacite 0 a 1)."""
@@ -542,18 +563,22 @@ def composer(ctx: Contexte, texte: str, taille: int, largeur_max: float, nom: st
 
 def dessiner_bloc(ctx: Contexte, image: Image.Image, bloc: dict, x0: int, y0: int, t: float, debut: float = 0.0, pas: float = 0.09, alignement: str = "gauche",
                   largeur_zone: float = 0.0, couleur: tuple = None, couleur_accent: tuple = None, couleur_serif: tuple = None) -> int:
-    """Dessine un bloc compose, mot par mot (montee derriere un masque, pastille qui rebondit). Renvoie l'indice du dernier mot."""
+    """
+    Dessine un bloc compose LIGNE par ligne : chaque ligne monte derriere un masque, ses mots a quelques centiemes d'ecart (le mot par mot regulier
+    est la signature des sous-titres automatiques). Le mot surligne se trace comme au surligneur. Renvoie le nombre de mots.
+    """
     taille, nom, hauteur_ligne = bloc["taille"], bloc["nom"], bloc["hauteur_ligne"]
     couleur = couleur or ctx.t["texte"]
     couleur_accent = couleur_accent or ctx.t["accent"]
     couleur_serif = couleur_serif or ctx.t["accent_texte"]
     rang = 0
+    pas_ligne = pas * 1.5 + 0.04
     for numero, ligne in enumerate(bloc["lignes"]):
         total = ligne[-1][2] + ligne[-1][3] - ligne[0][2]
         decalage = 0 if alignement == "gauche" else (largeur_zone - total) / 2
         y = y0 + numero * hauteur_ligne
-        for mot, style, x, w in ligne:
-            avance = (t - debut - pas * rang) / 0.55
+        for k, (mot, style, x, w) in enumerate(ligne):
+            avance = (t - debut - pas_ligne * numero - 0.03 * k) / 0.6
             rang += 1
             if avance <= 0:
                 continue
@@ -574,9 +599,6 @@ def dessiner_bloc(ctx: Contexte, image: Image.Image, bloc: dict, x0: int, y0: in
                 hauteur_visible = min(texte_img.size[1], 20 + hauteur - ty)            # le mot monte DANS la pastille : rien ne depasse en dessous
                 if coupe > 0 and hauteur_visible > 0:
                     calque.alpha_composite(texte_img.crop((0, 0, coupe, hauteur_visible)), (tx, ty))
-                pop = 1 + 0.07 * math.sin(math.pi * borne((avance * 1.3 - 0.85) / 0.5))
-                if abs(pop - 1) > 0.002:
-                    calque = calque.resize((max(1, int(calque.size[0] * pop)), max(1, int(calque.size[1] * pop))), Image.BILINEAR)
                 cx = xm - 20 + (largeur + 40) / 2
                 cy = y + hauteur_ligne * 0.5
                 coller(image, calque, cx - calque.size[0] / 2, cy - calque.size[1] / 2, borne(avance * 8))
@@ -631,7 +653,7 @@ def _objet_decor(ctx: Contexte, image: Image.Image, objet: str, t: float, bas: b
         sprite = personnage.accessoire(objet, taille, ctx.t["accent"], ctx.t["accent2"], (255, 255, 255) if ctx.google else CREME, t)
         s = max(0.05, p)
         sprite = sprite.resize((max(1, int(taille * s)), max(1, int(taille * s))), Image.BILINEAR)
-        coller(image, sprite, cx - sprite.size[0] / 2, cy - sprite.size[1] / 2 + math.sin(t * 2.0) * ctx.px(12), borne(p * 2.5))
+        coller(image, sprite, cx - sprite.size[0] / 2, cy - sprite.size[1] / 2, borne(p * 2.5))
 
 
 def scene_hook(ctx: Contexte, sc: dict, t: float) -> Image.Image:
@@ -902,7 +924,7 @@ def scene_fin_youtube(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         # emplacement « s'abonner » (element abonnement : un rond) avec le logo, qui respire doucement
         r = int(ctx.h * 0.17)
         xa, ya = int(ctx.l * 0.72), int(ctx.h * 0.42 + hv / 2)
-        souffle = 1 + 0.03 * math.sin(t * 2.2) * borne((t - 1.2) / 0.5)
+        souffle = 1.0
         if apparition > 0.01:
             cote = max(2, int(2 * r * souffle * apparition))
             rond = _logo_ou_initiale(ctx, cote, nom)
@@ -1084,11 +1106,8 @@ def scene_cta(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         texte = sc.get("bouton", "Contactez-nous")
         img_texte = bloc_texte(texte, GRAS, ctx.px(58 * e), ctx.l - 2 * marge - ctx.px(130), ctx.px(130 * e), ctx.t["sur_accent"], False, True)
         largeur, hauteur = img_texte.size[0] + ctx.px(90 * e), max(ctx.px(150 * e), img_texte.size[1] + ctx.px(50 * e))
-        pulse = 1 + 0.025 * math.sin(t * 5)
+        pulse = 1.0                                       # ni halo lumineux ni bouton qui palpite : un aplat net
         calque = Image.new("RGBA", (largeur + 80, hauteur + 80), (0, 0, 0, 0))
-        halo = Image.new("RGBA", calque.size, (0, 0, 0, 0))
-        ImageDraw.Draw(halo).rounded_rectangle((40, 40, largeur + 40, hauteur + 40), radius=hauteur // 2, fill=accent + (130,))
-        calque = Image.alpha_composite(calque, halo.filter(ImageFilter.GaussianBlur(ctx.px(22))))
         ImageDraw.Draw(calque).rounded_rectangle((40, 40, largeur + 40, hauteur + 40), radius=hauteur // 2, fill=accent + (255,))
         calque.paste(img_texte, (40 + int((largeur - img_texte.size[0]) / 2), 40 + int((hauteur - img_texte.size[1]) / 2)), img_texte)
         s_ = max(0.05, p) * pulse
@@ -1293,8 +1312,7 @@ def scene_mosaique(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         carte = ctx.carte(numero, l, h, rayon)
         s = max(0.05, p)
         reduite = carte.resize((max(1, int(l * s)), max(1, int(h * s))), Image.BILINEAR) if abs(s - 1) > 0.002 else carte
-        flotte = math.sin(t * 1.1 + i * 1.3) * ctx.px(6)
-        coller(image, reduite, x + (l - reduite.size[0]) / 2, y + (h - reduite.size[1]) / 2 + flotte, borne(p * 3))
+        coller(image, reduite, x + (l - reduite.size[0]) / 2, y + (h - reduite.size[1]) / 2, borne(p * 3))
     return image
 
 
@@ -1662,7 +1680,6 @@ def _placer_puces(ctx: Contexte, image: Image.Image, puces: list, t: float, pied
             cx = ctx.l * (0.5 - cote * 0.27) + (-1) ** i * ctx.px(34)
             cy = pieds[1] - unite * (340 - 134 * i)
         cx = max(carte.size[0] / 2 + ctx.px(24), min(cx, ctx.l - carte.size[0] / 2 - ctx.px(24)))
-        cy += math.sin(t * 1.8 + i * 1.7) * ctx.px(7)
         s = max(0.05, p)
         reduite = carte.resize((max(1, int(carte.size[0] * s)), max(1, int(carte.size[1] * s))), Image.BILINEAR) if abs(s - 1) > 0.002 else carte
         coller(image, reduite, cx - reduite.size[0] / 2, cy - reduite.size[1] / 2, borne(p * 2.5))
@@ -2240,16 +2257,11 @@ SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "e
 # --------------------------------------------------------------------------- habillage, transitions, assemblage
 
 def habillage(ctx: Contexte, image: Image.Image, avancement: float, numero: int, total: int, sur_accent: bool = False) -> None:
-    """Elements constants : nom en haut, barre de progression et compteur en bas (comme les slides)."""
-    couleur = ctx.t["sur_accent"] if sur_accent else ctx.t["texte3"]
-    marge = ctx.px(76)
-    etiquette(ctx, image, f"× {ctx.marque} ×" if ctx.marque else "", marge, ctx.px(70), ctx.t["sur_accent"] if sur_accent else ctx.t["marque_hab"], 30)
-    y = ctx.h - ctx.px(96)
-    d = ImageDraw.Draw(image)
-    d.rounded_rectangle((marge, y, ctx.l - marge, y + 4), radius=2, fill=(GOOGLE_BORD_CLAIR if (ctx.google or ctx.clair) and not sur_accent else melanger(couleur, (0, 0, 0), 0.7)))
-    d.rounded_rectangle((marge, y, marge + (ctx.l - 2 * marge) * borne(avancement), y + 4), radius=2, fill=couleur)
-    compteur = image_texte(f"{numero} / {total}", NORMAL, ctx.px(24), couleur, False, 0.08)
-    image.paste(compteur.convert("RGB"), (ctx.l - marge - compteur.size[0] + 10, y + ctx.px(16)), compteur.getchannel("A"))
+    """
+    Element constant : le nom de la marque en petit, en haut a gauche (comme le logo d'une chaine de television). Pas de barre de progression
+    ni de compteur « 3 / 12 » : ce sont les codes des modeles de stories tout faits, et YouTube a deja sa propre barre.
+    """
+    etiquette(ctx, image, ctx.marque or "", ctx.px(76), ctx.px(70), ctx.t["sur_accent"] if sur_accent else ctx.t["marque_hab"], 26)
 
 
 def groupes_sous_titres(ctx: Contexte, texte: str, debut: float, fin: float) -> list:
@@ -2435,6 +2447,11 @@ def transition_volets(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -
     return sortie
 
 
+def transition_coupe(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -> Image.Image:
+    """Coupe franche : la scene suivante est la d'un coup, c'est son animation d'entree qui porte le mouvement (le langage d'un vrai montage)."""
+    return b
+
+
 def transition_fondu(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) -> Image.Image:
     """Fondu enchaine, la scene suivante se posant en douceur : pour un ton pose ou elegant."""
     if p >= 1:
@@ -2443,17 +2460,22 @@ def transition_fondu(ctx: Contexte, a: Image.Image, b: Image.Image, p: float) ->
 
 
 TRANSITIONS = {"balayage": transition_balayage, "glissement": transition_glissement, "zoom": transition_zoom, "cercle": transition_cercle,
-               "volets": transition_volets, "fondu": transition_fondu}
-LIBELLES_TRANSITIONS = {"variees": "Variées : choisies selon chaque scène (recommandé)", "balayage": "Balayage oblique", "glissement": "Glissement",
+               "volets": transition_volets, "fondu": transition_fondu, "coupe": transition_coupe}
+MODES_TRANSITIONS = ("montage", "variees")
+LIBELLES_TRANSITIONS = {"montage": "Montage pro : coupes franches, transition aux moments clés (recommandé)", "variees": "Variées : une transition différente selon chaque scène",
+                        "coupe": "Coupes franches uniquement", "balayage": "Balayage oblique", "glissement": "Glissement",
                         "zoom": "Zoom traversant", "cercle": "Ouverture en cercle", "volets": "Volets de couleur", "fondu": "Fondu enchaîné (ton posé)"}
+TRANSITIONS_CLES = ("marque", "chapitre", "cta", "fin_youtube")             # mode montage : la transition signature ouvre ces scenes, tout le reste est coupe franche
 CYCLE_TRANSITIONS = ("balayage", "glissement", "volets", "zoom")
-SONS_TRANSITIONS = {"balayage": "whoosh", "glissement": "whoosh", "volets": "whoosh", "zoom": "whoosh", "cercle": "whoosh", "fondu": ""}
-ECHANTILLONS_TRANSITION = {"zoom": 4, "fondu": 1}               # flou de mouvement : moins d'images moyennees pour les transitions deja douces (et plus lentes a dessiner)
+SONS_TRANSITIONS = {"balayage": "whoosh", "glissement": "whoosh", "volets": "whoosh", "zoom": "whoosh", "cercle": "whoosh", "fondu": "", "coupe": ""}
+ECHANTILLONS_TRANSITION = {"zoom": 4, "fondu": 1, "coupe": 1}               # flou de mouvement : moins d'images moyennees pour les transitions deja douces (et plus lentes a dessiner)
 
 
-def choisir_transitions(scenes: list, mode: str = "variees") -> None:
+def choisir_transitions(scenes: list, mode: str = "montage") -> None:
     """
-    Transition d'entree de chaque scene (champ « transition », la premiere scene n'en a pas). Un choix fait scene par scene est garde. Mode « variees » :
+    Transition d'entree de chaque scene (champ « transition », la premiere scene n'en a pas). Un choix fait scene par scene est garde.
+    Mode « montage » (par defaut) : coupes franches, et le balayage aux couleurs du client seulement aux moments cles (marque, chapitre, appel a l'action,
+    ecran de fin) ; une transition differente a chaque scene est ce qui trahit le plus vite une video generee. Mode « variees » :
     cercle avant l'appel a l'action, zoom sur un chiffre, glissement pour les photos, fondu pour un avis ou une citation, sinon une alternance qui ne
     repete jamais deux fois de suite la meme.
     """
@@ -2465,6 +2487,8 @@ def choisir_transitions(scenes: list, mode: str = "variees") -> None:
         if scene.get("transition") not in TRANSITIONS:
             if mode in TRANSITIONS:
                 scene["transition"] = mode
+            elif mode == "montage":
+                scene["transition"] = "balayage" if scene["type"] in TRANSITIONS_CLES else "coupe"
             else:
                 par_type = {"cta": "cercle", "chiffre": "zoom", "photo": "glissement", "mosaique": "glissement", "realisation": "glissement",
                             "avant_apres": "glissement", "citation": "fondu", "avis": "fondu"}.get(scene["type"])
@@ -2545,7 +2569,7 @@ def nettoyer_scenario(scenario: dict) -> list:
     for rang, chapitre in enumerate((sc for sc in scenes if sc["type"] == "chapitre"), 1):
         chapitre["numero"] = f"{rang:02d}"
     mode = (scenario or {}).get("transition")
-    choisir_transitions(scenes, mode if mode in TRANSITIONS else "variees")
+    choisir_transitions(scenes, mode if mode in TRANSITIONS or mode in MODES_TRANSITIONS else "montage")
     return scenes
 
 
@@ -2604,8 +2628,6 @@ def evenements_sons(scenes: list) -> list:
         son = "impact" if i == 0 else SONS_TRANSITIONS.get(scene.get("transition") or "balayage", "whoosh")
         if son:
             evenements.append((max(0.0, debut + (0.05 if i == 0 else DUREE_TRANSITION * 0.4)), son))
-        if scene.get("illustration") and scene["type"] in TYPES_ILLUSTRES and scene.get("accessoire", "aucun") in ("", "aucun"):
-            evenements.append((debut + 0.42, "pop"))
         if scene["type"] == "liste":
             evenements += [(debut + 0.7 + 0.45 * k + 0.1, "pop") for k in range(len(scene.get("items", [])))]
         if scene["type"] in ("chiffre", "etape", "cta", "marque"):
@@ -2620,8 +2642,6 @@ def evenements_sons(scenes: list) -> list:
             evenements.append((debut + 0.55, "whoosh"))
         if scene["type"] == "citation":
             evenements.append((debut + 1.05, "ding"))
-        if scene["type"] == "photo":
-            evenements.append((debut + 0.3, "pop"))
         if scene["type"] == "recherche":
             tt = _temps_recherche(scene)
             evenements += [(debut + 0.35, "pop"), (debut + tt["carte"], "pop")] + [(debut + c, "pop") for c in tt["cartes"]] + [(debut + tt["badge"], "ding")]
@@ -2652,7 +2672,7 @@ def evenements_sons(scenes: list) -> list:
     return gardes
 
 
-VOLUMES = {"whoosh": 0.5, "pop": 0.7, "impact": 0.65, "ding": 0.45, "clic": 0.5}
+VOLUMES = {"whoosh": 0.35, "pop": 0.45, "impact": 0.55, "ding": 0.35, "clic": 0.45}         # des bruitages discrets : on les sent plus qu'on ne les entend
 DELAI_VOIX = 0.55                       # la voix off commence un peu apres le debut de sa scene (le temps de la transition)
 DUREE_MAX_SCENE_VOIX = 30.0             # une scene s'allonge pour laisser finir la phrase, jusqu'a cette duree (explications YouTube)
 
@@ -2703,15 +2723,14 @@ def _icone_finie(nom: str, taille: int, couleur: tuple) -> Image.Image:
 
 def dessiner_illustration(ctx: Contexte, image: Image.Image, scene: dict, t: float) -> None:
     """
-    Illustration animee de la scene : une pastille douce apparait avec un rebond, puis l'icone se dessine trait par trait dans la couleur d'accent
-    (ou l'emoji anime de Google surgit et joue en boucle), et flotte doucement. Les couleurs suivent le fond REEL de la scene a cet endroit.
+    Illustration animee de la scene : l'icone se dessine trait par trait dans la couleur d'accent, directement sur le fond (pas de pastille ronde,
+    pas de flottement en boucle), ou l'emoji anime de Google surgit et joue. Les couleurs suivent le fond REEL de la scene a cet endroit.
     """
     cx, cy, taille, diametre = place_illustration(ctx)
     apparition = borne((t - 0.35) / 0.55)
     if apparition <= 0:
         return
-    flottement = math.sin(t * 2.1) * ctx.px(7) * borne((t - 0.9) / 0.6)
-    cy += flottement
+    flottement = 0.0
     fond_local = image.getpixel((int(cx), int(min(ctx.h - 1, cy + diametre * 0.42))))[:3]
     code = illustrations.emoji_de(scene["illustration"]) if ctx.illustrations == "emoji" else ""
     emoji = illustrations.image_emoji(code, int(taille * 1.15), max(0.0, t - 0.5)) if code else None
@@ -2724,13 +2743,7 @@ def dessiner_illustration(ctx: Contexte, image: Image.Image, scene: dict, t: flo
         coller(image, emoji.resize((cote, cote), Image.BILINEAR) if cote != emoji.size[0] else emoji, cx - cote / 2, cy - cote / 2, borne(apparition * 3))
         return
     encre = ctx.t["accent_texte"] if contraste(ctx.t["accent_texte"], fond_local) >= 3 else encre_sur(fond_local)
-    teinte = ctx.t["accent2"] if contraste(ctx.t["accent2"], encre) >= 1.5 and not ctx.google else encre        # pastille teintee de la couleur secondaire du client
-    fond_pastille = melanger(fond_local, teinte, 0.16 if teinte != encre else 0.13)
-    d_pastille = max(2, int(diametre * echelle))
-    pastille = _aa(d_pastille, d_pastille, lambda d, f: (d.ellipse((0, 0, d_pastille * f - 1, d_pastille * f - 1), fill=fond_pastille + (255,)),
-                                                         d.ellipse((0, 0, d_pastille * f - 1, d_pastille * f - 1), outline=melanger(fond_local, encre, 0.35) + (255,), width=max(2, ctx.px(3)) * f)))
-    coller(image, pastille, cx - d_pastille / 2, cy - d_pastille / 2, borne(apparition * 3))
-    trace = entree_sortie(borne((t - 0.6) / 1.1))
+    trace = entree_sortie(borne((t - 0.45) / 1.1))
     if trace <= 0:
         return
     nom = illustrations.icone_de(scene["illustration"])
@@ -2744,6 +2757,7 @@ def scene_a(ctx: Contexte, scenes: list, positions: list, i: int, t: float) -> I
     jusqu'a la fin de la scene.
     """
     debut, fin = positions[i]
+    ctx.indice_scene = i
     illustree = illustration_affichee(ctx, scenes[i])
     if illustree:                                   # le texte se range au-dessus, l'illustration prend le bas de l'ecran
         cx, cy, taille, diametre = place_illustration(ctx)
@@ -2782,7 +2796,23 @@ def image_a(ctx: Contexte, scenes: list, positions: list, t: float, flou: bool =
     habillage(ctx, image, t / max(0.1, positions[-1][1]), courante + 1, n, scenes[courante]["type"] == "chiffre" and (t - debut) > DUREE_TRANSITION)
     if ctx.sous_titres:
         dessiner_sous_titres(ctx, image, t)
-    return image
+    return grain(ctx, image, t)
+
+
+_GRAINS = {}                    # (largeur, hauteur) -> quelques trames de grain, partagees par tous les rendus
+
+
+def grain(ctx: Contexte, image: Image.Image, t: float) -> Image.Image:
+    """
+    Grain de film tres leger, qui change toutes les deux images : il casse l'aspect lisse « image de synthese » des aplats et des degrades. Rien sur le
+    style Google, qui imite une interface (des pixels propres).
+    """
+    if ctx.google:
+        return image
+    cle = (ctx.l, ctx.h)
+    if cle not in _GRAINS:
+        _GRAINS[cle] = [Image.effect_noise((ctx.l // 2, ctx.h // 2), 16).resize((ctx.l, ctx.h), Image.NEAREST).convert("RGB") for _ in range(6)]
+    return ImageChops.soft_light(image.convert("RGB"), _GRAINS[cle][int(round(t * FPS / 2)) % 6])
 
 
 def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str = "", ville: str = "", images: list = None, logo: Image.Image = None, bpm: float = None,
