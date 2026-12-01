@@ -4686,9 +4686,6 @@ def _dates_publication_choisies(dates_brutes: list) -> list:
     return sorted(dates)
 
 
-IMAGES_IA_EN_COURS = set()           # posts dont l'image IA est en cours de creation (voir _lancer_images_ia_posts)
-
-
 def _mode_image_demande(formulaire) -> str:
     """
     Image des posts generes sur la fiche d'un client : « fiche » (photo de la fiche choisie par l'IA, par defaut), « ia » (image creee par l'IA pour
@@ -4698,36 +4695,6 @@ def _mode_image_demande(formulaire) -> str:
     if mode in ("fiche", "ia", "aucune"):
         return mode
     return "fiche" if _photo_auto_demandee(formulaire) else "aucune"
-
-
-def _images_ia_des_posts(identifiants: list) -> None:
-    """Cree l'image IA de chaque post (4:3, d'apres sa description ou son texte), l'un apres l'autre, chacun avec sa propre session ; un echec laisse le post sans image."""
-    for identifiant in identifiants:
-        session = SessionLocal()
-        try:
-            post = session.get(models.Post, identifiant)
-            if post and not post.image_url and post.statut == "BROUILLON":
-                donnees = {"prompt_image": post.prompt_image or "", "texte_post": post.texte or "", "inclure_reference": False, "options": {}}
-                charge, code = asyncio.run(_generer_image_ia_pour_client(session, post.client, donnees, "4:3", f"post-{post.id}-ia", securite=_securite_image({})))
-                if code == 200 and charge.get("url"):
-                    post.image_url = charge["url"]
-                    session.commit()
-        except Exception:
-            session.rollback()
-        finally:
-            session.close()
-            IMAGES_IA_EN_COURS.discard(identifiant)
-
-
-def _lancer_images_ia_posts(identifiants: list) -> None:
-    """Images IA des posts en arriere-plan : la page du client s'affiche tout de suite, chaque image arrive des qu'elle est prete."""
-    if not identifiants:
-        return
-    IMAGES_IA_EN_COURS.update(identifiants)
-    threading.Thread(target=_images_ia_des_posts, args=(list(identifiants),), daemon=True).start()
-
-
-templates.env.globals["image_ia_en_cours"] = lambda post_id: post_id in IMAGES_IA_EN_COURS
 
 
 def _photo_auto_demandee(formulaire) -> bool:
@@ -4803,8 +4770,8 @@ async def generer_posts_client(client_id: int, request: Request, db: Session = D
         db.add(nouveau)
         nouveaux_posts.append(nouveau)
     db.commit()
-    if mode_image == "ia":                            # une image creee par l'IA pour chaque post, en arriere-plan (la page s'affiche tout de suite)
-        _lancer_images_ia_posts([p.id for p in nouveaux_posts])
+    if mode_image == "ia":                            # images IA creees depuis la page du client, une par une, avec l'avancement (voir client_detail.html)
+        return RedirectResponse(f"/clients/{client_id}?images_ia=" + ",".join(str(p.id) for p in nouveaux_posts), status_code=303)
 
     return RedirectResponse(f"/clients/{client_id}", status_code=303)
 

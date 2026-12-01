@@ -797,7 +797,7 @@
       <fieldset class="choix-mode-image">
         <legend>Image de chaque post</legend>
         <label><input type="radio" name="mode_image" value="fiche" checked> 📷 La photo de la fiche qui lui correspond le mieux (une différente par post, jamais une des 10 derniers posts)</label>
-        <label><input type="radio" name="mode_image" value="ia"> 🎨 Une image créée par l'IA pour chaque post (quand la fiche a peu de photos ; elles arrivent en une à deux minutes)</label>
+        <label><input type="radio" name="mode_image" value="ia"> 🎨 Une image créée par l'IA pour chaque post (quand la fiche a peu de photos ; elles se créent ensuite l'une après l'autre, gardez la page ouverte)</label>
         <label><input type="radio" name="mode_image" value="aucune"> Sans image (je la choisirai moi-même)</label>
       </fieldset>
       <details class="bloc-repliable" open>
@@ -1110,9 +1110,6 @@
     {% endif %}
     <p class="texte-complet-post">{{ post.texte }}</p>
 
-    {% if not post.image_url and image_ia_en_cours(post.id) %}
-    <p class="texte-discret statut-image-ia-auto">🎨 Image créée par l'IA en cours… elle s'affichera en rechargeant la page dans une minute ou deux.</p>
-    {% endif %}
     {% if not post.image_url %}
     {% if post.prompt_image or post.texte %}
     <label class="description-image-rapide">Description de l'image à générer (modifiable ; si vide, l'IA s'appuie sur le texte du post)
@@ -1133,7 +1130,7 @@
         <button type="submit" class="bouton-secondaire">Téléverser</button>
       </form>
     </div>
-    {% if client.account_id and client.location_id and not image_ia_en_cours(post.id) %}
+    {% if client.account_id and client.location_id %}
     <details class="bloc-repliable details-photos-fiche-choix" data-post-id="{{ post.id }}" open>
       <summary>📷 Photo de la fiche pour ce post</summary>
       <div class="suggestion-photo-fiche">
@@ -1571,6 +1568,36 @@
   }
   // Photo de la fiche suggeree par l'IA pour chaque brouillon sans image (une analyse a la fois, quand le brouillon arrive a l'ecran), puis la grille des autres
   let fileSuggestions = Promise.resolve();
+  // Posts dont l'image va etre creee par l'IA (generation avec « Une image creee par l'IA ») : ?images_ia=12,13,14 dans l'adresse
+  const POSTS_IMAGES_IA = new Set((new URLSearchParams(location.search).get("images_ia") || "").split(",").filter((x) => /^\d+$/.test(x)));
+  if (POSTS_IMAGES_IA.size) {
+    history.replaceState(null, "", location.pathname + location.hash);          // un rechargement ne relance pas les images
+    (async () => {
+      const ids = Array.from(POSTS_IMAGES_IA);
+      let faites = 0;
+      for (let k = 0; k < ids.length; k++) {
+        const statut = document.querySelector('.statut-image-ia[data-post-id="' + ids[k] + '"]');
+        if (statut) { statut.hidden = false; statut.textContent = "🎨 Création de l'image par l'IA (" + (k + 1) + "/" + ids.length + ")… gardez la page ouverte."; statut.scrollIntoView({ block: "center" }); }
+        try {
+          const reponse = await fetch("/posts/" + ids[k] + "/generer_image_ia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ options: {}, inclure_reference: false }) });
+          let resultat = {};
+          try { resultat = await reponse.json(); } catch (e) { /* reponse non JSON */ }
+          if (!reponse.ok) { if (statut) statut.textContent = "⚠ Image non créée : " + (resultat.erreur || "erreur inconnue") + " Utilisez « 🎨 Générer l'image (IA) »."; continue; }
+          faites++;
+          if (statut) statut.textContent = "✅ Image créée (" + (k + 1) + "/" + ids.length + ").";
+        } catch (e) {
+          if (statut) statut.textContent = "⚠ Image non créée (connexion interrompue) : utilisez « 🎨 Générer l'image (IA) ».";
+        }
+      }
+      if (faites === ids.length) { setTimeout(() => window.location.reload(), 1200); return; }          // toutes creees : la page les affiche
+      if (faites) {                                                                                      // sinon les messages d'echec restent visibles
+        const bandeau = document.createElement("p"); bandeau.className = "texte-vide";
+        bandeau.textContent = faites + " image(s) créée(s) sur " + ids.length + " : rechargez la page pour les voir ; pour les autres, le message est sous chaque post.";
+        const premier = document.querySelector('.statut-image-ia[data-post-id="' + ids[0] + '"]');
+        (premier ? premier.closest("li") || premier : document.body).before(bandeau);
+      }
+    })();
+  }
   function suggererPhoto(details) {
     const statut = details.querySelector(".statut-suggestion-photo"), zone = details.querySelector(".conteneur-suggestion-photo");
     fileSuggestions = fileSuggestions.then(async () => {
@@ -1591,7 +1618,7 @@
       details.querySelector(".bouton-photos-choix-plus"), (photo) => carteChoix(photo, postId),
     );
     let lance = false;
-    const lancer = () => { if (lance || !details.open) return; lance = true; suggererPhoto(details); if (!chargeur.dejaCommence()) chargeur.charger(); };
+    const lancer = () => { if (lance || !details.open || POSTS_IMAGES_IA.has(postId)) return; lance = true; suggererPhoto(details); if (!chargeur.dejaCommence()) chargeur.charger(); };
     details.addEventListener("toggle", lancer);
     if ("IntersectionObserver" in window) {
       const observateur = new IntersectionObserver((entrees) => { if (entrees.some((e) => e.isIntersecting)) { observateur.disconnect(); lancer(); } }, { rootMargin: "200px" });
