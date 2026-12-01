@@ -11442,7 +11442,83 @@ def video_motion_etat(identifiant: str, request: Request):
         return JSONResponse({"erreur": "Vidéo introuvable (elle est conservée quelques heures)."}, status_code=404)
     hebergement = etat.get("hebergement") or {"etat": "absent", "erreur": ""}
     return JSONResponse({**{cle: etat[cle] for cle in ("etat", "progression", "erreur", "duree")}, "hebergement": hebergement["etat"], "erreur_hebergement": hebergement["erreur"],
-                         "couverture": bool(etat.get("couverture")), "couverture_url": hebergement.get("couverture_url", "")})
+                         "couverture": bool(etat.get("couverture")), "couverture_url": hebergement.get("couverture_url", ""),
+                         "chapitres": [{**c, "horodatage": motion_video.horodatage(c["debut"])} for c in etat.get("chapitres") or []]})
+
+
+@app.get("/video-motion/{identifiant}/miniature.jpg")
+def video_motion_miniature(identifiant: str, request: Request, texte: str = "", couleur1: str = "", couleur2: str = "", telecharger: int = 0):
+    """Miniature YouTube 1280x720 : l'image de couverture de la video, un degrade sombre a gauche et le titre en gros (voir miniature_youtube)."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée."}, status_code=401)
+    etat = motion_video.ETATS.get(identifiant)
+    if not etat or not etat.get("couverture") or not os.path.exists(etat["couverture"]):
+        return JSONResponse({"erreur": "Image de couverture indisponible : générez d'abord la vidéo."}, status_code=404)
+    couleur = couleur1 if REGEX_COULEUR.fullmatch(couleur1 or "") else "#1f4e8c"
+    secondaires = [couleur2] if REGEX_COULEUR.fullmatch(couleur2 or "") else None
+    with open(etat["couverture"], "rb") as fichier:
+        octets = miniature_youtube.composer(fichier.read(), " ".join(texte.split())[:90], couleur, secondaires)
+    entetes = {"Content-Disposition": 'attachment; filename="miniature-youtube.jpg"'} if telecharger else {}
+    return Response(octets, media_type="image/jpeg", headers=entetes)
+
+
+@app.post("/video-motion/{identifiant}/youtube")
+async def video_motion_youtube(identifiant: str, request: Request, db: Session = Depends(obtenir_session)):
+    """
+    Publie la video generee sur la chaine YouTube du client : titre, description (chapitres compris), mots-cles, publication immediate ou programmee,
+    puis la miniature si la chaine le permet (chaine validee par telephone). Corps : client_id, titre, description, tags, publier_le (AAAA-MM-JJTHH:MM), miniature.
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée."}, status_code=401)
+    etat = motion_video.ETATS.get(identifiant)
+    if not etat or etat.get("etat") != "termine" or not os.path.exists(etat.get("chemin") or ""):
+        return JSONResponse({"erreur": "Vidéo introuvable : générez-la de nouveau."}, status_code=404)
+    try:
+        donnees = await request.json()
+        client = db.get(models.Client, int(donnees.get("client_id") or 0))
+    except (ValueError, TypeError, AttributeError):
+        return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
+    if not client:
+        return JSONResponse({"erreur": "Choisissez le client dont la chaîne YouTube publiera la vidéo."}, status_code=400)
+    if not client.compte_youtube_id:
+        return JSONResponse({"erreur": "Aucune chaîne YouTube n'est reliée à ce client : reliez-la depuis Comptes YouTube."}, status_code=400)
+    identifiants = youtube_oauth.obtenir_identifiants(db, client.compte_youtube_id)
+    if not identifiants:
+        return JSONResponse({"erreur": "Accès YouTube expiré ou révoqué : reconnectez la chaîne depuis Comptes YouTube."}, status_code=400)
+    titre = " ".join(str(donnees.get("titre") or "").split())[:100]
+    if not titre:
+        return JSONResponse({"erreur": "Le titre YouTube est obligatoire."}, status_code=400)
+    description = str(donnees.get("description") or "")[:5000]
+    brut_tags = donnees.get("tags") or []
+    tags = [str(t).strip().lstrip("#")[:30] for t in (brut_tags if isinstance(brut_tags, list) else str(brut_tags).split(",")) if str(t).strip()][:15]
+    publier_le = None
+    if donnees.get("publier_le"):
+        try:
+            publier_le = datetime.fromisoformat(str(donnees["publier_le"]))
+        except ValueError:
+            return JSONResponse({"erreur": "Date de publication illisible."}, status_code=400)
+        if publier_le <= datetime.now(ZoneInfo("Europe/Brussels")).replace(tzinfo=None):
+            return JSONResponse({"erreur": "La date de publication doit être dans le futur."}, status_code=400)
+    with open(etat["chemin"], "rb") as fichier:
+        octets = fichier.read()
+    try:
+        resultat = await run_in_threadpool(youtube_publish.publier_video, identifiants.token, octets, titre, description, publier_le, tags)
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Publication YouTube impossible : {str(erreur)[:300]}"}, status_code=502)
+    miniature = ""
+    if donnees.get("miniature") and etat.get("couverture") and os.path.exists(etat["couverture"]):
+        try:
+            with open(etat["couverture"], "rb") as fichier:
+                image = miniature_youtube.composer(fichier.read(), " ".join(str(donnees.get("miniature_texte") or titre).split())[:90],
+                                                   str(donnees.get("couleur1") or "#1f4e8c") if REGEX_COULEUR.fullmatch(str(donnees.get("couleur1") or "")) else "#1f4e8c")
+            await run_in_threadpool(youtube_publish.definir_miniature, identifiants.token, resultat.get("id", ""), image)
+            miniature = "ok"
+        except Exception as erreur:
+            miniature = f"Miniature non envoyée ({str(erreur)[:160]}) : ajoutez-la dans YouTube Studio."
+    db.add(models.PostYouTube(client_id=client.id, titre=titre[:200], texte=description, video_id=resultat.get("id", ""), lien=resultat.get("lien", ""),
+                              publier_le=publier_le or datetime.now(ZoneInfo("Europe/Brussels")).replace(tzinfo=None, second=0, microsecond=0), programme=bool(publier_le)))
+    db.commit()
+    return JSONResponse({"lien": resultat.get("lien", ""), "id": resultat.get("id", ""), "programmee": bool(publier_le), "miniature": miniature})
 
 
 @app.post("/video-motion/{identifiant}/publication/preparer")

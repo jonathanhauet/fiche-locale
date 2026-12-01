@@ -16,6 +16,19 @@ URL_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 FUSEAU_LOCAL = ZoneInfo("Europe/Brussels")
 
 
+URL_MINIATURE = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+
+
+def definir_miniature(access_token: str, video_id: str, image_jpeg: bytes) -> None:
+    """Envoie la miniature personnalisee d'une video (refuse par YouTube si la chaine n'est pas validee par telephone : RuntimeError)."""
+    if not video_id:
+        raise RuntimeError("video inconnue")
+    reponse = requests.post(f"{URL_MINIATURE}?videoId={video_id}", data=image_jpeg, timeout=60,
+                            headers={"Authorization": f"Bearer {access_token}", "Content-Type": "image/jpeg"})
+    if reponse.status_code not in (200, 201):
+        raise RuntimeError(f"code {reponse.status_code} : {reponse.text[:200]}")
+
+
 def publier_video(
     access_token: str, octets_video: bytes, titre: str, description: str = "", publier_le: datetime = None,
     mots_cles: list = None,

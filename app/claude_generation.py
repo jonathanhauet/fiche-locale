@@ -4419,7 +4419,10 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         "puis une chute (cta). Chaque texte doit rester lisible : pas plus de 9 mots par ligne de titre. "
         "Règles : français soigné avec accents ; jamais de tiret cadratin ; pas de formule creuse (« leader », « excellence », « solutions sur mesure ») ; "
         "aucune promesse que le client ne tiendrait pas ; rien de négatif, de comparatif ou de critique ; ne cite aucun prix ni délai absent des faits.\n"
-        "titre : titre interne de la vidéo (3 à 6 mots). legende : texte du post à publier avec la vidéo (3 à 4 lignes, 3 hashtags à la fin)."
+        + ("titre : titre YouTube accrocheur et clair (45 à 70 caractères, le mot clé principal au début, sans majuscules partout ni point d'exclamation). "
+           "legende : description YouTube (4 à 8 lignes : ce que la vidéo apprend ou montre, pour qui, l'entreprise et sa ville, les coordonnées UNIQUEMENT si fournies ; "
+           "pas d'horodatage, les chapitres sont ajoutés automatiquement ; 3 à 5 hashtags à la fin)." if youtube else
+           "titre : titre interne de la vidéo (3 à 6 mots). legende : texte du post à publier avec la vidéo (3 à 4 lignes, 3 hashtags à la fin).")
     )
     client = Anthropic(api_key=CLE_API)
     reponse = client.messages.create(
@@ -4472,6 +4475,11 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
             scenes = [sc for sc in scenes if sc["type"] not in minimum or len(sc.get("photos", [])) >= minimum[sc["type"]]]
     if not scenes:
         raise RuntimeError("L'IA n'a renvoye aucune scene exploitable.")
+    if youtube:                            # habillage YouTube : intro de marque au debut, ecran de fin de 20 s apres la conclusion
+        marque = next((s for s in scenes if s["type"] == "marque"), {})
+        scenes = [s for s in scenes if s["type"] not in ("intro", "fin_youtube")][:motion_video.MAX_SCENES - 2]
+        scenes = [{"type": "intro", "duree": 2.6, "nom": marque.get("nom") or nom, "accroche": marque.get("accroche", "")}] + scenes + [{"type": "fin_youtube", "duree": motion_video.DUREE_FIN_YOUTUBE}]
+        scenes = motion_video.nettoyer_scenario({"scenes": scenes})
     return {"titre": _nettoyer_texte_genere(donnees.get("titre", "")).replace("\u2014", "-")[:120], "legende": _nettoyer_texte_genere(donnees.get("legende", "")).replace("\u2014", "-")[:1200],
             "scenes": scenes}
 

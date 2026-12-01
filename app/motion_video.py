@@ -31,7 +31,8 @@ DOSSIER_POLICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stat
 FPS = 30
 FORMATS = {"vertical": (1080, 1920), "carre": (1080, 1080), "horizontal": (1920, 1080)}
 DUREE_TRANSITION = 0.45
-TYPES_SCENES = ("hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video", "chapitre")
+TYPES_SCENES = ("hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video", "chapitre", "intro", "fin_youtube")
+DUREE_FIN_YOUTUBE = 20.0                 # ecran de fin YouTube : 5 a 20 s (on prend le maximum pour placer « video suivante » et « s'abonner »)
 MAX_SCENES = 40                          # videos longues (YouTube) : jusqu'a 40 scenes, une dizaine de minutes avec la voix off
 HOTES_IMAGES = (".googleusercontent.com", ".ggpht.com", ".google.com")
 TAILLE_MAX_IMAGE = 8 * 1024 * 1024
@@ -826,6 +827,151 @@ def scene_chapitre(ctx: Contexte, sc: dict, t: float) -> Image.Image:
             coller(image, image_texte(texte, NORMAL, ctx.px(44 * e), ctx.t["texte2"]), marge - 10, y + titre["hauteur"] + ctx.px(30 * e) + i * petit["hauteur_ligne"],
                    borne((t - debut - 0.12 * i) / 0.5))
     return image
+
+
+def _logo_ou_initiale(ctx: Contexte, cote: int, nom: str) -> Image.Image:
+    """Logo du client dans une pastille blanche, ou son initiale sur la couleur d'accent (sans logo)."""
+    calque = _aa(cote, cote, lambda d, f: d.rounded_rectangle((0, 0, cote * f - 1, cote * f - 1), radius=int(cote * 0.28) * f,
+                                                             fill=((255, 255, 255) if ctx.logo is not None else ctx.t["accent"]) + (255,)))
+    if ctx.logo is not None:
+        logo = ctx.logo.copy().convert("RGBA")
+        logo.thumbnail((int(cote * 0.72), int(cote * 0.72)))
+        calque.alpha_composite(logo, ((cote - logo.size[0]) // 2, (cote - logo.size[1]) // 2))
+    else:
+        lettre = image_texte((nom or "?").strip()[:1].upper() or "?", GRAS, int(cote * 0.52), ctx.t["sur_accent"])
+        calque.alpha_composite(lettre, ((cote - lettre.size[0]) // 2, (cote - lettre.size[1]) // 2 - int(cote * 0.04)))
+    return calque
+
+
+def scene_intro(ctx: Contexte, sc: dict, t: float) -> Image.Image:
+    """Intro de marque (2 a 3 s) : deux ondes de couleur, le logo qui surgit avec un rebond, puis le nom et l'accroche qui montent."""
+    image = ctx.fond(ctx.t["fond"], t, ctx.t["accent"])
+    d = ImageDraw.Draw(image)
+    nom = sc.get("nom") or ctx.marque
+    cx, cy = ctx.l / 2, ctx.h * (0.42 if ctx.format != "horizontal" else 0.40)
+    cote = int(min(ctx.l, ctx.h) * 0.24)
+    for k, couleur in enumerate((ctx.t["accent"], ctx.t["accent2"])):
+        p = borne((t - 0.05 - 0.18 * k) / 0.9)
+        if 0 < p < 1:
+            r = cote * 0.5 + p * min(ctx.l, ctx.h) * 0.55
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=melanger(ctx.t["fond"], couleur, 1 - p), width=max(2, int(ctx.px(14) * (1 - p))))
+    apparition = sortie_rebond(borne((t - 0.12) / 0.6))
+    if apparition > 0.02:
+        logo = _logo_ou_initiale(ctx, cote, nom)
+        cote_vu = max(2, int(cote * apparition))
+        logo = logo.resize((cote_vu, cote_vu), Image.LANCZOS)
+        coller(image, logo, cx - cote_vu / 2, cy - cote_vu / 2)
+    titre = composer(ctx, nom or "", ctx.px(96 if ctx.format != "horizontal" else 84), ctx.l * 0.84)
+    y = int(cy + cote / 2 + ctx.px(50))
+    dessiner_bloc(ctx, image, titre, int((ctx.l - ctx.l * 0.84) / 2), y, t, 0.55, alignement="centre", largeur_zone=ctx.l * 0.84)
+    if sc.get("accroche"):
+        texte = image_texte(sc["accroche"], NORMAL, ctx.px(44), ctx.t["texte2"])
+        coller(image, texte, (ctx.l - texte.size[0]) / 2, y + titre["hauteur"] + ctx.px(20), borne((t - 1.0) / 0.5))
+    return image
+
+
+def scene_fin_youtube(ctx: Contexte, sc: dict, t: float) -> Image.Image:
+    """
+    Ecran de fin YouTube (20 s) : remerciement, et les emplacements que YouTube remplit lui-meme (« video suivante » a gauche, « s'abonner » a droite),
+    a regler dans YouTube Studio > Ecran de fin. En vertical ou carre (Shorts : pas d'ecran de fin), un simple ecran de cloture.
+    """
+    image = ctx.fond(ctx.t["fond"], t, ctx.t["accent2"])
+    d = ImageDraw.Draw(image)
+    nom = sc.get("nom") or ctx.marque
+    texte = sc.get("texte") or "Merci d'avoir regardé"
+    sous_texte = sc.get("sous_texte") or "Abonnez-vous pour ne rien manquer"
+    if ctx.format == "horizontal":
+        titre = composer(ctx, texte, ctx.px(78), ctx.l * 0.8)
+        y_titre = int(ctx.h * 0.12)
+        dessiner_bloc(ctx, image, titre, ctx.px(110), y_titre, t, 0.2)
+        coller(image, image_texte(sous_texte, NORMAL, ctx.px(40), ctx.t["texte2"]), ctx.px(100), y_titre + titre["hauteur"] + ctx.px(16), borne((t - 0.8) / 0.5))
+        apparition = sortie_cubique(borne((t - 0.5) / 0.7))
+        # emplacement « video suivante » (element video de l'ecran de fin : 16:9, environ 40 % de la largeur)
+        lv, hv = int(ctx.l * 0.40), int(ctx.l * 0.40 * 9 / 16)
+        xv, yv = int(ctx.l * 0.08), int(ctx.h * 0.42 + (1 - apparition) * ctx.px(60))
+        if apparition > 0.01:
+            cadre = _aa(lv, hv, lambda dd, f: dd.rounded_rectangle((0, 0, lv * f - 1, hv * f - 1), radius=ctx.px(22) * f, fill=melanger(ctx.t["fond"], ctx.t["texte"], 0.08) + (255,),
+                                                                outline=melanger(ctx.t["fond"], ctx.t["accent"], 0.7) + (255,), width=max(2, ctx.px(4)) * f))
+            coller(image, cadre, xv, yv, apparition)
+            etiquette_v = image_texte("Vidéo suivante", GRAS, ctx.px(38), ctx.t["texte3"])
+            cote_t = ctx.px(30)                                      # triangle « lecture » dessine (le symbole n'existe pas dans la police)
+            xe, ye = xv + (lv - etiquette_v.size[0] + cote_t + ctx.px(16)) / 2, yv + (hv - etiquette_v.size[1]) / 2
+            if apparition > 0.6:
+                ImageDraw.Draw(image).polygon([(xe - cote_t - ctx.px(16), ye + ctx.px(10)), (xe - cote_t - ctx.px(16), ye + ctx.px(10) + cote_t), (xe - ctx.px(16), ye + ctx.px(10) + cote_t / 2)], fill=ctx.t["texte3"])
+            coller(image, etiquette_v, xe, ye, apparition)
+        # emplacement « s'abonner » (element abonnement : un rond) avec le logo, qui respire doucement
+        r = int(ctx.h * 0.17)
+        xa, ya = int(ctx.l * 0.72), int(ctx.h * 0.42 + hv / 2)
+        souffle = 1 + 0.03 * math.sin(t * 2.2) * borne((t - 1.2) / 0.5)
+        if apparition > 0.01:
+            cote = max(2, int(2 * r * souffle * apparition))
+            rond = _logo_ou_initiale(ctx, cote, nom)
+            masque = Image.new("L", (cote, cote), 0)
+            ImageDraw.Draw(masque).ellipse((0, 0, cote - 1, cote - 1), fill=255)
+            rond.putalpha(Image.composite(rond.getchannel("A"), masque, masque))
+            d.ellipse((xa - cote / 2 - ctx.px(8), ya - cote / 2 - ctx.px(8), xa + cote / 2 + ctx.px(8), ya + cote / 2 + ctx.px(8)), outline=ctx.t["accent"], width=max(2, ctx.px(6)))
+            coller(image, rond, xa - cote / 2, ya - cote / 2)
+            bouton = image_texte("S'abonner", GRAS, ctx.px(34), ctx.t["sur_accent"])
+            lb, hb = bouton.size[0] + ctx.px(56), ctx.px(64)
+            fond_bouton = _aa(lb, hb, lambda dd, f: dd.rounded_rectangle((0, 0, lb * f - 1, hb * f - 1), radius=hb * f // 2, fill=ctx.t["accent"] + (255,)))
+            fond_bouton.alpha_composite(bouton, (ctx.px(28), (hb - bouton.size[1]) // 2))
+            coller(image, fond_bouton, xa - lb / 2, ya + r + ctx.px(36), apparition)
+        return image
+    cote = int(min(ctx.l, ctx.h) * 0.26)
+    apparition = sortie_rebond(borne((t - 0.2) / 0.6))
+    if apparition > 0.02:
+        logo = _logo_ou_initiale(ctx, cote, nom).resize((max(2, int(cote * apparition)),) * 2, Image.LANCZOS)
+        coller(image, logo, (ctx.l - logo.size[0]) / 2, ctx.h * 0.30 - logo.size[1] / 2)
+    titre = composer(ctx, texte, ctx.px(88), ctx.l * 0.84)
+    y = int(ctx.h * 0.30 + cote / 2 + ctx.px(60))
+    dessiner_bloc(ctx, image, titre, int(ctx.l * 0.08), y, t, 0.5, alignement="centre", largeur_zone=ctx.l * 0.84)
+    petit = image_texte(sous_texte, NORMAL, ctx.px(42), ctx.t["texte2"])
+    coller(image, petit, (ctx.l - petit.size[0]) / 2, y + titre["hauteur"] + ctx.px(24), borne((t - 1.0) / 0.5))
+    return image
+
+
+def dessiner_bandeau(ctx: Contexte, image: Image.Image, sc: dict, t: float) -> None:
+    """Bandeau de presentation en bas a gauche (nom et metier d'une personne, nom d'un lieu) : glisse depuis la gauche, puis repart avant la fin."""
+    titre = sc.get("bandeau_titre")
+    if not titre:
+        return
+    entree = sortie_expo(borne((t - 0.5) / 0.6))
+    sortie = entree_sortie(borne((t - (sc.get("duree", 3.0) - 0.9)) / 0.5))
+    p = entree * (1 - sortie)
+    if p <= 0.01:
+        return
+    img_titre = image_texte(titre, GRAS, ctx.px(42), ctx.t["texte"])
+    img_sous = image_texte(sc["bandeau_sous_titre"], NORMAL, ctx.px(30), ctx.t["texte2"]) if sc.get("bandeau_sous_titre") else None
+    largeur = max(img_titre.size[0], img_sous.size[0] if img_sous else 0) + ctx.px(70)
+    hauteur = img_titre.size[1] + (img_sous.size[1] + ctx.px(4) if img_sous else 0) + ctx.px(36)
+    carte = _aa(largeur, hauteur, lambda d, f: d.rounded_rectangle((0, 0, largeur * f - 1, hauteur * f - 1), radius=ctx.px(14) * f, fill=ctx.t["fond"] + (235,)))
+    ImageDraw.Draw(carte).rectangle((0, ctx.px(10), ctx.px(10), hauteur - ctx.px(10)), fill=ctx.t["accent"] + (255,))
+    carte.alpha_composite(img_titre, (ctx.px(32), ctx.px(14)))
+    if img_sous:
+        carte.alpha_composite(img_sous, (ctx.px(34), ctx.px(14) + img_titre.size[1] + ctx.px(4)))
+    x = int(ctx.px(70) - (1 - p) * (largeur + ctx.px(90)))
+    y = int(ctx.h * (0.74 if ctx.format != "vertical" else 0.70) - hauteur / 2) - (ctx.px(150) if ctx.sous_titres else 0)
+    coller(image, carte, x, y, borne(p * 1.4))
+
+
+def chapitres(scenes: list, positions: list) -> list:
+    """
+    Chapitres de la video pour la description YouTube : [{"debut": secondes, "titre"}], d'apres les scenes « chapitre ». YouTube demande un premier
+    chapitre a 0:00 : sans chapitre au tout debut, on ajoute « Introduction ».
+    """
+    liste = [{"debut": round(positions[i][0] + (DUREE_TRANSITION if i else 0), 1), "titre": sans_balises(sc.get("titre") or sc.get("texte") or "Chapitre")}
+             for i, sc in enumerate(scenes) if sc["type"] == "chapitre"]
+    if liste and liste[0]["debut"] > 1:
+        liste.insert(0, {"debut": 0.0, "titre": "Introduction"})
+    elif liste:
+        liste[0]["debut"] = 0.0
+    return liste
+
+
+def horodatage(secondes: float) -> str:
+    """0:00, 1:05, 12:40 : le format des chapitres YouTube."""
+    s = int(secondes)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 def _etoile(centre: tuple, rayon: float, rotation: float = -math.pi / 2) -> list:
@@ -2088,7 +2234,7 @@ def scene_fiche(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     return image
 
 
-SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "etape": scene_etape, "citation": scene_citation, "marque": scene_marque, "cta": scene_cta, "photo": scene_photo, "mosaique": scene_mosaique, "avant_apres": scene_avant_apres, "realisation": scene_realisation, "personnage": scene_personnage, "recherche": scene_recherche, "avis": scene_avis, "carte": scene_carte, "fiche": scene_fiche, "video": scene_video, "chapitre": scene_chapitre}
+SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "etape": scene_etape, "citation": scene_citation, "marque": scene_marque, "cta": scene_cta, "photo": scene_photo, "mosaique": scene_mosaique, "avant_apres": scene_avant_apres, "realisation": scene_realisation, "personnage": scene_personnage, "recherche": scene_recherche, "avis": scene_avis, "carte": scene_carte, "fiche": scene_fiche, "video": scene_video, "chapitre": scene_chapitre, "intro": scene_intro, "fin_youtube": scene_fin_youtube}
 
 
 # --------------------------------------------------------------------------- habillage, transitions, assemblage
@@ -2335,7 +2481,8 @@ def nettoyer_scenario(scenario: dict) -> list:
     for brut in (scenario or {}).get("scenes") or []:
         if not isinstance(brut, dict) or brut.get("type") not in TYPES_SCENES:
             continue
-        scene = {"type": brut["type"], "duree": max(1.8, min(float(brut.get("duree") or 3.0), {"recherche": 10.0, "video": motion_extraits.DUREE_MAX_EXTRAIT}.get(brut.get("type"), 6.0)))}
+        scene = {"type": brut["type"], "duree": max(1.8, min(float(brut.get("duree") or {"fin_youtube": DUREE_FIN_YOUTUBE, "intro": 2.6}.get(brut["type"], 3.0)),
+                                                         {"recherche": 10.0, "video": motion_extraits.DUREE_MAX_EXTRAIT, "fin_youtube": DUREE_FIN_YOUTUBE}.get(brut.get("type"), 6.0)))}
         for cle in ("texte", "sous_texte", "valeur", "suffixe", "libelle", "legende", "titre", "numero", "kicker", "auteur", "nom", "accroche", "bouton", "contact", "action", "accessoire", "forme", "voix", "emotion"):
             if brut.get(cle) is not None:
                 valeur = str(brut[cle]).replace("—", "-").strip()[:180]
@@ -2358,6 +2505,9 @@ def nettoyer_scenario(scenario: dict) -> list:
             scene["items"] = [sans_balises(str(x).replace("—", "-")).strip()[:80] for x in brut["items"] if str(x).strip()][:5]
         if brut.get("transition") in TRANSITIONS:
             scene["transition"] = brut["transition"]
+        for cle in ("bandeau_titre", "bandeau_sous_titre"):                   # bandeau de presentation (nom, metier), sur n'importe quelle scene
+            if str(brut.get(cle) or "").strip():
+                scene[cle] = sans_balises(str(brut[cle]).replace("—", "-")).strip()[:60]
         if re.fullmatch(r"[0-9a-f]{16}", str(brut.get("voix_perso") or "")):
             scene["voix_perso"] = brut["voix_perso"]
         if illustrations.valide(str(brut.get("illustration") or "")) and scene["type"] in TYPES_ILLUSTRES and (scenario or {}).get("illustrations") != "aucune":
@@ -2462,6 +2612,12 @@ def evenements_sons(scenes: list) -> list:
             evenements.append((debut + 0.85, "pop"))
         if scene["type"] == "chapitre":
             evenements.append((debut + 0.15, "impact"))
+        if scene["type"] == "intro":
+            evenements += [(debut + 0.1, "whoosh"), (debut + 0.35, "impact")]
+        if scene["type"] == "fin_youtube":
+            evenements.append((debut + 0.6, "pop"))
+        if scene.get("bandeau_titre"):
+            evenements.append((debut + 0.55, "whoosh"))
         if scene["type"] == "citation":
             evenements.append((debut + 1.05, "ding"))
         if scene["type"] == "photo":
@@ -2598,6 +2754,8 @@ def scene_a(ctx: Contexte, scenes: list, positions: list, i: int, t: float) -> I
         ctx.zone_bas = None
     if illustree:
         dessiner_illustration(ctx, image, scenes[i], t - debut)
+    if scenes[i].get("bandeau_titre"):
+        dessiner_bandeau(ctx, image, scenes[i], t - debut)
     local = t - debut
     zoom = 1.0 + 0.04 * (1 - sortie_cubique(borne(local / 0.7))) + 0.035 * entree_sortie(borne(local / (fin - debut)))
     if zoom > 1.0005:
@@ -2671,13 +2829,15 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
 
 def rendre(scenario: dict, charte: dict, format_video: str, sortie: str, marque: str = "", ville: str = "", progression=None, musique: str = None,
            images: list = None, logo: Image.Image = None, bpm: float = None, style: str = "", voix: list = None, tete_bd: dict = None, polices: tuple = None,
-           sous_titres: bool = False, couverture: tuple = None, videos: list = None) -> float:
+           sous_titres: bool = False, couverture: tuple = None, videos: list = None, infos: dict = None) -> float:
     """
     Rend la video MP4 (image par image vers ffmpeg, bruitages inclus). Renvoie sa duree en secondes. voix : une entree par scene (apres nettoyage),
     (fichier MP3, duree) ou None, voir synthese_vocale.preparer ; une scene s'allonge au besoin pour que la phrase soit dite en entier, et la musique baisse pendant qu'elle parle.
     polices : (police des titres, police du texte) de la charte du client. couverture : (fichier JPEG, numero de la scene) pour l'image de couverture.
     """
     scenes, ctx, positions, voix = preparer_rendu(scenario, charte, format_video, marque, ville, images, logo, bpm, style, voix, tete_bd, polices, sous_titres, videos)
+    if infos is not None:                                                # chapitres horodates (description YouTube), connus une fois la voix minutee
+        infos["chapitres"] = chapitres(scenes, positions)
     try:
         return _rendre(scenes, ctx, positions, voix, sortie, progression, musique, couverture)
     finally:
@@ -2931,7 +3091,7 @@ def demarrer(scenario: dict, charte: dict, format_video: str, marque: str = "", 
             voix = voix_du_rendu(nettoyer_scenario(scenario), voix_off, dossier)
             chemin_couverture = os.path.join(dossier, "couverture.jpg")
             duree = rendre(scenario, charte, format_video, chemin, marque, ville, lambda p: etat.__setitem__("progression", round(p, 3)), musique, images, logo, bpm, style, voix, tete_bd,
-                           polices, bool(sous_titres and voix), (chemin_couverture, scene_couverture), videos)
+                           polices, bool(sous_titres and voix), (chemin_couverture, scene_couverture), videos, etat)
             if os.path.exists(chemin_couverture):
                 etat["couverture"] = chemin_couverture
             if archiver:                       # archive automatique (hebergement + trace par client) : jamais bloquante pour la video elle-meme
