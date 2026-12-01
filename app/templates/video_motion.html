@@ -286,6 +286,18 @@
   .vm-extrait video { display: block; width: 100%; max-width: 360px; max-height: 320px; border-radius: 8px; background: #000; margin: .4rem 0; }
   .vm-extrait .ligne-champs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
   .vm-extrait input[type="number"] { width: 6.5rem; }
+  .vm-lecteur { position: relative; display: inline-block; max-width: 100%; }
+  .vm-lecteur video { margin: 0; }
+  .vm-calque { position: absolute; inset: 0; pointer-events: none; }
+  .vm-calque.actif { pointer-events: auto; cursor: crosshair; background: rgba(47, 94, 255, .08); }
+  .vm-calque .marque { position: absolute; border: 3px solid #ff5a2b; border-radius: 6px; box-shadow: 0 0 0 2px #fff8; pointer-events: none; }
+  .vm-calque .point { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #ff5a2b; border: 3px solid #fff; pointer-events: none; }
+  .vm-outils-annot { display: flex; flex-wrap: wrap; gap: .3rem; margin: .4rem 0; }
+  .vm-outils-annot button.actif { outline: 2px solid var(--accent); }
+  .vm-annot-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; font-size: .85rem; margin: .2rem 0; }
+  .vm-annot-ligne input[type="text"] { width: 14rem; max-width: 100%; }
+  .vm-ma-voix { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed var(--carte-bordure); }
+  .vm-ma-voix audio { height: 32px; max-width: 220px; }
   .vm-etape { background: var(--carte); border: 1px solid var(--carte-bordure); border-radius: 14px; padding: 1rem 1.1rem 1.1rem; margin: 0 0 1rem; }
   .vm-etape > h2 { display: flex; align-items: center; gap: .6rem; font-size: 1.05rem; margin: 0 0 .4rem; }
   .vm-num { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: .9rem; font-weight: 700; }
@@ -491,14 +503,19 @@
   let choix = [], logoClient = false;
   const MAX_PHOTOS = 9;
   // ---------- extraits video : video de la fiche ou de l'ordinateur, dont on garde un morceau (debut et fin), joue dans une scene « Extrait vidéo »
-  const MAX_EXTRAITS = 6;
+  const MAX_EXTRAITS = 12;
+  const OUTILS_ANNOTATION = [["cadre", "▭ Encadré"], ["fleche", "➜ Flèche"], ["numero", "① Numéro"], ["clic", "◎ Clic"], ["zoom", "🔍 Zoom"], ["texte", "💬 Bulle"]];
+  const NOMS_ANNOTATION = Object.fromEntries(OUTILS_ANNOTATION);
   let extraits = [], videosFiche = [];
   const avertExtraits = (texte) => { $("vm-extraits-avert").hidden = !texte; $("vm-extraits-avert").textContent = texte || ""; };
   const arrondi = (x) => Math.round(x * 10) / 10;
-  const extraitsPourRendu = () => extraits.map((e) => ({ id: e.id, debut: e.debut, fin: e.fin, son: e.son }));
+  const extraitsPourRendu = () => extraits.map((e) => ({ id: e.id, debut: e.debut, fin: e.fin, son: e.son, vitesse: e.vitesse || 1, cadrage: e.cadrage || "remplir", annotations: e.annotations || [] }));
+  const dureeEcran = (e) => arrondi((e.fin - e.debut) / (e.vitesse || 1));
   function ajouterExtrait(d, source, url) {
     if (extraits.length >= MAX_EXTRAITS) { avertExtraits("Six extraits au plus : retirez-en un d'abord."); return; }
-    extraits.push({ id: d.id, duree: d.duree, debut: 0, fin: arrondi(Math.min(d.duree, 6)), son: false, audio: !!d.audio, vignette: d.vignette, source: source, url: url || "" });
+    const ecran = d.largeur > d.hauteur * 1.2 && $("vm-format").value === "vertical";        // capture d'ecran en vidéo verticale : vidéo entière par défaut
+    extraits.push({ id: d.id, duree: d.duree, debut: 0, fin: arrondi(Math.min(d.duree, 6)), son: false, audio: !!d.audio, vignette: d.vignette, source: source, url: url || "",
+                    vitesse: 1, cadrage: ecran ? "entier" : "remplir", annotations: [] });
     avertExtraits(""); dessinerExtraits(); dessinerVideosFiche();
   }
   function dessinerVideosFiche() {
@@ -544,9 +561,11 @@
       const carte = document.createElement("div"); carte.className = "vm-extrait";
       const titre = document.createElement("strong"); titre.textContent = "Extrait " + (i + 1) + (e.source === "fiche" ? " (vidéo de la fiche)" : " (votre vidéo)"); carte.appendChild(titre);
       const lecteur = document.createElement("video"); lecteur.src = "/video-motion/extrait/" + e.id; lecteur.controls = true; lecteur.muted = !e.son; lecteur.playsInline = true; lecteur.preload = "metadata";
+      const cadreLecteur = document.createElement("div"); cadreLecteur.className = "vm-lecteur";
+      const calque = document.createElement("div"); calque.className = "vm-calque";
       lecteur.addEventListener("loadedmetadata", () => { lecteur.currentTime = e.debut; });
       lecteur.addEventListener("timeupdate", () => { if (lecteur.currentTime > e.fin || lecteur.currentTime < e.debut - 0.3) lecteur.currentTime = e.debut; });   // relecture en boucle du morceau choisi
-      carte.appendChild(lecteur);
+      cadreLecteur.append(lecteur, calque); carte.appendChild(cadreLecteur);
       const ligne = document.createElement("div"); ligne.className = "ligne-champs";
       const info = document.createElement("span"); info.className = "texte-discret";
       const champ = (cle, libelle) => {
@@ -560,8 +579,9 @@
         if (!isFinite(valeur)) valeur = cle === "debut" ? 0 : e.duree;
         e[cle] = arrondi(Math.max(0, Math.min(e.duree, valeur)));
         if (e.fin - e.debut < 0.5) { if (cle === "debut") e.fin = arrondi(Math.min(e.duree, e.debut + 0.5)); else e.debut = arrondi(Math.max(0, e.fin - 0.5)); }
-        if (e.fin - e.debut > 15) { if (cle === "debut") e.fin = arrondi(e.debut + 15); else e.debut = arrondi(e.fin - 15); }
-        nDebut.value = e.debut; nFin.value = e.fin; info.textContent = "Extrait de " + arrondi(e.fin - e.debut) + " s (15 s au plus) sur " + arrondi(e.duree) + " s.";
+        if (e.fin - e.debut > 300) { if (cle === "debut") e.fin = arrondi(e.debut + 300); else e.debut = arrondi(e.fin - 300); }
+        nDebut.value = e.debut; nFin.value = e.fin;
+        info.textContent = "Extrait de " + arrondi(e.fin - e.debut) + " s (5 min au plus) sur " + arrondi(e.duree) + " s" + ((e.vitesse || 1) > 1 ? ", soit " + dureeEcran(e) + " s à l'écran en accéléré." : ".");
         if (cle === "debut") lecteur.currentTime = e.debut;
       }
       const ici = (cle, libelle) => { const b = document.createElement("button"); b.type = "button"; b.className = "bouton-secondaire bouton-mini"; b.textContent = libelle; b.addEventListener("click", () => poser(cle, lecteur.currentTime)); return b; };
@@ -572,6 +592,99 @@
       caseSon.addEventListener("change", () => { e.son = caseSon.checked; lecteur.muted = !e.son; });
       son.append(caseSon, document.createTextNode(e.audio ? " Garder le son de l'extrait (la musique baisse pendant ce moment)" : " Cette vidéo n'a pas de son"));
       carte.appendChild(son);
+      // vitesse et cadrage
+      const reglages = document.createElement("div"); reglages.className = "ligne-champs";
+      const liste = (libelle, options, valeur, quand) => {
+        const l = document.createElement("label"); l.textContent = libelle + " ";
+        const s = document.createElement("select"); options.forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; s.appendChild(o); });
+        s.value = String(valeur); s.addEventListener("change", () => quand(s.value)); l.appendChild(s); return l;
+      };
+      reglages.append(
+        liste("Vitesse", [["1", "Normale"], ["1.5", "× 1,5"], ["2", "× 2"], ["3", "× 3"], ["4", "× 4 (passage long)"]], e.vitesse || 1, (v) => {
+          e.vitesse = parseFloat(v); if (e.vitesse > 1) { e.son = false; caseSon.checked = false; lecteur.muted = true; } caseSon.disabled = !e.audio || e.vitesse > 1; poser("fin", e.fin);
+        }),
+        liste("Cadrage", [["remplir", "Plein cadre (recadré)"], ["entier", "Vidéo entière, fond flouté (écran d'ordinateur)"]], e.cadrage || "remplir", (v) => { e.cadrage = v; }));
+      carte.appendChild(reglages);
+      // annotations : on met en pause, on choisit l'outil, puis on clique (ou on trace un rectangle) sur la vidéo
+      const titreAnnot = document.createElement("p"); titreAnnot.className = "texte-discret"; titreAnnot.style.margin = ".5rem 0 0";
+      titreAnnot.textContent = "Annotations (tutoriels) : mettez la vidéo en pause au bon moment, choisissez un outil, puis cliquez sur la vidéo (ou tracez un rectangle pour un encadré ou un zoom).";
+      const barre = document.createElement("div"); barre.className = "vm-outils-annot";
+      const listeAnnot = document.createElement("div");
+      let outil = "";
+      const boiteVideo = () => {
+        const r = lecteur.getBoundingClientRect(), vw = lecteur.videoWidth || 16, vh = lecteur.videoHeight || 9, s = Math.min(r.width / vw, r.height / vh);
+        return { x: (r.width - vw * s) / 2, y: (r.height - vh * s) / 2, w: vw * s, h: vh * s, r: r };
+      };
+      const versVideo = (ev) => { const b = boiteVideo(); return { x: Math.max(0, Math.min(1, (ev.clientX - b.r.left - b.x) / b.w)), y: Math.max(0, Math.min(1, (ev.clientY - b.r.top - b.y) / b.h)) }; };
+      function afficherMarques() {
+        calque.querySelectorAll(".marque, .point").forEach((n) => n.remove());
+        const b = boiteVideo(), t = lecteur.currentTime;
+        (e.annotations || []).forEach((a) => {
+          if (t < a.t - 0.05 || t > a.t + a.duree * (e.vitesse || 1)) return;
+          const n = document.createElement("div"); n.className = (a.type === "cadre" || a.type === "zoom") ? "marque" : "point";
+          n.style.left = (b.x + a.x * b.w) + "px"; n.style.top = (b.y + a.y * b.h) + "px";
+          if (n.className === "marque") { n.style.width = (a.l * b.w) + "px"; n.style.height = (a.h * b.h) + "px"; if (a.type === "zoom") n.style.borderStyle = "dashed"; }
+          calque.appendChild(n);
+        });
+      }
+      function dessinerAnnotations() {
+        listeAnnot.textContent = "";
+        (e.annotations || []).forEach((a, k) => {
+          const l = document.createElement("div"); l.className = "vm-annot-ligne";
+          const nomA = document.createElement("strong"); nomA.textContent = NOMS_ANNOTATION[a.type] + " à " + String(arrondi(a.t)).replace(".", ",") + " s";
+          const dl = document.createElement("label"); dl.textContent = "durée (s) ";
+          const dn = document.createElement("input"); dn.type = "number"; dn.min = "0.5"; dn.max = "30"; dn.step = "0.5"; dn.value = a.duree; dn.style.width = "4.5rem";
+          dn.addEventListener("change", () => { a.duree = Math.max(0.5, Math.min(30, parseFloat(dn.value) || 2.5)); afficherMarques(); }); dl.appendChild(dn);
+          l.append(nomA, dl);
+          if (a.type !== "zoom") {
+            const tx = document.createElement("input"); tx.type = "text"; tx.maxLength = 60; tx.placeholder = a.type === "texte" ? "Texte de la bulle" : "Étiquette (facultatif)"; tx.value = a.texte || "";
+            tx.addEventListener("input", () => { a.texte = tx.value; }); l.appendChild(tx);
+            if (a.type === "texte" && !a.texte) setTimeout(() => tx.focus(), 0);
+          }
+          const voir = document.createElement("button"); voir.type = "button"; voir.className = "bouton-secondaire bouton-mini"; voir.textContent = "▶ Voir";
+          voir.addEventListener("click", () => { lecteur.currentTime = a.t; lecteur.pause(); setTimeout(afficherMarques, 200); });
+          const sup = document.createElement("button"); sup.type = "button"; sup.className = "bouton-secondaire bouton-mini"; sup.textContent = "✕";
+          sup.addEventListener("click", () => { e.annotations.splice(k, 1); dessinerAnnotations(); afficherMarques(); });
+          l.append(voir, sup); listeAnnot.appendChild(l);
+        });
+      }
+      function ajouterAnnotation(a) {
+        a.t = arrondi(Math.max(e.debut, Math.min(e.fin - 0.3, lecteur.currentTime))); a.duree = a.type === "zoom" ? 3 : 2.5; a.texte = a.texte || "";
+        e.annotations = (e.annotations || []).concat([a]).sort((p, q) => p.t - q.t).slice(0, 20);
+        outil = ""; calque.classList.remove("actif"); barre.querySelectorAll("button").forEach((x) => x.classList.remove("actif"));
+        dessinerAnnotations(); afficherMarques();
+      }
+      OUTILS_ANNOTATION.forEach(([type, libelle]) => {
+        const b = document.createElement("button"); b.type = "button"; b.className = "bouton-secondaire bouton-mini"; b.textContent = libelle;
+        b.addEventListener("click", () => {
+          outil = outil === type ? "" : type; lecteur.pause();
+          barre.querySelectorAll("button").forEach((x) => x.classList.toggle("actif", x === b && !!outil)); calque.classList.toggle("actif", !!outil);
+        });
+        barre.appendChild(b);
+      });
+      let depart = null, apercuRect = null;
+      calque.addEventListener("pointerdown", (ev) => {
+        if (!outil) return; ev.preventDefault();
+        const p = versVideo(ev);
+        if (outil !== "cadre" && outil !== "zoom") { ajouterAnnotation({ type: outil, x: p.x, y: p.y }); return; }
+        depart = p; apercuRect = document.createElement("div"); apercuRect.className = "marque"; calque.appendChild(apercuRect); calque.setPointerCapture(ev.pointerId);
+      });
+      calque.addEventListener("pointermove", (ev) => {
+        if (!depart || !apercuRect) return;
+        const p = versVideo(ev), b = boiteVideo();
+        apercuRect.style.left = (b.x + Math.min(p.x, depart.x) * b.w) + "px"; apercuRect.style.top = (b.y + Math.min(p.y, depart.y) * b.h) + "px";
+        apercuRect.style.width = (Math.abs(p.x - depart.x) * b.w) + "px"; apercuRect.style.height = (Math.abs(p.y - depart.y) * b.h) + "px";
+      });
+      calque.addEventListener("pointerup", (ev) => {
+        if (!depart) return;
+        const p = versVideo(ev), type = outil;
+        const rect = { type: type, x: Math.min(p.x, depart.x), y: Math.min(p.y, depart.y), l: Math.max(0.03, Math.abs(p.x - depart.x)), h: Math.max(0.03, Math.abs(p.y - depart.y)) };
+        depart = null; if (apercuRect) apercuRect.remove(); apercuRect = null;
+        ajouterAnnotation(rect);
+      });
+      lecteur.addEventListener("timeupdate", afficherMarques); lecteur.addEventListener("seeked", afficherMarques);
+      carte.append(titreAnnot, barre, listeAnnot);
+      dessinerAnnotations();
       carte.appendChild(info);
       const actions = document.createElement("div"); actions.className = "ligne-champs";
       const ajout = document.createElement("button"); ajout.type = "button"; ajout.className = "bouton-secondaire bouton-mini"; ajout.textContent = "＋ Ajouter une scène avec cet extrait";
@@ -581,7 +694,7 @@
         }
         const scenes = item().scenes;
         if (scenes.length >= 40) { statut("Une vidéo compte 40 scènes au plus."); return; }
-        scenes.push({ type: "video", video: i + 1, texte: "", sous_texte: "", duree: Math.min(15, Math.max(1.8, e.fin - e.debut)) }); dessiner();
+        scenes.push({ type: "video", video: i + 1, texte: "", sous_texte: "", duree: Math.min(300, Math.max(1.8, dureeEcran(e))) }); dessiner();
         statut("Scène « Extrait vidéo » ajoutée à la fin du scénario : ajoutez-y un texte si vous le souhaitez.");
       });
       const retirer = document.createElement("button"); retirer.type = "button"; retirer.className = "bouton-secondaire bouton-mini"; retirer.textContent = "Retirer";
@@ -753,7 +866,7 @@
     citation: { texte: "Un avis client fourni dans les faits", auteur: "Prénom N.", duree: 4 }, marque: { nom: $("vm-nom").value || "Votre marque", accroche: "", duree: 3 },
     cta: { texte: "Parlons de votre projet", bouton: "Nous contacter", contact: "", duree: 3.5 }, photo: { texte: "Texte sur la photo", sous_texte: "", photo: 1, duree: 3 },
     chapitre: { titre: "Titre du chapitre", sous_texte: "", duree: 2.6 },
-    video: { video: 1, texte: "", sous_texte: "", duree: extraits.length ? Math.min(15, Math.max(1.8, extraits[0].fin - extraits[0].debut)) : 4 },
+    video: { video: 1, texte: "", sous_texte: "", duree: extraits.length ? Math.min(300, Math.max(1.8, dureeEcran(extraits[0]))) : 4 },
     mosaique: { titre: "Nos réalisations", photos: [1, 2, 3], duree: 3.5 }, avant_apres: { titre: "Avant / Après", photos: [1, 2], legende: "", duree: 5 },
     realisation: { kicker: "Réalisation", titre: "Titre", sous_texte: "", texte: "", photos: [1], duree: 5 }, personnage: { texte: "Bonjour !", action: "explique", accessoire: "aucun", perso: "1", puces: [], duree: 4 },
     recherche: { texte: "plombier " + ($("vm-ville").value || "ville"), nom: $("vm-nom").value || "Votre entreprise", libelle: "Plombier", duree: 8 },
@@ -774,6 +887,46 @@
     if (desactive) b.disabled = true; else b.addEventListener("click", action);
     return b;
   }
+  // ---------- ma voix : l'utilisateur s'enregistre (micro) ou importe un audio pour une scene ; elle remplace la voix de synthese sur cette scene
+  let enregistreur = null;
+  async function envoyerVoix(sc, fichier, nom) {
+    const form = new FormData(); form.append("fichier", fichier, nom);
+    statut("Envoi de votre voix...");
+    try {
+      const r = await fetch("/video-motion/voix-perso", { method: "POST", body: form }); const d = await r.json();
+      if (!r.ok) { statut(d.erreur || "Enregistrement refusé."); return; }
+      sc.voix_perso = d.id; sc._voix_duree = d.duree;
+      if (d.texte) sc.voix = d.texte;                              // transcription : sert aux sous-titres (corrigez-la si besoin)
+      statut("Votre voix est enregistrée (" + d.duree + " s)" + (d.texte ? " et transcrite pour les sous-titres." : ".")); dessiner();
+    } catch (e) { statut("Envoi impossible pour le moment."); }
+  }
+  function blocMaVoix(sc) {
+    const bloc = document.createElement("div"); bloc.className = "vm-ma-voix";
+    if (sc.voix_perso) {
+      const etiquette = document.createElement("span"); etiquette.textContent = "🎙 Votre voix" + (sc._voix_duree ? " (" + sc._voix_duree + " s)" : "") + " remplace la voix de synthèse sur cette scène.";
+      const ecoute = document.createElement("audio"); ecoute.controls = true; ecoute.preload = "none"; ecoute.src = "/video-motion/voix-perso/" + sc.voix_perso;
+      const retirer = document.createElement("button"); retirer.type = "button"; retirer.className = "bouton-secondaire bouton-mini"; retirer.textContent = "✕ Retirer ma voix";
+      retirer.addEventListener("click", () => { delete sc.voix_perso; delete sc._voix_duree; dessiner(); });
+      bloc.append(etiquette, ecoute, retirer); return bloc;
+    }
+    const micro = document.createElement("button"); micro.type = "button"; micro.className = "bouton-secondaire bouton-mini"; micro.textContent = "🎙 Enregistrer ma voix";
+    micro.addEventListener("click", async () => {
+      if (enregistreur && enregistreur.state === "recording") { enregistreur.stop(); return; }
+      if (!navigator.mediaDevices || !window.MediaRecorder) { statut("Ce navigateur ne permet pas d'enregistrer : importez un fichier audio."); return; }
+      let flux;
+      try { flux = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { statut("Micro refusé : autorisez-le dans le navigateur, ou importez un fichier audio."); return; }
+      const morceaux = []; enregistreur = new MediaRecorder(flux);
+      enregistreur.ondataavailable = (ev) => { if (ev.data.size) morceaux.push(ev.data); };
+      enregistreur.onstop = () => { flux.getTracks().forEach((p) => p.stop()); micro.textContent = "🎙 Enregistrer ma voix"; envoyerVoix(sc, new Blob(morceaux, { type: enregistreur.mimeType || "audio/webm" }), "voix.webm"); };
+      enregistreur.start(); micro.textContent = "⏹ Arrêter l'enregistrement"; statut("Enregistrement en cours : parlez, puis cliquez sur « Arrêter l'enregistrement ».");
+    });
+    const fichier = document.createElement("input"); fichier.type = "file"; fichier.accept = "audio/*,video/*"; fichier.style.maxWidth = "16rem";
+    fichier.title = "Importer un enregistrement audio pour cette scène";
+    fichier.addEventListener("change", () => { if (fichier.files[0]) envoyerVoix(sc, fichier.files[0], fichier.files[0].name); });
+    const aide = document.createElement("span"); aide.className = "texte-discret"; aide.textContent = "ou importez un audio :";
+    bloc.append(micro, aide, fichier); return bloc;
+  }
+
   function dessiner() {
     const zone = $("vm-scenes"); zone.textContent = "";
     const scenes = item().scenes;
@@ -815,18 +968,19 @@
         }
         const multi = cle === "items" || cle === "contact" || cle === "puces";
         const champ = document.createElement(multi ? "textarea" : "input"); if (multi) champ.rows = 3; else champ.type = cle === "duree" ? "number" : "text";
-        if (cle === "duree") { champ.min = "1.8"; champ.max = sc.type === "recherche" ? "10" : "6"; champ.step = "0.1"; }
+        if (cle === "duree") { champ.min = "1.8"; champ.max = sc.type === "recherche" ? "10" : sc.type === "video" ? "300" : "6"; champ.step = "0.1"; }
         champ.value = cle === "items" ? (sc.items || []).join("\n") : cle === "puces" ? (sc.puces || []).join("\n") : cle === "photos" ? (sc.photos || []).join(", ") : (sc[cle] === undefined ? "" : sc[cle]);
         champ.addEventListener("input", () => {
           if (cle === "items") sc.items = champ.value.split("\n").map((x) => x.trim()).filter(Boolean);
           else if (cle === "puces") sc.puces = champ.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 3);
           else if (cle === "photos") sc.photos = champ.value.split(/[ ,;]+/).map((x) => parseInt(x, 10)).filter((x) => x >= 1 && x <= 12);
           else if (cle === "photo") sc.photo = parseInt(champ.value, 10) || 0;
-          else if (cle === "duree") { const n = parseFloat(String(champ.value).replace(",", ".")); if (n >= 1.8) sc.duree = Math.min(n, sc.type === "recherche" ? 10 : 6); }
+          else if (cle === "duree") { const n = parseFloat(String(champ.value).replace(",", ".")); if (n >= 1.8) sc.duree = Math.min(n, sc.type === "recherche" ? 10 : sc.type === "video" ? 300 : 6); }
           else sc[cle] = champ.value;
         });
         carte.appendChild(champ);
       });
+      carte.appendChild(blocMaVoix(sc));
       zone.appendChild(carte);
     });
     $("vm-rendre").disabled = !item().scenes.length || item().etat === "en_cours";
@@ -888,7 +1042,7 @@
     try {
       const r = await fetch("/video-motion/scenario", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ client_id: $("vm-client").value, nom: $("vm-nom").value, ville: $("vm-ville").value, brief: $("vm-brief").value, faits: $("vm-faits").value, ton: $("vm-ton").value, duree: $("vm-duree").value, nb_photos: choix.length, durees_videos: extraits.map((e) => arrondi(e.fin - e.debut)), photos_ambiance: photosAmbiance(), avec_logo: !!($("vm-logo").checked && logoClient), modele: modele, style: $("vm-style").value, voix_off: $("vm-voix-active").checked }),
+        body: JSON.stringify({ client_id: $("vm-client").value, nom: $("vm-nom").value, ville: $("vm-ville").value, brief: $("vm-brief").value, faits: $("vm-faits").value, ton: $("vm-ton").value, duree: $("vm-duree").value, nb_photos: choix.length, durees_videos: extraits.map((e) => dureeEcran(e)), photos_ambiance: photosAmbiance(), avec_logo: !!($("vm-logo").checked && logoClient), modele: modele, style: $("vm-style").value, voix_off: $("vm-voix-active").checked }),
       });
       const d = await r.json();
       if (!r.ok) { statut(d.erreur || "Échec de l'écriture du scénario."); return; }

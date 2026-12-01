@@ -355,51 +355,35 @@ class Contexte:
         self._glows = {}
         self.illustrations = "icones"                  # rendu des illustrations : "icones" (dessinees aux couleurs du client) ou "emoji" (emoji animes de Google)
         self.videos = []                               # extraits video (voir motion_extraits.extrait), numerotes a partir de 1 dans les scenes « video »
-        self._images_extraits = {}
-        self._dossier_extraits = None
-        self._derniere_image_extrait = {}
+        self._lecteurs = {}
         self.zone_bas = None                           # pendant une scene illustree : bas de la zone du texte (fraction de la hauteur), l'illustration occupe le dessous
 
     def px(self, valeur: float) -> int:
         return int(round(valeur * self.u))
 
-    def images_extrait(self, numero) -> list:
-        """Images (fichiers JPEG, a la taille de la video) de l'extrait numero n, decoupees une seule fois ; vide s'il n'existe pas."""
+    def morceau(self, numero) -> dict:
+        """Extrait numero n (a partir de 1), ou None."""
         try:
             n = int(numero)
         except (TypeError, ValueError):
-            return []
-        if not 1 <= n <= len(self.videos) or not self.videos[n - 1]:
-            return []
-        if n not in self._images_extraits:
-            if self._dossier_extraits is None:
-                import tempfile
-                self._dossier_extraits = tempfile.mkdtemp(prefix="fiche_locale_extraits_")
-            self._images_extraits[n] = motion_extraits.decouper_images(self.videos[n - 1], self.l, self.h, self._dossier_extraits, FPS, f"e{n}")
-        return self._images_extraits[n]
+            return None
+        return self.videos[n - 1] if 1 <= n <= len(self.videos) else None
 
     def image_extrait(self, numero, t: float) -> Image.Image:
         """Image de l'extrait a l'instant t de sa scene (la derniere image reste a l'ecran si la scene dure plus que l'extrait), ou None."""
-        fichiers = self.images_extrait(numero)
-        if not fichiers:
+        morceau = self.morceau(numero)
+        if not morceau:
             return None
-        k = max(0, min(len(fichiers) - 1, int(t * FPS)))
-        cle = (str(numero), k)
-        if cle not in self._derniere_image_extrait:
-            if len(self._derniere_image_extrait) > 6:
-                self._derniere_image_extrait.clear()
-            with Image.open(fichiers[k]) as source:
-                self._derniere_image_extrait[cle] = source.convert("RGB")
-        return self._derniere_image_extrait[cle].copy()
+        if int(numero) not in self._lecteurs:
+            self._lecteurs[int(numero)] = motion_extraits.Lecteur(morceau, self.l, self.h, FPS)
+        image = self._lecteurs[int(numero)].image_numero(int(max(0.0, t) * FPS))
+        return image.copy() if image is not None else None
 
     def nettoyer(self) -> None:
-        """Supprime les images decoupees des extraits (fin du rendu ou de l'apercu)."""
-        if self._dossier_extraits:
-            import shutil
-            shutil.rmtree(self._dossier_extraits, ignore_errors=True)
-            self._dossier_extraits = None
-        self._images_extraits.clear()
-        self._derniere_image_extrait.clear()
+        """Arrete la lecture des extraits (fin du rendu ou de l'apercu)."""
+        for lecteur in self._lecteurs.values():
+            lecteur.fermer()
+        self._lecteurs.clear()
 
     def photo(self, numero) -> Image.Image:
         """Photo n (a partir de 1), ou None si elle n'existe pas."""
@@ -1007,6 +991,122 @@ def texte_sur_image(ctx: Contexte, image: Image.Image, sc: dict, t: float, voile
     return image
 
 
+def _zoom_actif(morceau: dict, t: float, l: int, h: int, geo: tuple) -> tuple:
+    """(facteur, centre x, centre y) de la camera a l'instant t de la scene : zoom doux sur la zone d'une annotation « zoom », sinon (1, centre)."""
+    echelle, ox, oy = geo
+    for a in morceau.get("annotations") or []:
+        if a["type"] != "zoom":
+            continue
+        debut = (a["t"] - morceau["debut"]) / morceau.get("vitesse", 1.0)
+        local = t - debut
+        if not 0 <= local <= a["duree"]:
+            continue
+        p = entree_sortie(borne(local / 0.6)) * entree_sortie(borne((a["duree"] - local) / 0.6))
+        x0, y0 = ox + a["x"] * morceau.get("largeur", l) * echelle, oy + a["y"] * morceau.get("hauteur", h) * echelle
+        lz, hz = max(20, a["l"] * morceau.get("largeur", l) * echelle), max(20, a["h"] * morceau.get("hauteur", h) * echelle)
+        cible = max(1.0, min(3.0, 0.85 * min(l / lz, h / hz)))
+        facteur = 1 + (cible - 1) * p
+        cx, cy = l / 2 + (x0 + lz / 2 - l / 2) * p, h / 2 + (y0 + hz / 2 - h / 2) * p
+        demi_l, demi_h = l / (2 * facteur), h / (2 * facteur)                       # la zone reste dans l'image
+        return facteur, min(max(cx, demi_l), l - demi_l), min(max(cy, demi_h), h - demi_h)
+    return 1.0, l / 2, h / 2
+
+
+def dessiner_annotations(ctx: Contexte, image: Image.Image, morceau: dict, t: float) -> Image.Image:
+    """
+    Annotations d'un tutoriel posees sur l'extrait : encadre qui se trace, fleche qui pousse vers sa cible, numero d'etape qui rebondit, clic avec ondes,
+    bulle de texte, et zoom de camera sur une zone. Coordonnees dans l'image source, ramenees a l'image finale (recadrage, cadre entier, zoom).
+    """
+    annotations = morceau.get("annotations") or []
+    if not annotations:
+        return image
+    geo = motion_extraits.geometrie(morceau, ctx.l, ctx.h)
+    facteur, zx, zy = _zoom_actif(morceau, t, ctx.l, ctx.h, geo)
+    if facteur > 1.001:
+        image = image.resize((ctx.l, ctx.h), Image.BICUBIC, box=(zx - ctx.l / (2 * facteur), zy - ctx.h / (2 * facteur), zx + ctx.l / (2 * facteur), zy + ctx.h / (2 * facteur)))
+    echelle, ox, oy = geo
+    l_src, h_src = morceau.get("largeur") or ctx.l, morceau.get("hauteur") or ctx.h
+
+    def point(x, y):
+        px, py = ox + x * l_src * echelle, oy + y * h_src * echelle
+        return (px - zx) * facteur + ctx.l / 2, (py - zy) * facteur + ctx.h / 2
+
+    calque = Image.new("RGBA", (ctx.l, ctx.h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(calque)
+    accent, blanc = ctx.t["accent"], (255, 255, 255)
+    epaisseur = max(4, ctx.px(9))
+    numero = 0
+    for a in annotations:
+        if a["type"] == "numero":
+            numero += 1
+        if a["type"] == "zoom":
+            continue
+        local = t - (a["t"] - morceau["debut"]) / morceau.get("vitesse", 1.0)
+        if not 0 <= local <= a["duree"]:
+            continue
+        opacite = borne(local / 0.2) * borne((a["duree"] - local) / 0.3)
+        alpha = int(255 * opacite)
+        x, y = point(a["x"], a["y"])
+        if a["type"] == "cadre":
+            x2, y2 = point(a["x"] + a["l"], a["y"] + a["h"])
+            perimetre = [(x, y), (x2, y), (x2, y2), (x, y2), (x, y)]
+            avance = entree_sortie(borne(local / 0.5)) * 4
+            trace = [perimetre[0]]
+            for k in range(4):
+                if avance <= k:
+                    break
+                part = min(1.0, avance - k)
+                (ax, ay), (bx, by) = perimetre[k], perimetre[k + 1]
+                trace.append((ax + (bx - ax) * part, ay + (by - ay) * part))
+            d.line(trace, fill=blanc + (alpha,), width=epaisseur + ctx.px(6), joint="curve")
+            d.line(trace, fill=accent + (alpha,), width=epaisseur, joint="curve")
+            libelle_x, libelle_y = x, y - ctx.px(64)
+        elif a["type"] == "fleche":
+            dx, dy = ctx.l / 2 - x, ctx.h / 2 - y
+            norme = math.hypot(dx, dy) or 1.0
+            longueur = min(ctx.l, ctx.h) * 0.17
+            queue = (x + dx / norme * longueur, y + dy / norme * longueur)
+            pousse = sortie_cubique(borne(local / 0.45))
+            pointe = (queue[0] + (x - queue[0]) * pousse, queue[1] + (y - queue[1]) * pousse)
+            for couleur, largeur in ((blanc, epaisseur + ctx.px(6)), (accent, epaisseur)):
+                d.line([queue, pointe], fill=couleur + (alpha,), width=largeur)
+                angle = math.atan2(pointe[1] - queue[1], pointe[0] - queue[0])
+                taille = ctx.px(34) + (largeur - epaisseur) * 0.6
+                d.polygon([pointe, (pointe[0] - taille * math.cos(angle - 0.45), pointe[1] - taille * math.sin(angle - 0.45)),
+                           (pointe[0] - taille * math.cos(angle + 0.45), pointe[1] - taille * math.sin(angle + 0.45))], fill=couleur + (alpha,))
+            libelle_x, libelle_y = queue[0] - ctx.px(40), queue[1] + (ctx.px(20) if dy > 0 else -ctx.px(70))
+        elif a["type"] == "numero":
+            r = ctx.px(40) * max(0.05, sortie_rebond(borne(local / 0.45)))
+            d.ellipse((x - r - ctx.px(5), y - r - ctx.px(5), x + r + ctx.px(5), y + r + ctx.px(5)), fill=blanc + (alpha,))
+            d.ellipse((x - r, y - r, x + r, y + r), fill=accent + (alpha,))
+            chiffre = police(GRAS, max(8, int(r * 1.15)))
+            d.text((x, y + 1), str(numero), font=chiffre, fill=ctx.t["sur_accent"] + (alpha,), anchor="mm")
+            libelle_x, libelle_y = x + ctx.px(56), y - ctx.px(26)
+        elif a["type"] == "clic":
+            for k in range(2):
+                phase = ((local + k * 0.4) % 0.8) / 0.8
+                r = ctx.px(18) + phase * ctx.px(70)
+                d.ellipse((x - r, y - r, x + r, y + r), outline=accent + (int(alpha * (1 - phase)),), width=max(3, ctx.px(6)))
+            d.ellipse((x - ctx.px(14), y - ctx.px(14), x + ctx.px(14), y + ctx.px(14)), fill=accent + (alpha,), outline=blanc + (alpha,), width=max(2, ctx.px(4)))
+            libelle_x, libelle_y = x + ctx.px(40), y + ctx.px(30)
+        else:                                                                       # bulle de texte
+            libelle_x, libelle_y = x, y
+        if a.get("texte") and local > (0.3 if a["type"] != "texte" else 0.0):
+            taille_texte = ctx.px(40 if a["type"] == "texte" else 34)
+            police_texte = police(GRAS, taille_texte)
+            largeur_texte = d.textlength(a["texte"], font=police_texte)
+            marge_bulle = ctx.px(22)
+            bx = min(max(ctx.px(20), libelle_x), ctx.l - largeur_texte - 2 * marge_bulle - ctx.px(20))
+            by = min(max(ctx.px(20), libelle_y), ctx.h - taille_texte - 2 * marge_bulle - ctx.px(20))
+            pop = sortie_rebond(borne((local - (0.3 if a["type"] != "texte" else 0.0)) / 0.4))
+            d.rounded_rectangle((bx, by, bx + (largeur_texte + 2 * marge_bulle) * max(0.2, pop), by + taille_texte + 2 * marge_bulle), radius=ctx.px(18), fill=accent + (alpha,))
+            if pop > 0.85:
+                d.text((bx + marge_bulle, by + marge_bulle), a["texte"], font=police_texte, fill=ctx.t["sur_accent"] + (alpha,))
+    image = image.convert("RGBA")
+    image.alpha_composite(calque)
+    return image.convert("RGB")
+
+
 def scene_video(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     """
     Extrait video du client (fiche Google ou ordinateur) joue en plein cadre, a sa vitesse reelle ; texte facultatif pose dessus. Sans texte, aucun
@@ -1015,6 +1115,7 @@ def scene_video(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     image = ctx.image_extrait(sc.get("video"), t)
     if image is None:
         return scene_hook(ctx, {**sc, "texte": sc.get("texte") or sc.get("sous_texte") or "Vidéo"}, t)
+    image = dessiner_annotations(ctx, image, ctx.morceau(sc.get("video")), t)
     return texte_sur_image(ctx, image, sc, t, voile=bool(sc.get("texte") or sc.get("sous_texte")))
 
 
@@ -2257,6 +2358,8 @@ def nettoyer_scenario(scenario: dict) -> list:
             scene["items"] = [sans_balises(str(x).replace("—", "-")).strip()[:80] for x in brut["items"] if str(x).strip()][:5]
         if brut.get("transition") in TRANSITIONS:
             scene["transition"] = brut["transition"]
+        if re.fullmatch(r"[0-9a-f]{16}", str(brut.get("voix_perso") or "")):
+            scene["voix_perso"] = brut["voix_perso"]
         if illustrations.valide(str(brut.get("illustration") or "")) and scene["type"] in TYPES_ILLUSTRES and (scenario or {}).get("illustrations") != "aucune":
             scene["illustration"] = brut["illustration"]
         scenes.append(scene)
@@ -2538,7 +2641,7 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
     for scene in scenes:                                                # une scene video dure exactement le morceau choisi
         if scene["type"] == "video" and 1 <= scene.get("video", 0) <= len(videos) and videos[scene["video"] - 1]:
             morceau = videos[scene["video"] - 1]
-            scene["duree"] = round(max(1.8, min(motion_extraits.DUREE_MAX_EXTRAIT, morceau["fin"] - morceau["debut"])), 3)
+            scene["duree"] = round(max(1.8, min(motion_extraits.DUREE_MAX_EXTRAIT, motion_extraits.duree_a_l_ecran(morceau))), 3)
     voix = list(voix or [])
     for i, scene in enumerate(scenes):
         if i < len(voix) and voix[i]:
@@ -2779,6 +2882,21 @@ def apercu_scene(scenario: dict, charte: dict, format_video: str, index: int, ma
         _VERROU_RENDU.release()
 
 
+def voix_du_rendu(scenes: list, voix_off: dict, dossier: str) -> list:
+    """
+    Voix de chaque scene : la voix enregistree par l'utilisateur quand la scene en a une (« ma voix »), sinon la voix de synthese si la voix off est
+    activee. None si aucune scene ne parle.
+    """
+    enregistrees = {i: motion_extraits.voix(sc["voix_perso"]) for i, sc in enumerate(scenes) if sc.get("voix_perso")}
+    enregistrees = {i: v for i, v in enregistrees.items() if v}
+    voix = [None] * len(scenes)
+    if voix_off:                       # voix de synthese : une phrase par scene (voir synthese_vocale), sauf la ou l'utilisateur a enregistre sa voix
+        voix = synthese_vocale.preparer(scenes, voix_off.get("voix"), voix_off.get("ton", "dynamique"), dossier, voix_off.get("voix_personnage", ""), set(enregistrees))
+    for i, v in enregistrees.items():
+        voix[i] = v
+    return voix if any(voix) else None
+
+
 def demarrer(scenario: dict, charte: dict, format_video: str, marque: str = "", ville: str = "", sources_images: list = None, source_logo: tuple = None,
              url_musique: str = "", bpm: float = None, archiver=None, style: str = "", voix_off: dict = None, tete_bd: dict = None, polices: tuple = None,
              sous_titres: bool = False, scene_couverture: int = 0, videos: list = None) -> str:
@@ -2810,9 +2928,7 @@ def demarrer(scenario: dict, charte: dict, format_video: str, marque: str = "", 
                     musique = telecharger_musique(url_musique, dossier)
                 except (requests.RequestException, OSError):
                     musique = None                  # idem pour la musique
-            voix = None
-            if voix_off:                       # voix off : une phrase par scene, synthetisee avant le rendu (voir synthese_vocale)
-                voix = synthese_vocale.preparer(nettoyer_scenario(scenario), voix_off.get("voix"), voix_off.get("ton", "dynamique"), dossier, voix_off.get("voix_personnage", ""))
+            voix = voix_du_rendu(nettoyer_scenario(scenario), voix_off, dossier)
             chemin_couverture = os.path.join(dossier, "couverture.jpg")
             duree = rendre(scenario, charte, format_video, chemin, marque, ville, lambda p: etat.__setitem__("progression", round(p, 3)), musique, images, logo, bpm, style, voix, tete_bd,
                            polices, bool(sous_titres and voix), (chemin_couverture, scene_couverture), videos)

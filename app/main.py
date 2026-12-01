@@ -11043,8 +11043,43 @@ def _extraits_demandes(donnees: dict) -> list:
         if not isinstance(brut, dict):
             resultat.append(None)
             continue
-        resultat.append(motion_extraits.extrait(str(brut.get("id") or ""), brut.get("debut"), brut.get("fin"), bool(brut.get("son"))))
+        resultat.append(motion_extraits.extrait(str(brut.get("id") or ""), brut.get("debut"), brut.get("fin"), bool(brut.get("son")), brut.get("vitesse") or 1.0,
+                                                str(brut.get("cadrage") or "remplir"), brut.get("annotations") if isinstance(brut.get("annotations"), list) else None))
     return resultat
+
+
+@app.post("/video-motion/voix-perso")
+async def video_motion_voix_perso(request: Request, fichier: UploadFile = File(...)):
+    """Voix enregistree par l'utilisateur pour une scene (micro de la page ou fichier audio) : convertie, mesuree et transcrite pour les sous-titres."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    temporaire = tempfile.NamedTemporaryFile(prefix="voix_", suffix=os.path.splitext(fichier.filename or "")[1][:6] or ".webm", delete=False)
+    try:
+        with temporaire:
+            octets = await fichier.read(60 * 1024 * 1024 + 1)
+            if len(octets) > 60 * 1024 * 1024:
+                return JSONResponse({"erreur": "Enregistrement trop lourd."}, status_code=400)
+            temporaire.write(octets)
+        resultat = await run_in_threadpool(motion_extraits.enregistrer_voix, temporaire.name)
+    except motion_extraits.ErreurExtrait as erreur:
+        return JSONResponse({"erreur": str(erreur)}, status_code=400)
+    finally:
+        try:
+            os.remove(temporaire.name)
+        except OSError:
+            pass
+    return JSONResponse(resultat)
+
+
+@app.get("/video-motion/voix-perso/{identifiant}")
+def video_motion_voix_perso_ecouter(identifiant: str, request: Request):
+    """Reecouter une voix enregistree."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    voix = motion_extraits.voix(identifiant)
+    if not voix:
+        return JSONResponse({"erreur": "Enregistrement expiré : enregistrez-le de nouveau."}, status_code=404)
+    return FileResponse(voix[0], media_type="audio/mpeg")
 
 
 @app.post("/video-motion/apercu-scene")

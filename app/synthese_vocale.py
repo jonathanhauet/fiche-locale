@@ -174,7 +174,7 @@ def enveloppe(chemin: str, fps: int = 30) -> list:
     return [min(1.0, n / reference) for n in niveaux]
 
 
-def preparer(scenes: list, voix: str, ton: str, dossier: str, voix_personnage: str = "") -> list:
+def preparer(scenes: list, voix: str, ton: str, dossier: str, voix_personnage: str = "", ignorer: set = None) -> list:
     """
     Une entree par scene : (chemin du fichier MP3, duree en secondes), ou None si la scene n'a rien a dire. Les phrases sont synthetisees en parallele.
     voix_personnage : voix des scenes « personnage » (le personnage lit sa bulle), differente de la voix off des autres scenes ; vide : meme voix partout.
@@ -182,7 +182,7 @@ def preparer(scenes: list, voix: str, ton: str, dossier: str, voix_personnage: s
     """
     voix_perso = voix_valide(voix_personnage, VOIX_PERSONNAGE_DEFAUT) if voix_personnage else ""
     voix_de = lambda sc: voix_perso if (voix_perso and sc.get("type") == "personnage") else voix
-    textes = [texte_a_dire(sc) for sc in scenes]
+    textes = [("" if i in (ignorer or set()) else texte_a_dire(sc)) for i, sc in enumerate(scenes)]          # ignorer : scenes dites par la voix enregistree de l'utilisateur
     total = sum(len(t) for t in textes)
     if total > MAX_CARACTERES_VIDEO:
         raise ErreurVoix(f"Le texte de la voix off est trop long ({total} caractères, maximum {MAX_CARACTERES_VIDEO}) : raccourcissez les phrases.")
