@@ -11039,7 +11039,7 @@ def video_motion_extrait(identifiant: str, request: Request):
 def _extraits_demandes(donnees: dict) -> list:
     """Extraits choisis dans la page (dans l'ordre de leurs numeros) : morceaux prets pour le rendu ; None pour un extrait expire (numerotation gardee)."""
     resultat = []
-    for brut in (donnees.get("videos") or [])[:6]:
+    for brut in (donnees.get("videos") or [])[:12]:
         if not isinstance(brut, dict):
             resultat.append(None)
             continue
@@ -11138,9 +11138,42 @@ async def video_motion_apercu_scene(request: Request, db: Session = Depends(obte
     return JSONResponse(resultat)
 
 
+DUREE_MAX_APERCU_ANIME = 8.0           # apercu anime d'une scene : quelques secondes suffisent pour juger le mouvement et le son
+
+
+@app.post("/video-motion/reecrire-scene")
+async def video_motion_reecrire_scene(request: Request):
+    """
+    Reecrit les textes d'UNE scene par l'IA (plus court, plus percutant, autre angle, plus simple, ou consigne libre), sans toucher au type,
+    aux photos, aux chiffres ni a la duree. Corps : scene, consigne, precision, nom, ville, ton, faits, voisines (textes des scenes autour).
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    try:
+        donnees = await request.json()
+    except Exception:
+        return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
+    scene, consigne = donnees.get("scene"), str(donnees.get("consigne") or "")
+    precision = " ".join(str(donnees.get("precision") or "").split())[:300]
+    if not isinstance(scene, dict) or scene.get("type") not in motion_video.TYPES_SCENES:
+        return JSONResponse({"erreur": "Scène invalide."}, status_code=400)
+    if consigne not in claude_generation.CONSIGNES_REECRITURE and not (consigne == "libre" and precision):
+        return JSONResponse({"erreur": "Dites ce qu'il faut changer."}, status_code=400)
+    voisines = [str(v)[:300] for v in (donnees.get("voisines") or []) if str(v).strip()][:4] if isinstance(donnees.get("voisines"), list) else []
+    try:
+        nouvelle = await run_in_threadpool(claude_generation.reecrire_scene_motion, scene, consigne, precision, str(donnees.get("nom") or "")[:80], str(donnees.get("ville") or "")[:60],
+                                           str(donnees.get("ton") or "dynamique"), str(donnees.get("faits") or "")[:3000], voisines)
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Réécriture impossible pour le moment ({str(erreur)[:120]})."}, status_code=502)
+    return JSONResponse({"scene": nouvelle})
+
+
 @app.post("/video-motion/rendre")
 async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_session)):
-    """Lance la generation de la video depuis le scenario relu. Corps : scenes, format, nom, ville, couleur1, couleur2."""
+    """
+    Lance la generation de la video depuis le scenario relu. Corps : scenes, format, nom, ville, couleur1, couleur2.
+    apercu_index : apercu anime d'une seule scene (8 s au plus, son compris), jamais archive.
+    """
     if not utilisateur_connecte(request):
         return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
     try:
@@ -11149,8 +11182,23 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
         return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
     format_video = donnees.get("format") if donnees.get("format") in motion_video.FORMATS else "vertical"
     scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations")}
-    if not motion_video.nettoyer_scenario(scenario):
+    valides = motion_video.nettoyer_scenario(scenario)
+    if not valides:
         return JSONResponse({"erreur": "Le scénario ne contient aucune scène."}, status_code=400)
+    apercu = donnees.get("apercu_index") is not None                     # apercu anime d'UNE scene (avec le son), sans archive
+    if apercu:
+        try:
+            index_apercu = int(donnees.get("apercu_index"))
+        except (TypeError, ValueError):
+            index_apercu = -1
+        brutes = scenario["scenes"] if isinstance(scenario["scenes"], list) else []
+        seule = motion_video.nettoyer_scenario({"scenes": [brutes[index_apercu]], "apercu": True}) if 0 <= index_apercu < len(brutes) else []
+        if not seule:
+            return JSONResponse({"erreur": "Scène introuvable."}, status_code=400)
+        scene_apercu = dict(seule[0])
+        if scene_apercu["type"] != "video":
+            scene_apercu["duree"] = min(scene_apercu["duree"], DUREE_MAX_APERCU_ANIME)
+        scenario = {"scenes": [scene_apercu], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations"), "apercu": True}
     charte = charte_montage.nettoyer({**charte_montage.lire(db), **{k: v for k, v in (("principale", donnees.get("couleur1")), ("secondaire", donnees.get("couleur2"))) if isinstance(v, str)}})
     sources_images = []
     for brut in (donnees.get("images") or [])[:12]:
@@ -11221,12 +11269,18 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
             session.close()
         return {"url": url, "nom_distant": nom_fichier}
 
+    videos = _extraits_demandes(donnees)
+    if apercu:                                                           # apercu : un extrait video long est coupe a quelques secondes
+        for morceau in videos:
+            if morceau and (morceau["fin"] - morceau["debut"]) / (morceau.get("vitesse") or 1) > DUREE_MAX_APERCU_ANIME:
+                morceau["fin"] = morceau["debut"] + DUREE_MAX_APERCU_ANIME * (morceau.get("vitesse") or 1)
+        scene_couverture = 0
     try:
         identifiant = motion_video.demarrer(scenario, charte, format_video, str(donnees.get("nom") or "").strip()[:80], str(donnees.get("ville") or "").strip()[:60],
-                                            sources_images, source_logo, url_musique, bpm, archiver, (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""),
+                                            sources_images, source_logo, url_musique, bpm, None if apercu else archiver, (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""),
                                             **({"voix_off": voix_off} if voix_off else {}), **({"tete_bd": tete_bd} if tete_bd else {}),
                                             polices=polices, sous_titres=bool(donnees.get("sous_titres")), scene_couverture=scene_couverture,
-                                            videos=_extraits_demandes(donnees),
+                                            videos=videos,
                                             mixage={"musique": donnees.get("volume_musique", 100), "bruitages": donnees.get("volume_bruitages", 100)})
     except motion_video.ErreurMotion as erreur:
         return JSONResponse({"erreur": str(erreur)}, status_code=409)

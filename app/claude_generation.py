@@ -4332,6 +4332,65 @@ LONGUEUR_MAX_BRIEF_MOTION = 8000        # assez pour coller un script de video e
 LONGUEUR_MAX_FAITS_MOTION = 3000
 
 
+CONSIGNES_REECRITURE = {
+    "court": "Plus court : garde l'idée, enlève au moins un tiers des mots.",
+    "percutant": "Plus percutant : un verbe fort, un mot concret, une tournure qui accroche, sans exagération ni promesse.",
+    "angle": "Un autre angle : la même information racontée autrement (le bénéfice pour le client, une situation concrète, un détail du métier).",
+    "simple": "Plus simple : des mots de tous les jours, une phrase qu'on comprend en une seule lecture.",
+}
+_CHAMPS_REECRITS = ("texte", "sous_texte", "titre", "kicker", "accroche", "bouton", "libelle", "legende", "voix")
+
+
+def reecrire_scene_motion(scene: dict, consigne: str, precision: str = "", nom: str = "", ville: str = "", ton: str = "dynamique", faits: str = "",
+                          voisines: list = None) -> dict:
+    """
+    Reecrit les textes d'une scene de motion design (champs de _CHAMPS_REECRITS et items) selon une consigne. Le type, les photos, la duree, les chiffres,
+    l'auteur et les coordonnees ne changent pas ; un champ vide reste vide. Passe ensuite par adoucir_codes_ia.
+    """
+    if not CLE_API:
+        raise RuntimeError("ANTHROPIC_API_KEY manquant dans plateforme_web/.env.")
+    actuels = {c: str(scene.get(c) or "") for c in _CHAMPS_REECRITS if str(scene.get(c) or "").strip()}
+    items = [str(x) for x in (scene.get("items") or []) if str(x).strip()]
+    if not actuels and not items:
+        raise ValueError("Cette scène n'a aucun texte à réécrire.")
+    demande = CONSIGNES_REECRITURE.get(consigne, "")
+    if precision:
+        demande = (demande + " " if demande else "") + f"Consigne de l'utilisateur : {precision}"
+    prompt = (
+        f"{contexte_temporel()}\n\n"
+        "Tu retouches UNE scène d'une vidéo de motion design (texte animé à l'écran, voix off éventuelle) pour une entreprise locale.\n"
+        f"Entreprise : {nom or '(non précisée)'}{' - ' + ville if ville else ''}. Ton : {TONS_MOTION.get(ton, TONS_MOTION['dynamique'])}.\n"
+        f"Type de scène : {scene.get('type')}.\n"
+        f"Textes actuels (JSON) : {json.dumps({**actuels, **({'items': items} if items else {})}, ensure_ascii=False)}\n"
+        + (f"Scènes autour (pour garder le fil, ne les répète pas) : {' / '.join(voisines)}\n" if voisines else "")
+        + (f"Faits vérifiés (seuls chiffres autorisés) : {faits}\n" if faits else "N'ajoute aucun chiffre.\n")
+        + f"\nCE QU'IL FAUT CHANGER : {demande}\n\n"
+        "Règles : réécris uniquement les champs déjà remplis (un champ vide reste une chaîne vide, la liste items garde le même nombre d'éléments) ; "
+        "chaque texte reste au plus aussi long qu'avant ; la voix off (champ voix) dit la même chose que l'écran sans le répéter mot pour mot ; "
+        "au plus UN mot entre *astérisques* (surligné) OU entre _tirets bas_ (serif italique) dans texte ou titre, et seulement s'il y en avait déjà un ; "
+        "aucun chiffre, prix, délai ou avis absent des faits ; français soigné avec accents ; jamais de tiret cadratin.\n\n"
+        + CONSIGNE_ECRITURE_HUMAINE
+    )
+    schema = {"type": "object", "properties": {**{c: {"type": "string"} for c in _CHAMPS_REECRITS}, "items": {"type": "array", "items": {"type": "string"}}},
+              "required": [*_CHAMPS_REECRITS, "items"], "additionalProperties": False}
+    client = Anthropic(api_key=CLE_API)
+    reponse = client.messages.create(model=MODELE_CLAUDE, max_tokens=1500, thinking={"type": "disabled"},
+                                     output_config={"format": {"type": "json_schema", "schema": schema}}, messages=[{"role": "user", "content": prompt}])
+    bloc = next((b.text for b in reponse.content if b.type == "text"), None)
+    if not bloc:
+        raise RuntimeError("L'IA n'a renvoye aucun texte exploitable.")
+    donnees = json.loads(bloc)
+    nouvelle = {k: v for k, v in scene.items() if not str(k).startswith("_")}
+    for champ in actuels:
+        valeur = _nettoyer_texte_genere(str(donnees.get(champ) or "")).replace("\u2014", "-").strip()
+        if valeur:
+            nouvelle[champ] = valeur[:180]
+    nouveaux_items = [_nettoyer_texte_genere(str(x)).replace("\u2014", "-").strip()[:80] for x in (donnees.get("items") or []) if str(x).strip()]
+    if items and nouveaux_items:
+        nouvelle["items"] = nouveaux_items[:max(len(items), 1)]
+    return adoucir_codes_ia([nouvelle])[0]
+
+
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2700-\u27BF\uFE0F\u200D]")
 _CHAMPS_ECRAN = ("texte", "titre", "sous_texte", "accroche", "bouton", "libelle", "kicker", "legende")
 

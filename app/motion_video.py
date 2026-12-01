@@ -2529,6 +2529,8 @@ def nettoyer_scenario(scenario: dict) -> list:
             scene["items"] = [sans_balises(str(x).replace("—", "-")).strip()[:80] for x in brut["items"] if str(x).strip()][:5]
         if brut.get("transition") in TRANSITIONS:
             scene["transition"] = brut["transition"]
+        if scene["type"] == "chapitre" and re.fullmatch(r"\d{1,2}", str(brut.get("numero") or "")):
+            scene["numero"] = f"{int(brut['numero']):02d}"
         for cle in ("bandeau_titre", "bandeau_sous_titre"):                   # bandeau de presentation (nom, metier), sur n'importe quelle scene
             if str(brut.get(cle) or "").strip():
                 scene[cle] = sans_balises(str(brut[cle]).replace("—", "-")).strip()[:60]
@@ -2558,6 +2560,8 @@ def nettoyer_scenario(scenario: dict) -> list:
         if scene["type"] == "recherche":
             scene["texte"] = sans_balises(scene.get("texte", ""))[:40]
     etapes = [sc for sc in scenes if sc["type"] == "etape"]
+    if (scenario or {}).get("apercu"):     # apercu anime d'une seule scene : elle reste telle quelle (etape seule, numero de chapitre)
+        etapes = []
     if len(etapes) == 1:                  # une etape « 01 » sans « 02 » n'a pas de sens : elle devient une scene d'accroche
         unique = etapes[0]
         unique.update(type="hook", texte=unique.get("titre") or unique.get("texte", ""), sous_texte=unique.get("texte", "") if unique.get("titre") else "")
@@ -2567,7 +2571,8 @@ def nettoyer_scenario(scenario: dict) -> list:
         for rang, etape in enumerate(etapes, 1):
             etape["numero"] = f"{rang:02d}"
     for rang, chapitre in enumerate((sc for sc in scenes if sc["type"] == "chapitre"), 1):
-        chapitre["numero"] = f"{rang:02d}"
+        if not ((scenario or {}).get("apercu") and chapitre.get("numero")):
+            chapitre["numero"] = f"{rang:02d}"
     mode = (scenario or {}).get("transition")
     choisir_transitions(scenes, mode if mode in TRANSITIONS or mode in MODES_TRANSITIONS else "montage")
     return scenes
