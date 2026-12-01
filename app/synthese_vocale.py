@@ -19,8 +19,8 @@ from .montage_video import FFMPEG
 
 MODELE = "gpt-4o-mini-tts"
 ADRESSE = "https://api.openai.com/v1/audio/speech"
-MAX_CARACTERES_SCENE = 320                 # une scene ne parle pas plus longtemps (environ 25 secondes)
-MAX_CARACTERES_VIDEO = 2400                # plafond par video : borne le cout en cas de scenario demesure
+MAX_CARACTERES_SCENE = 480                 # une scene ne parle pas plus longtemps (environ 30 secondes)
+MAX_CARACTERES_VIDEO = 12000               # plafond par video (une dizaine de minutes de voix) : borne le cout en cas de scenario demesure
 PHRASE_EXTRAIT = "Bonjour, voici un extrait de la voix choisie pour votre vidéo. Elle vous convient-elle ?"
 PHRASE_EXTRAIT_PERSONNAGE = "Salut, c'est moi ! Aujourd'hui, on regarde ensemble comment faire travailler ta fiche Google pour toi."
 
@@ -96,6 +96,8 @@ def texte_a_dire(scene: dict) -> str:
         "avis": [scene.get("texte"), scene.get("auteur")],
         "carte": [scene.get("texte"), scene.get("sous_texte")],
         "fiche": [scene.get("titre"), items],
+        "chapitre": [scene.get("titre"), scene.get("sous_texte")],
+        "video": [],                                   # un extrait video ne parle que si une narration est ecrite (son d'origine sinon)
     }.get(genre, [])
     return nettoyer_texte(". ".join(str(m).strip().rstrip(".") for m in morceaux if m and str(m).strip()))
 

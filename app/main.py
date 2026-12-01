@@ -10604,11 +10604,11 @@ async def video_motion_scenario(request: Request, db: Session = Depends(obtenir_
         nb_photos = max(0, min(int(donnees.get("nb_photos") or 0), 12))
     except (TypeError, ValueError):
         nb_photos = 0
-    modele = donnees.get("modele") if donnees.get("modele") in claude_generation.MODELES_MOTION else "libre"
-    if modele != "libre" and nb_photos < claude_generation.MODELES_MOTION[modele]["photos_min"]:
+    modele = donnees.get("modele") if (donnees.get("modele") in claude_generation.MODELES_MOTION or donnees.get("modele") in claude_generation.MODELES_YOUTUBE) else "libre"
+    if modele in claude_generation.MODELES_MOTION and nb_photos < claude_generation.MODELES_MOTION[modele]["photos_min"]:
         return JSONResponse({"erreur": "Choisissez d'abord " + ("2 photos : la 1re sera l'avant, la 2e l'après." if modele == "avant_apres" else "au moins 1 photo du chantier.")}, status_code=400)
     ambiance = _photos_ambiance(donnees, nb_photos)
-    if modele != "libre" and ambiance:
+    if modele in claude_generation.MODELES_MOTION and ambiance:
         imposees = {1, 2} if modele == "avant_apres" else set(range(1, min(nb_photos, 3) + 1))
         if imposees & set(ambiance):
             return JSONResponse({"erreur": "Les photos de banque d'images ne peuvent pas servir d'avant/après ni de réalisation : choisissez d'abord les photos du chantier."}, status_code=400)
@@ -11171,7 +11171,7 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
     except (TypeError, ValueError):
         scene_couverture = 0
     titre_archive = " ".join(str(donnees.get("titre") or donnees.get("nom") or "Vidéo motion design").split())[:150]
-    meta_archive = {"legende": str(donnees.get("legende") or "")[:3000], "scenes": scenario["scenes"][:12], "couleurs": [charte["principale"], charte["secondaire"]],
+    meta_archive = {"legende": str(donnees.get("legende") or "")[:3000], "scenes": scenario["scenes"][:motion_video.MAX_SCENES], "couleurs": [charte["principale"], charte["secondaire"]],
                     "nom": str(donnees.get("nom") or "")[:80], "ville": str(donnees.get("ville") or "")[:60], "source": "motion_design", "style": (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""), "voix": voix_off["voix"] if voix_off else ""}
 
     def archiver(chemin_video: str, duree_video: float) -> dict:
@@ -13059,6 +13059,7 @@ templates.env.globals["titre_cadres"] = titre_photo.CADRES
 templates.env.globals["libelles_decor"] = carrousel_visuel.LIBELLES_DECOR
 templates.env.globals["libelles_transitions"] = motion_video.LIBELLES_TRANSITIONS
 templates.env.globals["modes_illustrations"] = illustrations_catalogue.MODES
+templates.env.globals["modeles_youtube"] = {k: v["libelle"] for k, v in claude_generation.MODELES_YOUTUBE.items()}
 templates.env.globals["illustrations_json"] = json.dumps({"choix": illustrations.choix_pour_page(), "avec_emoji": [k for k, v in illustrations_catalogue.CATALOGUE.items() if v[2]],
                                                           "credit": illustrations_catalogue.CREDIT_EMOJI}, ensure_ascii=False).replace("</", "<\\/")
 templates.env.globals["libelles_position_logo"] = carrousel_visuel.POSITIONS_LOGO

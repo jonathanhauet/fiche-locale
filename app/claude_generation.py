@@ -4221,7 +4221,7 @@ SCHEMA_SCENARIO_MOTION = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "type": {"type": "string", "enum": ["hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video"]},
+                    "type": {"type": "string", "enum": ["hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video", "chapitre"]},
                     "duree": {"type": "number"},
                     "puces": {"type": "array", "items": {"type": "string"}},
                     "perso": {"type": "integer"},
@@ -4256,6 +4256,24 @@ MODELES_MOTION = {
     "personnage": {"scenes": ("hook", "personnage", "personnage", "personnage", "cta"), "durees": (2.6, 4.2, 4.2, 4.4, 3.2), "photos_min": 0},
     "recherche_google": {"scenes": ("hook", "recherche", "personnage", "personnage", "cta"), "durees": (2.6, 8.4, 4.2, 4.4, 3.2), "photos_min": 0},
 }
+# Videos longues pour YouTube : voix off obligatoire (elle donne le rythme), format 16:9, chapitres.
+MODELES_YOUTUBE = {
+    "youtube_promo": {"libelle": "YouTube : promotion de l'entreprise (1 à 2 min)", "duree": 90, "consigne": (
+        "MODÈLE « PROMOTION YOUTUBE » : présente l'entreprise à quelqu'un qui ne la connaît pas. Structure : hook (accroche forte), marque, puis 2 ou 3 chapitres "
+        "(scène chapitre puis 2 à 4 scènes chacun : ce qu'elle fait, pour qui, ce qui la distingue avec des preuves tirées des faits, comment ça se passe), "
+        "et une conclusion (cta). Ton enthousiaste mais concret, sans superlatif.")},
+    "youtube_tuto": {"libelle": "YouTube : tutoriel pas à pas (3 à 6 min)", "duree": 240, "consigne": (
+        "MODÈLE « TUTORIEL YOUTUBE » : apprends au spectateur à faire quelque chose, étape par étape. Structure : hook (le problème ou le résultat obtenu), "
+        "une scène liste « Ce que vous allez apprendre », puis un chapitre par grande étape (scène chapitre, puis des scènes etape numérotées, liste ou "
+        "video/photo pour montrer), un chapitre « Les erreurs à éviter », un récapitulatif (liste) et une conclusion (cta). La voix off explique comme un "
+        "formateur patient : phrases simples, un geste par phrase, vocabulaire concret.")},
+    "youtube_service": {"libelle": "YouTube : mise en avant d'un service (1 à 3 min)", "duree": 120, "consigne": (
+        "MODÈLE « SERVICE YOUTUBE » : met en avant UN service de l'entreprise. Structure : hook (le besoin du client), un chapitre « Le problème » (2 scènes), "
+        "un chapitre « Notre solution » (ce qui est fait, en étapes), un chapitre « Comment ça se passe » (déroulé, délai et zone UNIQUEMENT s'ils sont fournis), "
+        "un chapitre « Ils nous font confiance » (avis, chiffre ou réalisation UNIQUEMENT s'ils sont fournis ; sinon saute-le) et une conclusion (cta).")},
+}
+
+
 CONSIGNES_MODELES = {
     "avant_apres": (
         "MODÈLE « AVANT / APRÈS » : écris EXACTEMENT 3 scènes, dans cet ordre : 1) hook : accroche qui annonce le chantier et la commune (texte de 4 à 9 mots, sous_texte facultatif) ; "
@@ -4319,8 +4337,14 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
     if not CLE_API:
         raise RuntimeError("ANTHROPIC_API_KEY manquant dans plateforme_web/.env.")
     nom, ville, brief, faits = (nom or "").strip()[:120], (ville or "").strip()[:80], (brief or "").strip()[:LONGUEUR_MAX_BRIEF_MOTION], (faits or "").strip()[:LONGUEUR_MAX_FAITS_MOTION]
-    duree_cible = max(12, min(int(duree_cible or 30), 60))
-    nombre_scenes = max(4, min(round(duree_cible / 4.5), 12))
+    youtube = MODELES_YOUTUBE.get(modele)
+    if youtube:                            # video longue : la voix off donne le rythme (environ 8 secondes par scene)
+        voix_off = True
+        duree_cible = max(45, min(int(duree_cible or youtube["duree"]), 600))
+        nombre_scenes = max(8, min(round(duree_cible / 8), motion_video.MAX_SCENES))
+    else:
+        duree_cible = max(12, min(int(duree_cible or 30), 60))
+        nombre_scenes = max(4, min(round(duree_cible / 4.5), 12))
     ambiance = sorted({int(n) for n in (photos_ambiance or []) if 1 <= int(n) <= nb_photos})     # photos de banque d'images : de l'ambiance, jamais le travail du client
     consigne_ton = TONS_MOTION.get(ton, TONS_MOTION["dynamique"])
     structure = MODELES_MOTION.get(modele)
@@ -4348,11 +4372,18 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         + f"Ton : {consigne_ton}.\n"
         + (CONSIGNE_STYLE_GOOGLE if style == "google" else "")
         + (CONSIGNE_VOIX if voix_off else "")
-        + (CONSIGNES_MODELES[modele] + "\n\n" if structure else f"Durée visée : environ {duree_cible} secondes, soit {nombre_scenes} scènes de 4 à 6 secondes. Le spectateur doit avoir le temps de lire sur son téléphone : "
-              "compte environ 4 mots par seconde, donc des textes courts et jamais plus de 20 mots à lire dans une même scène.\n\n")
+        + (CONSIGNES_MODELES[modele] + "\n\n" if structure else (
+            f"VIDÉO LONGUE POUR YOUTUBE (format 16:9) : durée visée environ {duree_cible} secondes, soit environ {nombre_scenes} scènes. {youtube['consigne']} "
+            "C'est la voix off qui explique : chaque scène a une narration de 1 à 3 phrases (15 à 60 mots) dans le champ voix, et l'écran n'affiche que l'essentiel "
+            "(titre court, mot clé, chiffre, étape). Découpe la vidéo en chapitres avec des scènes « chapitre » (titre de 2 à 6 mots, sous_texte facultatif) : "
+            "jamais deux chapitres de suite, au moins 2 scènes par chapitre.\n\n" if youtube else
+            f"Durée visée : environ {duree_cible} secondes, soit {nombre_scenes} scènes de 4 à 6 secondes. Le spectateur doit avoir le temps de lire sur son téléphone : "
+            "compte environ 4 mots par seconde, donc des textes courts et jamais plus de 20 mots à lire dans une même scène.\n\n"))
         + "Types de scènes disponibles (remplis uniquement les champs utiles à la scène, laisse les autres vides) :\n"
         "- hook : accroche d'ouverture. texte (4 à 9 mots), sous_texte (une phrase courte, facultative), accessoire (facultatif : un objet illustré parmi epingle, etoiles, recherche, fiche, avis, carte, ampoule, maison, voiture, coeur, etoile, telephone, goutte, calendrier, bouclier ; vide sinon).\n"
         "- marque : révélation du nom. nom, accroche (slogan de 3 à 6 mots).\n"
+        + ("- chapitre : carton qui ouvre un chapitre. titre (2 à 6 mots), sous_texte (facultatif, une phrase courte). Le numéro est ajouté automatiquement.\n" if youtube else "")
+        + 
         "- chiffre : un chiffre fourni dans les faits. valeur (nombre seul, ex. 4,8 ou 127), suffixe (ex. /5, ans, %), libelle (3 à 6 mots), legende (source ou précision courte).\n"
         "- liste : titre (3 à 6 mots), items (3 ou 4 éléments de 2 à 6 mots).\n"
         "- etape : numero (01, 02...), kicker (1 à 2 mots), titre (3 à 7 mots), texte (une phrase). Utilise TOUJOURS au moins 2 étapes à la suite (01, 02, éventuellement 03), jamais une seule.\n"
@@ -4392,7 +4423,7 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
     )
     client = Anthropic(api_key=CLE_API)
     reponse = client.messages.create(
-        model=MODELE_CLAUDE, max_tokens=4000, thinking={"type": "disabled"},
+        model=MODELE_CLAUDE, max_tokens=16000 if youtube else 4000, thinking={"type": "disabled"},
         output_config={"format": {"type": "json_schema", "schema": SCHEMA_SCENARIO_MOTION}},
         messages=[{"role": "user", "content": prompt}],
     )

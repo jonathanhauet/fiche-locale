@@ -31,7 +31,8 @@ DOSSIER_POLICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stat
 FPS = 30
 FORMATS = {"vertical": (1080, 1920), "carre": (1080, 1080), "horizontal": (1920, 1080)}
 DUREE_TRANSITION = 0.45
-TYPES_SCENES = ("hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video")
+TYPES_SCENES = ("hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video", "chapitre")
+MAX_SCENES = 40                          # videos longues (YouTube) : jusqu'a 40 scenes, une dizaine de minutes avec la voix off
 HOTES_IMAGES = (".googleusercontent.com", ".ggpht.com", ".google.com")
 TAILLE_MAX_IMAGE = 8 * 1024 * 1024
 GRAS, NORMAL, SERIF = "Poppins-Bold.ttf", "Poppins-Regular.ttf", "DMSerifDisplay-Regular.ttf"
@@ -799,6 +800,47 @@ def scene_etape(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     for i, ligne in enumerate(petit["lignes"]):
         texte = " ".join(m for m, _, _, _ in ligne)
         coller(image, image_texte(texte, NORMAL, ctx.px(46 * e), ctx.t["texte2"]), marge - 10, y_titre + titre["hauteur"] + ctx.px(34 * e) + i * petit["hauteur_ligne"], borne((t - debut - 0.12 * i) / 0.5))
+    return image
+
+
+def scene_chapitre(ctx: Contexte, sc: dict, t: float) -> Image.Image:
+    """
+    Carton de chapitre (videos longues) : « CHAPITRE » en petites capitales, grand numero en serif, un trait qui se trace, puis le titre et un sous-titre.
+    Sert aussi a construire les chapitres horodates de la description YouTube.
+    """
+    image = ctx.fond(ctx.t["fond2"], t, ctx.t["accent2"])
+    marge = ctx.px(96)
+    horizontal = ctx.format == "horizontal"
+    numero = str(sc.get("numero", "01"))
+
+    def elements(e):
+        img_numero = image_texte(numero, SERIF, ctx.px((260 if horizontal else 300) * e), ctx.t["accent_texte"], True)
+        titre = composer(ctx, sc.get("titre", "") or sc.get("texte", ""), ctx.px((92 if horizontal else 100) * e), ctx.l - 2 * marge)
+        petit = composer(ctx, sc.get("sous_texte", ""), ctx.px(44 * e), ctx.l - 2 * marge, NORMAL, 1.2) if sc.get("sous_texte") else None
+        return img_numero, titre, petit
+
+    def mesure(e):
+        img_numero, titre, petit = elements(e)
+        return ctx.px(60 * e) + img_numero.size[1] + ctx.px(40 * e) + titre["hauteur"] + (ctx.px(30 * e) + petit["hauteur"] if petit else 0)
+
+    e = echelle_pour(ctx, mesure)
+    img_numero, titre, petit = elements(e)
+    y = ctx.haut_centre(mesure(e))
+    etiquette(ctx, image, "CHAPITRE", marge, y, ctx.t["accent_texte"], 30, borne(t / 0.4))
+    y += ctx.px(60 * e)
+    calque_revele(image, img_numero, marge - 10, y, img_numero.size[1], sortie_expo(borne((t - 0.1) / 0.7)), 0)
+    y += img_numero.size[1] + ctx.px(10 * e)
+    trait = int((ctx.l - 2 * marge) * entree_sortie(borne((t - 0.35) / 0.8)))
+    if trait > 0:
+        ImageDraw.Draw(image).rectangle((marge, y, marge + trait, y + max(3, ctx.px(6))), fill=ctx.t["accent"])
+    y += ctx.px(30 * e)
+    dessiner_bloc(ctx, image, titre, marge, y, t, 0.55)
+    if petit:
+        debut = 0.55 + 0.09 * sum(len(l) for l in titre["lignes"]) + 0.3
+        for i, ligne in enumerate(petit["lignes"]):
+            texte = " ".join(m for m, _, _, _ in ligne)
+            coller(image, image_texte(texte, NORMAL, ctx.px(44 * e), ctx.t["texte2"]), marge - 10, y + titre["hauteur"] + ctx.px(30 * e) + i * petit["hauteur_ligne"],
+                   borne((t - debut - 0.12 * i) / 0.5))
     return image
 
 
@@ -1945,7 +1987,7 @@ def scene_fiche(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     return image
 
 
-SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "etape": scene_etape, "citation": scene_citation, "marque": scene_marque, "cta": scene_cta, "photo": scene_photo, "mosaique": scene_mosaique, "avant_apres": scene_avant_apres, "realisation": scene_realisation, "personnage": scene_personnage, "recherche": scene_recherche, "avis": scene_avis, "carte": scene_carte, "fiche": scene_fiche, "video": scene_video}
+SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "etape": scene_etape, "citation": scene_citation, "marque": scene_marque, "cta": scene_cta, "photo": scene_photo, "mosaique": scene_mosaique, "avant_apres": scene_avant_apres, "realisation": scene_realisation, "personnage": scene_personnage, "recherche": scene_recherche, "avis": scene_avis, "carte": scene_carte, "fiche": scene_fiche, "video": scene_video, "chapitre": scene_chapitre}
 
 
 # --------------------------------------------------------------------------- habillage, transitions, assemblage
@@ -2218,7 +2260,7 @@ def nettoyer_scenario(scenario: dict) -> list:
         if illustrations.valide(str(brut.get("illustration") or "")) and scene["type"] in TYPES_ILLUSTRES and (scenario or {}).get("illustrations") != "aucune":
             scene["illustration"] = brut["illustration"]
         scenes.append(scene)
-    scenes = scenes[:12]
+    scenes = scenes[:MAX_SCENES]
     perso_commun = next((int(b["perso"]) for b in (scenario or {}).get("scenes", []) if isinstance(b, dict) and b.get("type") == "personnage" and str(b.get("perso", "")).strip() in ("1", "2", "3", "4")), 1)
     rang_perso = 0
     for scene in scenes:
@@ -2247,6 +2289,8 @@ def nettoyer_scenario(scenario: dict) -> list:
     else:
         for rang, etape in enumerate(etapes, 1):
             etape["numero"] = f"{rang:02d}"
+    for rang, chapitre in enumerate((sc for sc in scenes if sc["type"] == "chapitre"), 1):
+        chapitre["numero"] = f"{rang:02d}"
     mode = (scenario or {}).get("transition")
     choisir_transitions(scenes, mode if mode in TRANSITIONS else "variees")
     return scenes
@@ -2313,6 +2357,8 @@ def evenements_sons(scenes: list) -> list:
             evenements += [(debut + 0.7 + 0.45 * k + 0.1, "pop") for k in range(len(scene.get("items", [])))]
         if scene["type"] in ("chiffre", "etape", "cta", "marque"):
             evenements.append((debut + 0.85, "pop"))
+        if scene["type"] == "chapitre":
+            evenements.append((debut + 0.15, "impact"))
         if scene["type"] == "citation":
             evenements.append((debut + 1.05, "ding"))
         if scene["type"] == "photo":
@@ -2349,7 +2395,7 @@ def evenements_sons(scenes: list) -> list:
 
 VOLUMES = {"whoosh": 0.5, "pop": 0.7, "impact": 0.65, "ding": 0.45, "clic": 0.5}
 DELAI_VOIX = 0.55                       # la voix off commence un peu apres le debut de sa scene (le temps de la transition)
-DUREE_MAX_SCENE_VOIX = 16.0             # une scene s'allonge pour laisser finir la phrase, jusqu'a cette duree
+DUREE_MAX_SCENE_VOIX = 30.0             # une scene s'allonge pour laisser finir la phrase, jusqu'a cette duree (explications YouTube)
 
 
 ECHANTILLONS_FLOU = 10      # positions du balayage dessinees puis moyennees pour une image du film

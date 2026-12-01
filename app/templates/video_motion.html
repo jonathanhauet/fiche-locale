@@ -40,6 +40,9 @@
       <option value="realisation">Réalisation de la semaine : photos, commune et description</option>
       <option value="personnage">Personnage animé : un personnage explique dans des bulles</option>
       <option value="recherche_google">Recherche Google : la requête se tape, le plan et les résultats apparaissent</option>
+      <optgroup label="Vidéos longues pour YouTube (16:9, voix off, chapitres)">
+        {% for code, libelle in modeles_youtube.items() %}<option value="{{ code }}">{{ libelle }}</option>{% endfor %}
+      </optgroup>
     </select>
     <p id="vm-modele-aide" class="texte-discret" hidden></p>
 
@@ -97,7 +100,7 @@
     <div class="ligne-champs">
       <div>
         <label for="vm-duree">Durée</label>
-        <select id="vm-duree"><option value="20">20 secondes</option><option value="30" selected>30 secondes</option><option value="45">45 secondes</option><option value="60">1 minute</option></select>
+        <select id="vm-duree"><option value="20">20 secondes</option><option value="30" selected>30 secondes</option><option value="45">45 secondes</option><option value="60">1 minute</option><option value="90">1 min 30</option><option value="120">2 minutes</option><option value="180">3 minutes</option><option value="300">5 minutes</option><option value="420">7 minutes</option><option value="600">10 minutes</option></select>
       </div>
       <div>
         <label for="vm-format">Format</label>
@@ -325,13 +328,14 @@
   const $ = (id) => document.getElementById(id);
   const voixOff = () => $("vm-voix-active").checked ? { voix: $("vm-voix").value, voix_personnage: $("vm-voix-perso").value, ton: $("vm-ton").value } : null;
   const LIBELLES = {
-    hook: "Accroche", avant_apres: "Avant / Après", realisation: "Réalisation de la semaine", personnage: "Personnage animé", recherche: "Recherche Google", photo: "Photo", video: "Extrait vidéo", mosaique: "Mosaïque de photos", marque: "Nom de la marque", chiffre: "Chiffre", liste: "Liste", etape: "Étape", citation: "Avis client", cta: "Appel à l'action", avis: "Carte d'avis Google", carte: "Zone d'intervention (plan)", fiche: "Fiche Google qui se complète",
+    hook: "Accroche", avant_apres: "Avant / Après", realisation: "Réalisation de la semaine", personnage: "Personnage animé", recherche: "Recherche Google", photo: "Photo", video: "Extrait vidéo", chapitre: "Chapitre (vidéos longues)", mosaique: "Mosaïque de photos", marque: "Nom de la marque", chiffre: "Chiffre", liste: "Liste", etape: "Étape", citation: "Avis client", cta: "Appel à l'action", avis: "Carte d'avis Google", carte: "Zone d'intervention (plan)", fiche: "Fiche Google qui se complète",
   };
   const CHAMPS = {
     hook: [["texte", "Texte"], ["sous_texte", "Sous-texte"], ["illustration", "Illustration animée"], ["accessoire", "Objet illustré (facultatif)"]],
     marque: [["nom", "Nom"], ["accroche", "Slogan"]],
     photo: [["texte", "Texte sur la photo"], ["sous_texte", "Sous-texte"], ["photo", "Photo n°"]],
     video: [["video", "Extrait n°"], ["texte", "Texte posé sur la vidéo (facultatif)"], ["sous_texte", "Sous-texte (facultatif)"]],
+    chapitre: [["titre", "Titre du chapitre"], ["sous_texte", "Sous-titre (facultatif)"]],
     avant_apres: [["titre", "Titre"], ["photos", "Photos : n° avant, n° après (2 numéros séparés par une virgule)"], ["legende", "Légende"]],
     realisation: [["kicker", "Étiquette"], ["titre", "Titre"], ["sous_texte", "Commune"], ["texte", "Description"], ["photos", "Photos (1 à 3 numéros séparés par des virgules)"]],
     mosaique: [["titre", "Titre"], ["photos", "Photos (3 numéros séparés par des virgules)"]],
@@ -576,7 +580,7 @@
           serie = [{ titre: "", legende: "", scenes: [], id: "", etat: "pret", duree: 0, progression: 0 }]; afficherSerie(0);
         }
         const scenes = item().scenes;
-        if (scenes.length >= 12) { statut("Une vidéo compte 12 scènes au plus."); return; }
+        if (scenes.length >= 40) { statut("Une vidéo compte 40 scènes au plus."); return; }
         scenes.push({ type: "video", video: i + 1, texte: "", sous_texte: "", duree: Math.min(15, Math.max(1.8, e.fin - e.debut)) }); dessiner();
         statut("Scène « Extrait vidéo » ajoutée à la fin du scénario : ajoutez-y un texte si vous le souhaitez.");
       });
@@ -748,6 +752,7 @@
     liste: { titre: "Trois réflexes", items: ["Premier point", "Deuxième point", "Troisième point"], duree: 4 }, etape: { numero: "01", kicker: "Étape", titre: "Titre de l'étape", texte: "Une phrase.", duree: 3 },
     citation: { texte: "Un avis client fourni dans les faits", auteur: "Prénom N.", duree: 4 }, marque: { nom: $("vm-nom").value || "Votre marque", accroche: "", duree: 3 },
     cta: { texte: "Parlons de votre projet", bouton: "Nous contacter", contact: "", duree: 3.5 }, photo: { texte: "Texte sur la photo", sous_texte: "", photo: 1, duree: 3 },
+    chapitre: { titre: "Titre du chapitre", sous_texte: "", duree: 2.6 },
     video: { video: 1, texte: "", sous_texte: "", duree: extraits.length ? Math.min(15, Math.max(1.8, extraits[0].fin - extraits[0].debut)) : 4 },
     mosaique: { titre: "Nos réalisations", photos: [1, 2, 3], duree: 3.5 }, avant_apres: { titre: "Avant / Après", photos: [1, 2], legende: "", duree: 5 },
     realisation: { kicker: "Réalisation", titre: "Titre", sous_texte: "", texte: "", photos: [1], duree: 5 }, personnage: { texte: "Bonjour !", action: "explique", accessoire: "aucun", perso: "1", puces: [], duree: 4 },
@@ -793,7 +798,7 @@
       }));
       outils.appendChild(bouton("↑", "Monter cette scène", () => { [scenes[i - 1], scenes[i]] = [scenes[i], scenes[i - 1]]; dessiner(); }, i === 0));
       outils.appendChild(bouton("↓", "Descendre cette scène", () => { [scenes[i + 1], scenes[i]] = [scenes[i], scenes[i + 1]]; dessiner(); }, i === scenes.length - 1));
-      outils.appendChild(bouton("⧉", "Dupliquer cette scène", () => { if (scenes.length < 12) { const copie = JSON.parse(JSON.stringify(sc)); delete copie._couverture; scenes.splice(i + 1, 0, copie); dessiner(); } }, scenes.length >= 12));
+      outils.appendChild(bouton("⧉", "Dupliquer cette scène", () => { if (scenes.length < 40) { const copie = JSON.parse(JSON.stringify(sc)); delete copie._couverture; scenes.splice(i + 1, 0, copie); dessiner(); } }, scenes.length >= 40));
       outils.appendChild(bouton("🖼", "Utiliser cette scène comme image de couverture de la vidéo", () => { scenes.forEach((s) => { delete s._couverture; }); sc._couverture = true; dessiner(); }));
       outils.appendChild(bouton("Retirer", "", () => { scenes.splice(i, 1); dessiner(); }));
       entete.appendChild(nom); entete.appendChild(outils); carte.appendChild(entete); carte.appendChild(apercu);
@@ -828,7 +833,7 @@
   }
   $("vm-ajout").addEventListener("click", () => {
     const type = $("vm-ajout-type").value, scenes = item().scenes;
-    if (scenes.length >= 12) { statut("Une vidéo compte 12 scènes au plus."); return; }
+    if (scenes.length >= 40) { statut("Une vidéo compte 40 scènes au plus."); return; }
     const modele = JSON.parse(JSON.stringify(modelesScenes()[type] || { duree: 3 })); modele.type = type;
     scenes.push(modele); dessiner();
     $("vm-scenes").lastElementChild.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -839,6 +844,9 @@
     realisation: "Choisissez 1 à 3 photos du chantier. Indiquez ce qui a été fait et la commune dans « Ce que la vidéo doit faire passer ».",
     recherche_google: "Choisissez le style Google. La vidéo montre une recherche locale tapée, le plan avec ses repères, puis les résultats dont le premier est l'entreprise. Indiquez le métier, la ville et, si vous les connaissez, la note et le nombre d'avis dans « Faits vérifiés ».",
     personnage: "Un petit personnage en illustration salue, explique et fête le résultat dans des bulles de dialogue, aux couleurs du client. Les photos sont facultatives. Décrivez le métier et ce qu'il faut dire dans « Ce que la vidéo doit faire passer ».",
+    youtube_promo: "Vidéo longue en 16:9 avec voix off et chapitres, pour présenter l'entreprise sur YouTube. Collez un maximum d'informations (services, zone, points forts) et les faits vérifiés (avis, chiffres).",
+    youtube_tuto: "Tutoriel en 16:9 : la voix off explique chaque étape, l'écran montre l'essentiel. Décrivez ce que le spectateur doit apprendre, étape par étape. Ajoutez vos extraits vidéo (enregistrement d'écran, geste filmé) : l'IA les place au bon endroit.",
+    youtube_service: "Mise en avant d'un service en 16:9 : le besoin, la solution, le déroulé et les preuves. Décrivez le service et collez les faits vérifiés (délais, zone, avis) : rien n'est inventé.",
   };
   $("vm-voix-active").addEventListener("change", () => { $("vm-voix-bloc").hidden = !$("vm-voix-active").checked; });
   function ecouterVoix(bouton, selection, role) {
@@ -855,7 +863,14 @@
   }
   ecouterVoix($("vm-voix-ecouter"), "vm-voix", "narration");
   ecouterVoix($("vm-voix-perso-ecouter"), "vm-voix-perso", "personnage");
-  $("vm-modele").addEventListener("change", () => { const aide = AIDES_MODELES[$("vm-modele").value]; $("vm-modele-aide").hidden = !aide; $("vm-modele-aide").textContent = aide || ""; });
+  $("vm-modele").addEventListener("change", () => {
+    const modele = $("vm-modele").value, aide = AIDES_MODELES[modele]; $("vm-modele-aide").hidden = !aide; $("vm-modele-aide").textContent = aide || "";
+    if (modele.startsWith("youtube_")) {                       // video YouTube : 16:9, voix off (elle donne le rythme), duree longue
+      $("vm-format").value = "horizontal";
+      if (!$("vm-voix-active").checked) { $("vm-voix-active").checked = true; $("vm-voix-active").dispatchEvent(new Event("change")); }
+      if (parseInt($("vm-duree").value, 10) < 90) $("vm-duree").value = modele === "youtube_tuto" ? "300" : modele === "youtube_service" ? "120" : "90";
+    }
+  });
 
   // texte sur lequel l'IA adapte la musique : le scénario s'il est écrit, sinon le brief
   window.miaTexteVideo = () => {
@@ -927,7 +942,12 @@
     const v = item();
     $("vm-progression").hidden = v.etat !== "en_cours";
     $("vm-barre-remplissage").style.width = Math.round((v.progression || 0) * 100) + "%";
-    $("vm-etape").textContent = v.etat === "en_cours" ? "Génération de la vidéo (" + Math.round((v.progression || 0) * 100) + " %)" : (v.etat === "erreur" ? "La génération a échoué : " + (v.erreur || "") : "");
+    let reste = "";
+    if (v.etat === "en_cours" && v.progression > 0.02 && v._debutRendu) {     // temps restant estime d'apres la vitesse observee
+      const secondes = Math.round((Date.now() - v._debutRendu) / 1000 * (1 - v.progression) / v.progression);
+      reste = secondes > 90 ? " · environ " + Math.round(secondes / 60) + " min restantes" : " · moins de 2 min restantes";
+    }
+    $("vm-etape").textContent = v.etat === "en_cours" ? "Génération de la vidéo (" + Math.round((v.progression || 0) * 100) + " %)" + reste : (v.etat === "erreur" ? "La génération a échoué : " + (v.erreur || "") : "");
     const pret = v.etat === "rendu" && v.id;
     $("vm-resultat").hidden = !pret;
     if (pret) {
@@ -946,7 +966,7 @@
   // Génère la vidéo i (un seul rendu à la fois côté serveur : en cas d'occupation, on réessaie). Renvoie true si la vidéo est prête.
   async function rendreVideo(i) {
     const v = serie[i];
-    v.etat = "en_cours"; v.progression = 0; v.erreur = ""; dessinerOnglets(); if (i === courant) montrerRendu();
+    v.etat = "en_cours"; v.progression = 0; v.erreur = ""; v._debutRendu = 0; dessinerOnglets(); if (i === courant) montrerRendu();
     crediterEmoji(v);
     if (i === courant) $("vm-legende").value = v.legende || "";
     const corps = JSON.stringify({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
@@ -968,6 +988,7 @@
         let e;
         try { e = await (await fetch("/video-motion/" + d.id + "/etat")).json(); } catch (x) { await attendre(3000); continue; }
         v.progression = e.progression || 0;
+        if (v.progression > 0 && !v._debutRendu) v._debutRendu = Date.now() - 1500;
         if (i === courant) montrerRendu();
         if (e.etat === "en_cours") { await attendre(1500); continue; }
         if (e.etat === "erreur") { v.etat = "erreur"; v.erreur = e.erreur || "Échec."; return false; }
