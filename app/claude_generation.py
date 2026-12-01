@@ -4597,10 +4597,13 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
 
 # --------------------------------------------------------------------------- suggestions pour la video motion design (a partir du site du client)
 
+TYPES_VIDEO_IDEES = ("libre", "personnage", "recherche_google", "youtube_promo", "youtube_tuto", "youtube_service")
 SCHEMA_IDEES_MOTION = {
     "type": "object",
     "properties": {"idees": {"type": "array", "items": {
-        "type": "object", "properties": {"titre": {"type": "string"}, "brief": {"type": "string"}}, "required": ["titre", "brief"], "additionalProperties": False}}},
+        "type": "object", "properties": {"titre": {"type": "string"}, "brief": {"type": "string"}, "type_video": {"type": "string", "enum": list(TYPES_VIDEO_IDEES)},
+                                         "faits": {"type": "array", "items": {"type": "string"}}, "pourquoi": {"type": "string"}},
+        "required": ["titre", "brief", "type_video", "faits", "pourquoi"], "additionalProperties": False}}},
     "required": ["idees"], "additionalProperties": False,
 }
 SCHEMA_FAITS_SITE = {"type": "object", "properties": {"faits": {"type": "array", "items": {"type": "string"}}}, "required": ["faits"], "additionalProperties": False}
@@ -4681,24 +4684,42 @@ def idees_video_depuis_actualite(articles: list, nom_client_metier: str = "", de
     return idees[:nombre]
 
 
-def suggerer_idees_video_motion(nom: str, contenu_site: str, deja: list = None, nombre: int = 6) -> list:
-    """Idees (6 par defaut, jusqu'a 10) de videos de motion design pour un client, tirees uniquement du contenu de son site : [{"titre", "brief"}]."""
+def suggerer_idees_video_motion(nom: str, contenu_site: str, deja: list = None, nombre: int = 6, fiche: str = "") -> list:
+    """
+    Idees (6 par defaut, jusqu'a 10) de videos de motion design pour un client, tirees uniquement du contenu de son site et de sa fiche Google (categories,
+    description, services, note et avis) : [{"titre", "brief", "type_video", "faits", "pourquoi"}]. deja : sujets a ne pas reproposer (deja faits, ecartes
+    ou deja affiches). faits : les faits des sources a donner au scenario (une note ou un avis seulement s'il figure dans la fiche).
+    """
     nombre = max(1, min(int(nombre or 6), 10))
-    contenu = (contenu_site or "").strip()[:6000]
-    if not contenu:
-        raise RuntimeError("Aucun contenu de site enregistre pour ce client.")
-    exclusions = ("\nIdées déjà affichées (n'en reproduis aucune, propose des angles différents) :\n" + "\n".join(f"- {x[:120]}" for x in (deja or [])[:20]) + "\n") if deja else ""
+    contenu, fiche = (contenu_site or "").strip()[:6000], (fiche or "").strip()[:4000]
+    if not contenu and not fiche:
+        raise RuntimeError("Aucun contenu de site ni fiche Google pour ce client.")
+    exclusions = ("\nSujets DÉJÀ traités, écartés ou déjà proposés : n'en reproduis aucun, même reformulé, propose des angles vraiment différents :\n"
+                  + "\n".join(f"- {x[:120]}" for x in (deja or [])[-80:]) + "\n") if deja else ""
     prompt = (
-        f"Voici le contenu du site de l'entreprise « {(nom or '').strip()[:120]} » :\n\n{contenu}\n{exclusions}\n"
-        f"Propose {nombre} idées de courtes vidéos de motion design (texte animé, sans tournage, 20 à 45 secondes) pour ses réseaux sociaux. "
-        "Chaque idée = un angle différent (un service précis, une question que se posent les clients, une promesse tenue, une façon de travailler, une zone desservie, "
-        "un avantage concret). titre : 3 à 7 mots. brief : 1 à 2 phrases qui disent ce que la vidéo doit faire passer, en t'appuyant UNIQUEMENT sur ce que dit le site. "
+        f"{contexte_temporel()}\n\nEntreprise : « {(nom or '').strip()[:120]} ».\n\n"
+        + (f"Contenu de son site :\n{contenu}\n\n" if contenu else "")
+        + (f"Sa fiche Google :\n{fiche}\n\n" if fiche else "")
+        + f"{exclusions}\n"
+        f"Propose {nombre} idées de vidéos de motion design (texte animé, photos de la fiche, sans tournage) pour cette entreprise. "
+        "Chaque idée = un angle différent et concret : un service précis, une question que se posent ses clients, une façon de travailler, la zone desservie, "
+        "un avis client marquant (s'il figure dans la fiche), un conseil utile de son métier, une saison ou un moment de l'année qui s'y prête. "
+        "titre : 3 à 7 mots. brief : 1 à 2 phrases qui disent ce que la vidéo doit faire passer, en t'appuyant UNIQUEMENT sur le site et la fiche. "
+        "type_video : libre (vidéo courte pour les réseaux, le cas général), personnage (un personnage explique, idéal pour un conseil), "
+        "recherche_google (montrer qu'on trouve l'entreprise sur Google), youtube_tuto (un vrai tutoriel de plusieurs étapes), youtube_service (présenter un service en détail), "
+        "youtube_promo (présentation complète de l'entreprise) ; au plus deux idées YouTube. "
+        "faits : 0 à 5 faits COPIÉS des sources dont la vidéo a besoin (service, zone, ancienneté, coordonnées ; note et nombre d'avis ou un avis cité mot pour mot avec son auteur, "
+        "seulement s'ils figurent dans la fiche). pourquoi : une phrase courte qui dit pourquoi ce sujet intéressera ses clients. "
         "Règles : français soigné avec accents ; jamais de tiret cadratin ; n'invente aucun chiffre, aucun délai, aucun prix, aucun avis ; rien de négatif ni de comparatif ; "
-        "pas de formule creuse."
+        "pas de formule creuse ni de mots comme « découvrez », « boostez », « incontournable »."
     )
-    idees = _json_claude(prompt, SCHEMA_IDEES_MOTION).get("idees", [])
-    propres = [{"titre": _nettoyer_texte_genere(i.get("titre", "")).replace("\u2014", "-")[:90], "brief": _nettoyer_texte_genere(i.get("brief", "")).replace("\u2014", "-")[:400]} for i in idees]
-    propres = [i for i in propres if i["titre"] and i["brief"]][:nombre]
+    idees = _json_claude(prompt, SCHEMA_IDEES_MOTION, 4000).get("idees", [])
+    propre = lambda x, n: _nettoyer_texte_genere(str(x or "")).replace("\u2014", "-").strip()[:n]
+    propres = [{"titre": propre(i.get("titre"), 90), "brief": propre(i.get("brief"), 400),
+                "type_video": i.get("type_video") if i.get("type_video") in TYPES_VIDEO_IDEES else "libre",
+                "faits": [propre(f, 200) for f in (i.get("faits") or []) if str(f).strip()][:5], "pourquoi": propre(i.get("pourquoi"), 200)} for i in idees]
+    deja_bas = {str(x).strip().lower() for x in (deja or [])}
+    propres = [i for i in propres if i["titre"] and i["brief"] and i["titre"].lower() not in deja_bas][:nombre]
     if not propres:
         raise RuntimeError("L'IA n'a propose aucune idee exploitable.")
     return propres

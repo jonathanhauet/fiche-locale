@@ -59,11 +59,16 @@
     <p class="texte-discret vm-etape-aide">Quelques lignes suffisent. Vous pouvez aussi coller un script ou un article entier (jusqu'à 8 000 caractères) : l'IA en garde l'essentiel.</p>
 
     <div class="ligne-champs">
-      <button type="button" id="vm-idees" class="bouton-secondaire"><span class="spinner" id="vm-spinner-idees" hidden></span>💡 Pas d'idée ? Proposer des idées d'après le site du client</button>
+      <button type="button" id="vm-idees" class="bouton-secondaire"><span class="spinner" id="vm-spinner-idees" hidden></span>💡 Idées de vidéos pour ce client (son site et sa fiche Google)</button>
       <button type="button" id="vm-idees-actu" class="bouton-secondaire" title="Sans client : l'actualité du référencement local et de Google. Avec un client : l'actualité de son métier."><span class="spinner" id="vm-spinner-actu" hidden></span>📰 Idées d'après l'actualité</button>
     </div>
     <p id="vm-suggestions-statut" class="texte-discret" hidden></p>
     <div id="vm-idees-liste" class="vm-idees"></div>
+    <details id="vm-sujets" class="vm-avance vm-avance-interne" hidden>
+      <summary id="vm-sujets-titre">🗂 Sujets déjà traités ou écartés</summary>
+      <p class="texte-discret">Ces sujets ne sont plus proposés pour ce client. « ↺ » le rend de nouveau possible.</p>
+      <div id="vm-sujets-liste" class="vm-sujets"></div>
+    </details>
 
     <label for="vm-faits">Chiffres, avis et coordonnées à utiliser (facultatif)</label>
     <textarea id="vm-faits" rows="3" maxlength="3000" placeholder="Ex : 4,8 sur 5 sur Google (127 avis) / ouvert depuis 2009 / avis : « Estimation honnête, paiement sur place » (Marie L.) / site : goldunion.fr/agen / tél : 05 53 00 00 00"></textarea>
@@ -383,6 +388,14 @@
   .vm-idee:hover { border-color: #2f5eff; }
   .vm-idee b { display: block; }
   .vm-idee span { font-size: .85rem; opacity: .8; }
+  .vm-idee-carte { border: 1px solid var(--carte-bordure); border-radius: 12px; padding: .7rem .9rem; background: var(--carte); color: var(--texte); }
+  .vm-idee-carte b { display: block; font-size: .98rem; }
+  .vm-idee-carte p { margin: .25rem 0; font-size: .88rem; }
+  .vm-idee-type { display: inline-block; font-size: .72rem; font-weight: 600; border: 1px solid var(--carte-bordure); border-radius: 99px; padding: .05rem .5rem; margin: .1rem 0 .2rem; color: var(--texte-discret); }
+  .vm-idee-faits { font-size: .8rem; color: var(--texte-discret); margin: .2rem 0 0 1rem; padding: 0; }
+  .vm-idee-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
+  .vm-sujets { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; margin: .3rem 0 .5rem; }
+  .vm-sujets div { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
   .vm-serie { align-items: center; gap: .6rem; }
   .vm-serie label { margin: 0; }
   .vm-onglets { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
@@ -568,20 +581,72 @@
 
   function statutSuggestions(texte) { $("vm-suggestions-statut").hidden = !texte; $("vm-suggestions-statut").textContent = texte || ""; }
   const idees = [];
+  const TYPES_IDEES = { libre: "Vidéo courte pour les réseaux", personnage: "Personnage animé", recherche_google: "Recherche Google", youtube_promo: "YouTube : présentation",
+                        youtube_tuto: "YouTube : tutoriel", youtube_service: "YouTube : un service en détail" };
+  // ---------- memoire des sujets du client : un sujet fait ou ecarte n'est plus propose
+  function dessinerSujets(sujets) {
+    const zone = $("vm-sujets-liste"); zone.textContent = "";
+    $("vm-sujets").hidden = !sujets.length || !$("vm-client").value;
+    $("vm-sujets-titre").textContent = "🗂 Sujets déjà traités ou écartés pour ce client (" + sujets.length + ")";
+    sujets.forEach((sujet) => {
+      const ligne = document.createElement("div"); const nom = document.createElement("span"); nom.textContent = sujet;
+      const remettre = document.createElement("button"); remettre.type = "button"; remettre.className = "bouton-secondaire bouton-mini"; remettre.textContent = "↺"; remettre.title = "Pouvoir de nouveau proposer ce sujet";
+      remettre.addEventListener("click", () => memoriserSujet(sujet, true));
+      ligne.append(nom, remettre); zone.appendChild(ligne);
+    });
+  }
+  async function chargerSujets() {
+    if (!$("vm-client").value) { dessinerSujets([]); return; }
+    try { const d = await (await fetch("/video-motion/idees/sujets/" + $("vm-client").value)).json(); dessinerSujets(d.sujets || []); } catch (e) { /* liste facultative */ }
+  }
+  async function memoriserSujet(titre, oublier) {
+    if (!$("vm-client").value || !titre) return;
+    try {
+      const r = await fetch("/video-motion/idees/memoriser", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: $("vm-client").value, titre: titre, oublier: !!oublier }) });
+      const d = await r.json(); if (r.ok) dessinerSujets((d.sujets || []).slice().reverse());
+    } catch (e) { /* la video se fait quand meme */ }
+  }
+  function reprendreIdee(idee) {
+    $("vm-brief").value = idee.titre + " : " + idee.brief;
+    const faits = Array.isArray(idee.faits) ? idee.faits : (idee.faits ? [idee.faits] : []);
+    const existant = $("vm-faits").value.trim();
+    const nouveaux = faits.filter((f) => f && !existant.includes(f));
+    if (nouveaux.length) $("vm-faits").value = (existant ? existant + "\n" : "") + nouveaux.map((f) => (Array.isArray(idee.faits) ? "- " : "") + f).join("\n");
+    const modele = idee.type_video && Array.from($("vm-modele").options).some((o) => o.value === idee.type_video) ? idee.type_video : "";
+    if (modele && $("vm-modele").value !== modele) { $("vm-modele").value = modele; $("vm-modele").dispatchEvent(new Event("change")); }
+    sauver();
+  }
+  function retirerIdee(idee) { const k = idees.indexOf(idee); if (k >= 0) idees.splice(k, 1); dessinerIdees(); }
   function dessinerIdees() {
     const zone = $("vm-idees-liste"); zone.textContent = "";
     idees.forEach((idee) => {
-      const bouton = document.createElement("button"); bouton.type = "button"; bouton.className = "vm-idee";
-      const titre = document.createElement("b"); titre.textContent = idee.titre;
-      const brief = document.createElement("span"); brief.textContent = idee.brief;
-      bouton.appendChild(titre); bouton.appendChild(brief);
-      if (idee.titre_article) { const source = document.createElement("span"); source.textContent = "📰 " + idee.titre_article + (idee.source ? " (" + idee.source + ")" : ""); source.style.fontSize = ".78rem"; bouton.appendChild(source); }
-      bouton.addEventListener("click", () => {
-        $("vm-brief").value = idee.titre + " : " + idee.brief; $("vm-brief").focus();
-        if (idee.faits && !$("vm-faits").value.includes(idee.titre_article)) { const existant = $("vm-faits").value.trim(); $("vm-faits").value = (existant ? existant + "\n" : "") + idee.faits; }
-        statutSuggestions(idee.faits ? "Idée reprise, avec les faits de l'article source dans « Faits vérifiés » : relisez-les avant de générer." : "Idée reprise dans « Ce que la vidéo doit faire passer » : modifiez-la si besoin.");
+      const carte = document.createElement("div"); carte.className = "vm-idee-carte";
+      const titre = document.createElement("b"); titre.textContent = idee.titre; carte.appendChild(titre);
+      if (idee.type_video) { const type = document.createElement("span"); type.className = "vm-idee-type"; type.textContent = TYPES_IDEES[idee.type_video] || idee.type_video; carte.appendChild(type); }
+      const brief = document.createElement("p"); brief.textContent = idee.brief; carte.appendChild(brief);
+      if (idee.pourquoi) { const pourquoi = document.createElement("p"); pourquoi.className = "texte-discret"; pourquoi.textContent = "Pourquoi : " + idee.pourquoi; carte.appendChild(pourquoi); }
+      const faits = Array.isArray(idee.faits) ? idee.faits : [];
+      if (faits.length) { const liste = document.createElement("ul"); liste.className = "vm-idee-faits"; faits.forEach((f) => { const li = document.createElement("li"); li.textContent = f; liste.appendChild(li); }); carte.appendChild(liste); }
+      if (idee.titre_article) { const source = document.createElement("p"); source.className = "texte-discret"; source.textContent = "📰 " + idee.titre_article + (idee.source ? " (" + idee.source + ")" : ""); carte.appendChild(source); }
+      const actions = document.createElement("div"); actions.className = "vm-idee-actions";
+      const faire = document.createElement("button"); faire.type = "button"; faire.className = "bouton bouton-mini"; faire.textContent = "🎬 Faire cette vidéo";
+      faire.title = "Reprend l'idée et ses faits, choisit le bon type de vidéo et écrit le scénario tout de suite. Le sujet ne sera plus proposé pour ce client.";
+      faire.addEventListener("click", () => {
+        reprendreIdee(idee); memoriserSujet(idee.titre); retirerIdee(idee);
+        statutSuggestions("Sujet retenu (il ne sera plus proposé pour ce client) : écriture du scénario...");
+        $("vm-scenario").click(); $("vm-statut").scrollIntoView({ behavior: "smooth", block: "center" });
       });
-      zone.appendChild(bouton);
+      const reprendre = document.createElement("button"); reprendre.type = "button"; reprendre.className = "bouton-secondaire bouton-mini"; reprendre.textContent = "✏️ Reprendre et ajuster";
+      reprendre.title = "Remplit le formulaire avec cette idée sans écrire le scénario : vous ajustez d'abord le message, les photos, la durée...";
+      reprendre.addEventListener("click", () => {
+        reprendreIdee(idee); memoriserSujet(idee.titre); retirerIdee(idee); $("vm-brief").focus();
+        statutSuggestions("Idée reprise" + (faits.length || idee.faits ? ", avec ses faits dans « Chiffres, avis et coordonnées » (relisez-les)" : "") + " : ajustez, puis « Écrire le scénario ». Le sujet ne sera plus proposé.");
+      });
+      const ecarter = document.createElement("button"); ecarter.type = "button"; ecarter.className = "bouton-secondaire bouton-mini"; ecarter.textContent = "✕ Pas intéressé";
+      ecarter.title = "Ce sujet ne sera plus proposé pour ce client";
+      ecarter.addEventListener("click", () => { memoriserSujet(idee.titre); retirerIdee(idee); statutSuggestions("Sujet écarté : il ne sera plus proposé pour ce client."); });
+      actions.append(faire, reprendre, ecarter); carte.appendChild(actions);
+      zone.appendChild(carte);
     });
   }
   async function suggestion(chemin, corps, spinner) {
@@ -596,12 +661,21 @@
     } catch (e) { statutSuggestions("Erreur réseau."); return null; }
     finally { $(spinner).hidden = true; }
   }
-  $("vm-idees").addEventListener("click", async () => {
-    const d = await suggestion("/video-motion/idees", { deja: idees.map((i) => i.titre) }, "vm-spinner-idees");
-    if (!d) return;
-    d.idees.forEach((i) => idees.push(i)); dessinerIdees();
-    statutSuggestions("Cliquez sur une idée pour la reprendre (un nouveau clic sur le bouton en propose d'autres).");
-  });
+  async function proposerIdees() {
+    if (!$("vm-client").value) { statutSuggestions("Choisissez d'abord un client : les idées viennent de son site et de sa fiche Google."); return; }
+    $("vm-spinner-idees").hidden = false; $("vm-idees").disabled = true;
+    statutSuggestions("Lecture du site et de la fiche Google du client (une vingtaine de secondes)...");
+    try {
+      const r = await fetch("/video-motion/idees", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: $("vm-client").value, deja: idees.map((i) => i.titre) }) });
+      const d = await r.json();
+      if (!r.ok) { statutSuggestions(d.erreur || "Échec."); return; }
+      d.idees.forEach((i) => idees.push(i)); dessinerIdees();
+      statutSuggestions("Idées tirées de " + (d.sources || "son site") + (d.deja_traites ? " (" + d.deja_traites + " sujet" + (d.deja_traites > 1 ? "s" : "") + " déjà traité" + (d.deja_traites > 1 ? "s" : "") + " ou écarté" + (d.deja_traites > 1 ? "s" : "") + " ne sont pas reproposés)" : "")
+        + ". « 🎬 Faire cette vidéo » écrit le scénario tout de suite ; un nouveau clic sur le bouton propose d'autres idées.");
+    } catch (e) { statutSuggestions("Erreur réseau."); }
+    finally { $("vm-spinner-idees").hidden = true; $("vm-idees").disabled = false; }
+  }
+  $("vm-idees").addEventListener("click", proposerIdees);
   $("vm-idees-actu").addEventListener("click", async () => {
     $("vm-spinner-actu").hidden = false; $("vm-idees-actu").disabled = true;
     statutSuggestions("Lecture complète des articles récents (une vingtaine de secondes)...");
@@ -867,7 +941,9 @@
     videosFiche = []; extraits = extraits.filter((e) => e.source !== "fiche"); dessinerExtraits(); dessinerVideosFiche();
     $("vm-photos-avert").textContent = ""; $("vm-plus").hidden = true;
     await chargerProfil();
+    chargerSujets();
     if (!$("vm-client").value) return;
+    if (!serie.length && !$("vm-brief").value.trim()) proposerIdees();          // on part de zero : des idees pour ce client, sans rien demander
     await chargerPhotos(true);
   });
 
@@ -1563,7 +1639,7 @@
     if (id) {
       $("vm-charte-lien").hidden = false; $("vm-charte-lien").href = "/clients/" + id + "/charte";
       try { const d = await (await fetch("/video-motion/profil/" + id)).json(); majPolices(d.charte || {}); } catch (e) { /* polices : sans importance ici */ }
-      chargerPhotos(true);
+      chargerPhotos(true); chargerSujets();
     }
     for (const v of serie) {                       // une video deja generee n'existe plus sur le serveur apres quelques heures : elle redevient « a generer »
       if (v.etat !== "rendu" || !v.id) continue;

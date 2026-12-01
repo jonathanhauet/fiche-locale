@@ -10641,18 +10641,118 @@ async def _client_et_site(request: Request, db: Session):
     return client, client.contenu_site, None, donnees
 
 
+MAX_SUJETS_MEMORISES = 150             # sujets de videos deja faits ou ecartes, par client (les plus anciens sortent)
+
+
+def _sujets_motion(profil) -> list:
+    try:
+        return [str(x) for x in json.loads(profil.sujets_deja or "[]")] if profil else []
+    except ValueError:
+        return []
+
+
+def _resume_fiche_pour_idees(db: Session, client) -> str:
+    """Ce que la fiche Google du client dit de lui (categories, description, services, ville, note, avis recents), pour trouver des idees de videos ; "" sinon."""
+    if not (client.compte_google_id and client.location_id):
+        return ""
+    try:
+        identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+        if not identifiants:
+            return ""
+        infos = google_location.obtenir_infos_fiche(identifiants, client.location_id)
+    except Exception:
+        return ""
+    lignes = []
+    categories = infos.get("categories") or {}
+    noms = [(categories.get("primaryCategory") or {}).get("displayName", "")] + [c.get("displayName", "") for c in categories.get("additionalCategories") or []]
+    if any(noms):
+        lignes.append("Catégories : " + ", ".join(n for n in noms if n))
+    ville = (infos.get("storefrontAddress") or {}).get("locality", "")
+    if ville:
+        lignes.append(f"Ville : {ville}")
+    description = ((infos.get("profile") or {}).get("description") or "").strip()
+    if description:
+        lignes.append(f"Description : {description[:1200]}")
+    services = []
+    for service in infos.get("serviceItems") or []:
+        libre = ((service.get("freeFormServiceItem") or {}).get("label") or {}).get("displayName", "")
+        structure = (service.get("structuredServiceItem") or {}).get("description", "") or (service.get("structuredServiceItem") or {}).get("serviceTypeId", "").replace("job_type_id:", "").replace("_", " ")
+        if libre or structure:
+            services.append(libre or structure)
+    if services:
+        lignes.append("Services : " + ", ".join(services[:25]))
+    try:
+        avis = google_reviews.resume_avis_fiche(identifiants, client.account_id, client.location_id) if client.account_id else {}
+    except Exception:
+        avis = {}
+    if avis.get("total"):
+        note = f"{float(avis['note']):.1f}".replace(".", ",") if avis.get("note") else ""
+        lignes.append(f"Note Google : {note} sur 5 ({avis['total']} avis)" if note else f"{avis['total']} avis Google")
+    for a in (avis.get("avis") or [])[:8]:
+        if a.get("note", 0) >= 4:
+            lignes.append(f"Avis de {a['auteur'] or 'un client'} ({a['note']}/5) : « {a['texte'][:300]} »")
+    return "\n".join(lignes)
+
+
 @app.post("/video-motion/idees")
 async def video_motion_idees(request: Request, db: Session = Depends(obtenir_session)):
-    """Idees de videos tirees du contenu du site du client. Corps : client_id, deja (idees deja affichees, pour en proposer d'autres)."""
-    client, contenu, erreur, donnees = await _client_et_site(request, db)
-    if erreur:
-        return erreur
-    deja = [str(x)[:120] for x in (donnees.get("deja") or []) if str(x).strip()][:20]
+    """
+    Idees de videos pour un client, tirees de son site ET de sa fiche Google, sans les sujets deja faits ou ecartes (memorises par client, voir
+    /video-motion/idees/memoriser) ni ceux deja affiches. Corps : client_id, deja (idees deja affichees). Renvoie idees et deja_traites (nombre de sujets memorises).
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
     try:
-        idees = await run_in_threadpool(claude_generation.suggerer_idees_video_motion, client.nom, contenu, deja)
+        donnees = await request.json()
+        client = db.get(models.Client, int((donnees or {}).get("client_id") or 0))
+    except Exception:
+        donnees, client = {}, None
+    if not client:
+        return JSONResponse({"erreur": "Choisissez d'abord un client."}, status_code=400)
+    affichees = [str(x)[:120] for x in (donnees.get("deja") or []) if str(x).strip()][:30]
+    memorises = _sujets_motion(db.query(models.ProfilVideoClient).filter_by(client_id=client.id).first())
+    fiche = await run_in_threadpool(_resume_fiche_pour_idees, db, client)
+    contenu = _contexte_ia_client(client) if (client.contenu_site or "").strip() or client.documents_connaissance else ""
+    if not contenu.strip() and not fiche:
+        return JSONResponse({"erreur": "Ce client n'a ni contenu de site enregistré ni fiche Google reliée : ajoutez son site dans sa fiche client."}, status_code=400)
+    try:
+        idees = await run_in_threadpool(claude_generation.suggerer_idees_video_motion, client.nom, contenu, memorises[-80:] + affichees, 6, fiche)
     except Exception as e:
         return JSONResponse({"erreur": f"Impossible de proposer des idées : {e}"}, status_code=500)
-    return JSONResponse({"idees": idees})
+    return JSONResponse({"idees": idees, "deja_traites": len(memorises), "sources": ("son site et sa fiche Google" if fiche and contenu.strip() else "sa fiche Google" if fiche else "son site")})
+
+
+@app.post("/video-motion/idees/memoriser")
+async def video_motion_idees_memoriser(request: Request, db: Session = Depends(obtenir_session)):
+    """Retient un sujet fait (« choisie ») ou ecarte (« ecartee ») pour ce client : il ne sera plus propose. Corps : client_id, titre, oublier (vrai : le retire)."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    try:
+        donnees = await request.json()
+        client = db.get(models.Client, int((donnees or {}).get("client_id") or 0))
+    except Exception:
+        donnees, client = {}, None
+    titre = " ".join(str((donnees or {}).get("titre") or "").split())[:120]
+    if not client or not titre:
+        return JSONResponse({"erreur": "Client ou sujet manquant."}, status_code=400)
+    profil = db.query(models.ProfilVideoClient).filter_by(client_id=client.id).first()
+    if not profil:
+        profil = models.ProfilVideoClient(client_id=client.id, sujets_deja="[]")
+        db.add(profil)
+    sujets = [s for s in _sujets_motion(profil) if s.lower() != titre.lower()]
+    if not donnees.get("oublier"):
+        sujets.append(titre)
+    profil.sujets_deja = json.dumps(sujets[-MAX_SUJETS_MEMORISES:], ensure_ascii=False)
+    db.commit()
+    return JSONResponse({"sujets": sujets[-MAX_SUJETS_MEMORISES:]})
+
+
+@app.get("/video-motion/idees/sujets/{client_id}")
+def video_motion_idees_sujets(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """Sujets deja faits ou ecartes pour ce client (du plus recent au plus ancien)."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée."}, status_code=401)
+    return JSONResponse({"sujets": list(reversed(_sujets_motion(db.query(models.ProfilVideoClient).filter_by(client_id=client_id).first())))})
 
 
 @app.post("/video-motion/idees-actualite")
@@ -10779,7 +10879,7 @@ async def video_motion_serie(request: Request, db: Session = Depends(obtenir_ses
     faits, ton, duree, avec_logo = str(donnees.get("faits") or ""), str(donnees.get("ton") or "dynamique"), donnees.get("duree") or 30, bool(donnees.get("avec_logo"))
     ambiance = _photos_ambiance(donnees, nb_photos)
     try:
-        idees = await run_in_threadpool(claude_generation.suggerer_idees_video_motion, client.nom, contenu, deja[-40:], nombre)
+        idees = await run_in_threadpool(claude_generation.suggerer_idees_video_motion, client.nom, contenu, deja[-80:], nombre)
     except Exception as e:
         return JSONResponse({"erreur": f"Impossible de proposer des idées : {e}"}, status_code=502)
 
@@ -10798,7 +10898,7 @@ async def video_motion_serie(request: Request, db: Session = Depends(obtenir_ses
         return JSONResponse({"erreur": "Aucun scénario n'a pu être écrit : réessayez dans un instant."}, status_code=502)
     if not profil:
         profil = models.ProfilVideoClient(client_id=client.id, sujets_deja="[]")
-    profil.sujets_deja = json.dumps((deja + [v["idee"]["titre"] for v in videos])[-60:], ensure_ascii=False)
+    profil.sujets_deja = json.dumps((deja + [v["idee"]["titre"] for v in videos])[-MAX_SUJETS_MEMORISES:], ensure_ascii=False)
     db.add(profil)
     db.commit()
     return JSONResponse({"videos": videos, "echecs": len(resultats) - len(videos)})

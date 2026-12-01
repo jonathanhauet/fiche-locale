@@ -57,6 +57,21 @@ def lister_avis_dune_fiche(identifiants, account_id: str, location_id: str, tout
     return avis
 
 
+def resume_avis_fiche(identifiants, account_id: str, location_id: str, nombre: int = 20) -> dict:
+    """
+    Note moyenne et nombre total d'avis tels que Google les donne, plus les avis recents qui ont un texte (pour trouver des idees de videos) :
+    {"note": 4.8, "total": 127, "avis": [{"auteur", "note", "texte"}]}. Dictionnaire vide si la lecture echoue.
+    """
+    url = f"https://mybusiness.googleapis.com/v4/accounts/{account_id}/locations/{location_id}/reviews"
+    reponse = requests.get(url, headers={"Authorization": f"Bearer {identifiants.token}"}, params={"pageSize": max(1, min(nombre, 50))}, timeout=20)
+    if reponse.status_code != 200:
+        return {}
+    donnees = reponse.json()
+    avis = [{"auteur": (a.get("reviewer") or {}).get("displayName", ""), "note": NOTES.get(a.get("starRating"), 0), "texte": _texte_original(a.get("comment", "")).strip()}
+            for a in donnees.get("reviews", [])]
+    return {"note": donnees.get("averageRating"), "total": donnees.get("totalReviewCount"), "avis": [a for a in avis if a["texte"]][:nombre]}
+
+
 def lister_avis_multi_clients(identifiants_par_client: dict, clients: list) -> list[dict]:
     """
     Recupere les avis de plusieurs clients (ceux ayant une fiche Google associee et
