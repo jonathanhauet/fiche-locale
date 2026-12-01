@@ -39,7 +39,7 @@
       <span class="charte-ligne">
         <input type="color" id="charte-principale" value="{{ charte.principale or '#1f4e8c' }}" class="charte-pastille">
         <input type="text" id="charte-principale-hex" maxlength="7" autocomplete="off" spellcheck="false" placeholder="#1f4e8c" value="{{ charte.principale }}">
-        <button type="button" class="bouton-secondaire bouton-mini charte-pipette" data-cible="principale" hidden>🎯 Pipette</button>
+        <button type="button" class="bouton-secondaire bouton-mini charte-pipette" data-cible="principale" title="Prélever une couleur n'importe où sur l'écran">🎯 Pipette</button>
       </span>
     </div>
     {% for n in (1, 2) %}
@@ -48,7 +48,7 @@
       <span class="charte-ligne">
         <input type="color" id="charte-sec{{ n }}" value="{{ charte.secondaires[n - 1] if charte.secondaires|length >= n else '#888888' }}" class="charte-pastille">
         <input type="text" id="charte-sec{{ n }}-hex" maxlength="7" autocomplete="off" spellcheck="false" placeholder="aucune" value="{{ charte.secondaires[n - 1] if charte.secondaires|length >= n else '' }}">
-        <button type="button" class="bouton-secondaire bouton-mini charte-pipette" data-cible="sec{{ n }}" hidden>🎯 Pipette</button>
+        <button type="button" class="bouton-secondaire bouton-mini charte-pipette" data-cible="sec{{ n }}" title="Prélever une couleur n'importe où sur l'écran">🎯 Pipette</button>
         <button type="button" class="bouton-secondaire bouton-mini charte-effacer" data-cible="sec{{ n }}" title="Retirer cette couleur">✕</button>
       </span>
     </div>
@@ -241,10 +241,12 @@
   [["charte-principale", "charte-principale-hex"], ["charte-sec1", "charte-sec1-hex"], ["charte-sec2", "charte-sec2-hex"], ["charte-logo-fond", "charte-logo-fond-hex"], ["charte-wp", "charte-wp-hex"]].forEach(([s, h]) => lier(s, h));
   const IDS = { principale: ["charte-principale", "charte-principale-hex"], sec1: ["charte-sec1", "charte-sec1-hex"], sec2: ["charte-sec2", "charte-sec2-hex"], "logo-fond": ["charte-logo-fond", "charte-logo-fond-hex"], wp: ["charte-wp", "charte-wp-hex"] };
   document.querySelectorAll(".charte-effacer").forEach((b) => b.addEventListener("click", () => { const [s, h] = IDS[b.dataset.cible]; $(h).value = ""; $(s).value = b.dataset.cible === "wp" ? "#555555" : (b.dataset.cible === "logo-fond" ? "#ffffff" : "#888888"); apercu(); }));
-  if (window.EyeDropper) document.querySelectorAll(".charte-pipette").forEach((b) => {
+  // Pipette d'ecran (Chrome, Edge) ou, ailleurs, capture / collage d'une capture d'ecran : voir static/pipette.js
+  document.querySelectorAll(".charte-pipette").forEach((b) => {
     b.hidden = false;
     b.addEventListener("click", async () => {
-      try { const { sRGBHex } = await new EyeDropper().open(); const [s, h] = IDS[b.dataset.cible]; $(s).value = sRGBHex; $(h).value = sRGBHex; apercu(); } catch (e) { /* annule */ }
+      const hex = await window.prelevementCouleur(); if (!hex) return;
+      const [s, h] = IDS[b.dataset.cible]; $(s).value = hex; $(h).value = hex; apercu();
     });
   });
   $("charte-wp-identique").addEventListener("click", () => { const v = normaliser($("charte-principale-hex").value); if (!v) { dire("charte-message-couleur", "Choisis d'abord la couleur principale."); return; } $("charte-wp").value = v; $("charte-wp-hex").value = v; dire("charte-message-couleur", ""); });

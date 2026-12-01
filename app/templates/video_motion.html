@@ -566,16 +566,11 @@
   }
   lierCouleur(1); lierCouleur(2);
   document.querySelectorAll(".vm-pipette").forEach((bouton) => {
-    if (!("EyeDropper" in window)) { bouton.disabled = true; bouton.title = "La pipette n'existe que dans Chrome et Edge : saisissez le code hexadécimal ou utilisez le sélecteur."; return; }
-    bouton.addEventListener("click", async () => {
-      try {
-        const resultat = await new window.EyeDropper().open();         // curseur en loupe : un clic n'importe ou sur l'ecran prend la couleur
-        const valeur = normaliserHex(resultat.sRGBHex);
-        if (valeur) { $("vm-couleur" + bouton.dataset.cible).value = valeur; $("vm-hex" + bouton.dataset.cible).value = valeur; messageCouleur(""); }
-      } catch (e) { /* Echap : prelevement annule */ }
+    bouton.addEventListener("click", async () => {                    // pipette d'ecran (Chrome, Edge) ou capture / collage d'une capture d'ecran ailleurs : voir static/pipette.js
+      const valeur = normaliserHex(await window.prelevementCouleur());
+      if (valeur) { $("vm-couleur" + bouton.dataset.cible).value = valeur; $("vm-hex" + bouton.dataset.cible).value = valeur; messageCouleur(""); }
     });
   });
-  if (!("EyeDropper" in window)) messageCouleur("La pipette n'est disponible que dans Chrome et Edge. Dans ce navigateur, utilisez le sélecteur ou saisissez le code hexadécimal (ex : #2f5eff).");
 
   function statutPublication(texte) { $("vm-pub-statut").hidden = !texte; $("vm-pub-statut").textContent = texte || ""; }
   // La video est d'abord hebergee (quelques secondes), puis envoyee au composeur multi-reseaux ou gardee dans la bibliotheque.
