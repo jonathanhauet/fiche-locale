@@ -10597,7 +10597,7 @@ async def video_motion_scenario(request: Request, db: Session = Depends(obtenir_
         client = None
     if client:
         nom = nom or client.nom
-        contenu_site = client.contenu_site or ""
+        contenu_site = _texte_site_client(client)
     if not nom and not str(donnees.get("brief") or "").strip():
         return JSONResponse({"erreur": "Indiquez le nom de l'entreprise ou ce que la vidéo doit faire passer."}, status_code=400)
     try:
@@ -10623,6 +10623,13 @@ async def video_motion_scenario(request: Request, db: Session = Depends(obtenir_
     return JSONResponse(resultat)
 
 
+def _texte_site_client(client) -> str:
+    """Contenu du site d'un client pour le motion design : le champ « contenu du site », sinon sa base de connaissances (site importe, documents)."""
+    if (client.contenu_site or "").strip():
+        return client.contenu_site
+    return "\n\n".join(f"--- {d.nom_fichier} ---\n{d.texte_extrait}" for d in client.documents_connaissance if (d.texte_extrait or "").strip())
+
+
 async def _client_et_site(request: Request, db: Session):
     """(client, contenu du site, reponse d'erreur) pour les boutons de suggestion de la video motion design."""
     if not utilisateur_connecte(request):
@@ -10636,9 +10643,11 @@ async def _client_et_site(request: Request, db: Session):
         client = db.get(models.Client, int(donnees.get("client_id") or 0))
     except (TypeError, ValueError):
         client = None
-    if not client or not (client.contenu_site or "").strip():
-        return client, "", JSONResponse({"erreur": "Choisissez un client dont le contenu du site est enregistré."}, status_code=400), donnees
-    return client, client.contenu_site, None, donnees
+    contenu = _texte_site_client(client) if client else ""
+    if not contenu.strip():
+        return client, "", JSONResponse({"erreur": "Choisissez un client dont le contenu du site est enregistré.", "site_manquant": bool(client),
+                                         "site_suggere": (client.site_web or "") if client else ""}, status_code=400), donnees
+    return client, contenu, None, donnees
 
 
 MAX_SUJETS_MEMORISES = 150             # sujets de videos deja faits ou ecartes, par client (les plus anciens sortent)
@@ -10651,8 +10660,11 @@ def _sujets_motion(profil) -> list:
         return []
 
 
-def _resume_fiche_pour_idees(db: Session, client) -> str:
-    """Ce que la fiche Google du client dit de lui (categories, description, services, ville, note, avis recents), pour trouver des idees de videos ; "" sinon."""
+def _resume_fiche_pour_idees(db: Session, client, infos_sortie: dict = None) -> str:
+    """
+    Ce que la fiche Google du client dit de lui (categories, description, services, ville, note, avis recents), pour trouver des idees de videos ; "" sinon.
+    infos_sortie (facultatif) recoit l'adresse du site indiquee sur la fiche (cle « site »).
+    """
     if not (client.compte_google_id and client.location_id):
         return ""
     try:
@@ -10662,6 +10674,8 @@ def _resume_fiche_pour_idees(db: Session, client) -> str:
         infos = google_location.obtenir_infos_fiche(identifiants, client.location_id)
     except Exception:
         return ""
+    if infos_sortie is not None:
+        infos_sortie["site"] = infos.get("websiteUri", "") or ""
     lignes = []
     categories = infos.get("categories") or {}
     noms = [(categories.get("primaryCategory") or {}).get("displayName", "")] + [c.get("displayName", "") for c in categories.get("additionalCategories") or []]
@@ -10711,15 +10725,45 @@ async def video_motion_idees(request: Request, db: Session = Depends(obtenir_ses
         return JSONResponse({"erreur": "Choisissez d'abord un client."}, status_code=400)
     affichees = [str(x)[:120] for x in (donnees.get("deja") or []) if str(x).strip()][:30]
     memorises = _sujets_motion(db.query(models.ProfilVideoClient).filter_by(client_id=client.id).first())
-    fiche = await run_in_threadpool(_resume_fiche_pour_idees, db, client)
-    contenu = _contexte_ia_client(client) if (client.contenu_site or "").strip() or client.documents_connaissance else ""
+    infos_fiche = {}
+    fiche = await run_in_threadpool(_resume_fiche_pour_idees, db, client, infos_fiche)
+    site_manquant = not _texte_site_client(client).strip()
+    site_suggere = (client.site_web or "").strip() or infos_fiche.get("site", "")
+    contenu = "" if site_manquant else _contexte_ia_client(client)
     if not contenu.strip() and not fiche:
-        return JSONResponse({"erreur": "Ce client n'a ni contenu de site enregistré ni fiche Google reliée : ajoutez son site dans sa fiche client."}, status_code=400)
+        return JSONResponse({"erreur": "Le site de ce client n'est pas encore enregistré : indiquez son adresse ci-dessous pour que je le lise.", "site_manquant": True,
+                             "site_suggere": site_suggere}, status_code=400)
     try:
         idees = await run_in_threadpool(claude_generation.suggerer_idees_video_motion, client.nom, contenu, memorises[-80:] + affichees, 6, fiche)
     except Exception as e:
         return JSONResponse({"erreur": f"Impossible de proposer des idées : {e}"}, status_code=500)
-    return JSONResponse({"idees": idees, "deja_traites": len(memorises), "sources": ("son site et sa fiche Google" if fiche and contenu.strip() else "sa fiche Google" if fiche else "son site")})
+    return JSONResponse({"idees": idees, "deja_traites": len(memorises), "sources": ("son site et sa fiche Google" if fiche and contenu.strip() else "sa fiche Google" if fiche else "son site"),
+                         "site_manquant": site_manquant, "site_suggere": site_suggere})
+
+
+@app.post("/video-motion/site")
+async def video_motion_site(request: Request, db: Session = Depends(obtenir_session)):
+    """
+    Lit le site d'un client a partir de l'adresse donnee dans la page (jusqu'a 2 minutes) et l'enregistre dans sa base de connaissances (voir
+    _importer_site_dans_base) : idees, faits et scenarios s'en servent ensuite, comme les autres outils de la plateforme. Corps : client_id, adresse.
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    try:
+        donnees = await request.json()
+        client = db.get(models.Client, int((donnees or {}).get("client_id") or 0))
+    except Exception:
+        donnees, client = {}, None
+    adresse = str((donnees or {}).get("adresse") or "").strip()[:300]
+    if not client:
+        return JSONResponse({"erreur": "Choisissez d'abord un client."}, status_code=400)
+    if not adresse:
+        return JSONResponse({"erreur": "Indiquez l'adresse du site (par exemple https://www.exemple.fr)."}, status_code=400)
+    try:
+        resultat = await run_in_threadpool(_importer_site_dans_base, db, client, adresse)
+    except RuntimeError as erreur:
+        return JSONResponse({"erreur": str(erreur)}, status_code=400)
+    return JSONResponse({"pages": len(resultat.get("pages") or []), "avertissement": resultat.get("avertissement") or "", "site": client.site_web or adresse})
 
 
 @app.post("/video-motion/idees/memoriser")

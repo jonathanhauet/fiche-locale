@@ -62,6 +62,14 @@
       <button type="button" id="vm-idees" class="bouton-secondaire"><span class="spinner" id="vm-spinner-idees" hidden></span>💡 Idées de vidéos pour ce client (son site et sa fiche Google)</button>
       <button type="button" id="vm-idees-actu" class="bouton-secondaire" title="Sans client : l'actualité du référencement local et de Google. Avec un client : l'actualité de son métier."><span class="spinner" id="vm-spinner-actu" hidden></span>📰 Idées d'après l'actualité</button>
     </div>
+    <div id="vm-site-manquant" class="vm-site-manquant" hidden>
+      <label for="vm-site-adresse">🌐 Le site de ce client n'est pas encore enregistré. Quelle est son adresse ?</label>
+      <div class="vm-site-ligne">
+        <input type="url" id="vm-site-adresse" placeholder="https://www.exemple.fr" autocomplete="url">
+        <button type="button" id="vm-site-lire" class="bouton bouton-mini"><span class="spinner" id="vm-spinner-site" hidden></span>Lire le site et proposer des idées</button>
+      </div>
+      <p class="texte-discret">Le site est lu une fois (jusqu'à 2 minutes) et gardé dans la base de connaissances du client : les idées, les faits et les scénarios s'en servent ensuite.</p>
+    </div>
     <p id="vm-suggestions-statut" class="texte-discret" hidden></p>
     <div id="vm-idees-liste" class="vm-idees"></div>
     <details id="vm-sujets" class="vm-avance vm-avance-interne" hidden>
@@ -394,6 +402,11 @@
   .vm-idee-type { display: inline-block; font-size: .72rem; font-weight: 600; border: 1px solid var(--carte-bordure); border-radius: 99px; padding: .05rem .5rem; margin: .1rem 0 .2rem; color: var(--texte-discret); }
   .vm-idee-faits { font-size: .8rem; color: var(--texte-discret); margin: .2rem 0 0 1rem; padding: 0; }
   .vm-idee-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
+  .vm-site-manquant { border: 1px solid var(--accent); border-radius: 12px; padding: .7rem .9rem; margin: .5rem 0; background: var(--carte); color: var(--texte); }
+  .vm-site-manquant label { margin-top: 0; font-weight: 600; }
+  .vm-site-ligne { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .3rem; }
+  .vm-site-ligne input { flex: 1 1 16rem; min-width: 0; }
+  .vm-site-manquant p { margin: .35rem 0 0; }
   .vm-sujets { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; margin: .3rem 0 .5rem; }
   .vm-sujets div { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
   .vm-serie { align-items: center; gap: .6rem; }
@@ -656,7 +669,7 @@
     try {
       const r = await fetch(chemin, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: $("vm-client").value, ...corps }) });
       const d = await r.json();
-      if (!r.ok) { statutSuggestions(d.erreur || "Échec."); return null; }
+      if (!r.ok) { demanderSite(d); statutSuggestions(d.site_manquant ? "Le site de ce client n'est pas encore enregistré : indiquez son adresse ci-dessus." : (d.erreur || "Échec.")); return null; }
       return d;
     } catch (e) { statutSuggestions("Erreur réseau."); return null; }
     finally { $(spinner).hidden = true; }
@@ -668,6 +681,7 @@
     try {
       const r = await fetch("/video-motion/idees", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: $("vm-client").value, deja: idees.map((i) => i.titre) }) });
       const d = await r.json();
+      demanderSite(d);
       if (!r.ok) { statutSuggestions(d.erreur || "Échec."); return; }
       d.idees.forEach((i) => idees.push(i)); dessinerIdees();
       statutSuggestions("Idées tirées de " + (d.sources || "son site") + (d.deja_traites ? " (" + d.deja_traites + " sujet" + (d.deja_traites > 1 ? "s" : "") + " déjà traité" + (d.deja_traites > 1 ? "s" : "") + " ou écarté" + (d.deja_traites > 1 ? "s" : "") + " ne sont pas reproposés)" : "")
@@ -676,6 +690,29 @@
     finally { $("vm-spinner-idees").hidden = true; $("vm-idees").disabled = false; }
   }
   $("vm-idees").addEventListener("click", proposerIdees);
+  function demanderSite(d) {
+    $("vm-site-manquant").hidden = !d.site_manquant;
+    if (d.site_manquant && d.site_suggere && !$("vm-site-adresse").value) $("vm-site-adresse").value = d.site_suggere;
+  }
+  async function lireSite() {
+    const adresse = $("vm-site-adresse").value.trim();
+    if (!$("vm-client").value) { statutSuggestions("Choisissez d'abord un client."); return; }
+    if (!adresse) { statutSuggestions("Indiquez l'adresse du site (par exemple https://www.exemple.fr)."); $("vm-site-adresse").focus(); return; }
+    $("vm-site-lire").disabled = true; $("vm-spinner-site").hidden = false;
+    statutSuggestions("Lecture du site, page par page (jusqu'à 2 minutes)...");
+    try {
+      const r = await fetch("/video-motion/site", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: $("vm-client").value, adresse: adresse }) });
+      const d = await r.json();
+      if (!r.ok) { statutSuggestions(d.erreur || "Lecture du site impossible."); return; }
+      $("vm-site-manquant").hidden = true;
+      statutSuggestions(d.pages + " page" + (d.pages > 1 ? "s" : "") + " du site lue" + (d.pages > 1 ? "s" : "") + " et enregistrée" + (d.pages > 1 ? "s" : "") + " pour ce client" + (d.avertissement ? " (" + d.avertissement + ")" : "") + ". Nouvelles idées en cours...");
+      idees.length = 0; dessinerIdees();
+      await proposerIdees();
+    } catch (e) { statutSuggestions("Lecture du site impossible pour le moment."); }
+    finally { $("vm-site-lire").disabled = false; $("vm-spinner-site").hidden = true; }
+  }
+  $("vm-site-lire").addEventListener("click", lireSite);
+  $("vm-site-adresse").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); lireSite(); } });
   $("vm-idees-actu").addEventListener("click", async () => {
     $("vm-spinner-actu").hidden = false; $("vm-idees-actu").disabled = true;
     statutSuggestions("Lecture complète des articles récents (une vingtaine de secondes)...");
@@ -934,7 +971,7 @@
   }
 
   $("vm-client").addEventListener("change", async () => {
-    idees.length = 0; dessinerIdees(); statutSuggestions("");
+    idees.length = 0; dessinerIdees(); statutSuggestions(""); $("vm-site-manquant").hidden = true; $("vm-site-adresse").value = "";
     const o = $("vm-client").selectedOptions[0];
     if (o && o.dataset.nom && !$("vm-nom").value) $("vm-nom").value = o.dataset.nom;
     photosClient = []; jetonSuivant = ""; logoClient = false; choix = choix.filter((c) => c.type === "import"); dessinerChoix(); dessinerGrille();
@@ -1447,7 +1484,7 @@
                                nb_videos: $("vm-nb-serie").value, nb_photos: choix.length, photos_ambiance: photosAmbiance(), avec_logo: !!($("vm-logo").checked && logoClient) }),
       });
       const d = await r.json();
-      if (!r.ok) { statut(d.erreur || "Échec de la préparation de la série."); return; }
+      if (!r.ok) { demanderSite(d); statut(d.site_manquant ? "Le site de ce client n'est pas encore enregistré : indiquez son adresse dans l'étape 2, puis relancez la série." : (d.erreur || "Échec de la préparation de la série.")); return; }
       serie = d.videos.map((v) => ({ titre: v.titre || (v.idee || {}).titre || "", legende: v.legende || "", scenes: v.scenes, id: "", etat: "pret", duree: 0, progression: 0, sujet: (v.idee || {}).titre || "" }));
       afficherSerie(0);
       statut(serie.length + " vidéos prêtes à relire" + (d.echecs ? " (" + d.echecs + " scénario(s) n'ont pas pu être écrits : relancez la série pour en obtenir d'autres)" : "") + ". Relisez chaque onglet, puis « Générer toutes les vidéos de la série ».");
