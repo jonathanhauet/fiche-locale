@@ -11226,7 +11226,8 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
                                             sources_images, source_logo, url_musique, bpm, archiver, (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""),
                                             **({"voix_off": voix_off} if voix_off else {}), **({"tete_bd": tete_bd} if tete_bd else {}),
                                             polices=polices, sous_titres=bool(donnees.get("sous_titres")), scene_couverture=scene_couverture,
-                                            videos=_extraits_demandes(donnees))
+                                            videos=_extraits_demandes(donnees),
+                                            mixage={"musique": donnees.get("volume_musique", 100), "bruitages": donnees.get("volume_bruitages", 100)})
     except motion_video.ErreurMotion as erreur:
         return JSONResponse({"erreur": str(erreur)}, status_code=409)
     return JSONResponse({"id": identifiant})

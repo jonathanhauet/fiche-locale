@@ -2859,25 +2859,45 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
 
 def rendre(scenario: dict, charte: dict, format_video: str, sortie: str, marque: str = "", ville: str = "", progression=None, musique: str = None,
            images: list = None, logo: Image.Image = None, bpm: float = None, style: str = "", voix: list = None, tete_bd: dict = None, polices: tuple = None,
-           sous_titres: bool = False, couverture: tuple = None, videos: list = None, infos: dict = None) -> float:
+           sous_titres: bool = False, couverture: tuple = None, videos: list = None, infos: dict = None, mixage: dict = None) -> float:
     """
     Rend la video MP4 (image par image vers ffmpeg, bruitages inclus). Renvoie sa duree en secondes. voix : une entree par scene (apres nettoyage),
     (fichier MP3, duree) ou None, voir synthese_vocale.preparer ; une scene s'allonge au besoin pour que la phrase soit dite en entier, et la musique baisse pendant qu'elle parle.
     polices : (police des titres, police du texte) de la charte du client. couverture : (fichier JPEG, numero de la scene) pour l'image de couverture.
+    mixage : {"musique": %, "bruitages": %} (100 = niveau normal, 0 = coupe ; voir volumes_mixage).
     """
     scenes, ctx, positions, voix = preparer_rendu(scenario, charte, format_video, marque, ville, images, logo, bpm, style, voix, tete_bd, polices, sous_titres, videos)
     if infos is not None:                                                # chapitres horodates (description YouTube), connus une fois la voix minutee
         infos["chapitres"] = chapitres(scenes, positions)
     try:
-        return _rendre(scenes, ctx, positions, voix, sortie, progression, musique, couverture)
+        return _rendre(scenes, ctx, positions, voix, sortie, progression, musique, couverture, mixage)
     finally:
         ctx.nettoyer()
 
 
-def _rendre(scenes: list, ctx: Contexte, positions: list, voix: list, sortie: str, progression, musique: str, couverture: tuple) -> float:
+VOLUME_MUSIQUE = 0.50                   # niveau de la musique a 100 % (sous les bruitages et la voix)
+MIXAGE_MAX = 200                        # pourcentage maximal accepte pour la musique et les bruitages
+
+
+def volumes_mixage(mixage: dict = None) -> tuple:
+    """(facteur musique, facteur bruitages) a partir de pourcentages (100 = normal, 0 = coupe, 200 au plus) ; valeurs illisibles : 100."""
+    facteurs = []
+    for cle in ("musique", "bruitages"):
+        try:
+            pourcentage = float((mixage or {}).get(cle, 100))
+        except (TypeError, ValueError):
+            pourcentage = 100.0
+        facteurs.append(max(0.0, min(pourcentage, MIXAGE_MAX)) / 100)
+    return tuple(facteurs)
+
+
+def _rendre(scenes: list, ctx: Contexte, positions: list, voix: list, sortie: str, progression, musique: str, couverture: tuple, mixage: dict = None) -> float:
     duree = positions[-1][1]
     total_images = int(duree * FPS)
-    evenements = evenements_sons(scenes)
+    facteur_musique, facteur_bruitages = volumes_mixage(mixage)
+    if facteur_musique <= 0:
+        musique = None
+    evenements = evenements_sons(scenes) if facteur_bruitages > 0 else []
     commande = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{ctx.l}x{ctx.h}", "-r", str(FPS), "-i", "-"]
     fichiers = sorted({sons.chemin_son(nom) for _, nom in evenements})
     for fichier in fichiers:
@@ -2899,7 +2919,7 @@ def _rendre(scenes: list, ctx: Contexte, positions: list, voix: list, sortie: st
     for k, (t, nom) in enumerate(evenements):
         indice = 1 + fichiers.index(sons.chemin_son(nom))
         ms = int(max(0.0, t) * 1000)
-        parties.append(f"[{indice}:a]aformat=channel_layouts=stereo,volume={VOLUMES[nom] * attenuation:.2f},adelay={ms}|{ms}[s{k}]")
+        parties.append(f"[{indice}:a]aformat=channel_layouts=stereo,volume={VOLUMES[nom] * attenuation * facteur_bruitages:.3f},adelay={ms}|{ms}[s{k}]")
         etiquettes.append(f"[s{k}]")
     paroles = bool(entrees_voix or sons_extraits)                      # voix off et son des extraits : la musique baisse pendant qu'on les entend
     if paroles:
@@ -2915,7 +2935,8 @@ def _rendre(scenes: list, ctx: Contexte, positions: list, voix: list, sortie: st
             etiquettes_voix.append(f"[x{k}]")
         parties.append("".join(etiquettes_voix) + f"amix=inputs={len(etiquettes_voix)}:duration=longest:dropout_transition=0:normalize=0[voix]")
     if musique:
-        chaine_musique = f"[{indice_musique}:a]aformat=channel_layouts=stereo,volume=0.50,afade=t=in:st=0:d=0.8,afade=t=out:st={max(0.0, duree - 1.8):.2f}:d=1.8"
+        chaine_musique = (f"[{indice_musique}:a]aformat=channel_layouts=stereo,volume={VOLUME_MUSIQUE * facteur_musique:.3f},afade=t=in:st=0:d=0.8,"
+                          f"afade=t=out:st={max(0.0, duree - 1.8):.2f}:d=1.8")
         if paroles:                                                     # la musique baisse pendant que la voix parle
             parties.append("[voix]asplit=2[voix_a][voix_b]")
             parties.append(chaine_musique + "[mus0]")
@@ -2925,7 +2946,10 @@ def _rendre(scenes: list, ctx: Contexte, positions: list, voix: list, sortie: st
         etiquettes.append("[mus]")
     if paroles:
         etiquettes.append("[voix_b]" if musique else "[voix]")
-    limiteur = ",alimiter=limit=0.95" if paroles else ""
+    if not etiquettes:                                                  # ni bruitage, ni musique, ni voix : une piste son silencieuse
+        parties.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{duree:.2f}[silence]")
+        etiquettes.append("[silence]")
+    limiteur = ",alimiter=limit=0.95" if (paroles or facteur_musique > 1 or facteur_bruitages > 1) else ""
     parties.append("".join(etiquettes) + f"amix=inputs={len(etiquettes)}:duration=longest:dropout_transition=0:normalize=0,atrim=0:{duree:.2f},apad=whole_dur={duree:.2f}{limiteur}[a]")
     # Les images sont en RVB : sans matrice indiquee, ffmpeg convertit en BT.601 alors que les navigateurs et telephones lisent une video HD en
     # BT.709, d'ou des couleurs de marque legerement decalees. On convertit en BT.709 et on l'ecrit dans le fichier.
@@ -3089,7 +3113,7 @@ def voix_du_rendu(scenes: list, voix_off: dict, dossier: str) -> list:
 
 def demarrer(scenario: dict, charte: dict, format_video: str, marque: str = "", ville: str = "", sources_images: list = None, source_logo: tuple = None,
              url_musique: str = "", bpm: float = None, archiver=None, style: str = "", voix_off: dict = None, tete_bd: dict = None, polices: tuple = None,
-             sous_titres: bool = False, scene_couverture: int = 0, videos: list = None) -> str:
+             sous_titres: bool = False, scene_couverture: int = 0, videos: list = None, mixage: dict = None) -> str:
     """
     Lance le rendu en tache de fond (un seul a la fois : il occupe le processeur) et renvoie son identifiant. sources_images : [("google", url) ou
     ("import", identifiant)] dans l'ordre des numeros de photos ; source_logo : ("url", adresse) ou ("import", identifiant).
@@ -3121,7 +3145,7 @@ def demarrer(scenario: dict, charte: dict, format_video: str, marque: str = "", 
             voix = voix_du_rendu(nettoyer_scenario(scenario), voix_off, dossier)
             chemin_couverture = os.path.join(dossier, "couverture.jpg")
             duree = rendre(scenario, charte, format_video, chemin, marque, ville, lambda p: etat.__setitem__("progression", round(p, 3)), musique, images, logo, bpm, style, voix, tete_bd,
-                           polices, bool(sous_titres and voix), (chemin_couverture, scene_couverture), videos, etat)
+                           polices, bool(sous_titres and voix), (chemin_couverture, scene_couverture), videos, etat, mixage)
             if os.path.exists(chemin_couverture):
                 etat["couverture"] = chemin_couverture
             if archiver:                       # archive automatique (hebergement + trace par client) : jamais bloquante pour la video elle-meme

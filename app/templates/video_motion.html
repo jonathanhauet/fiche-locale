@@ -183,6 +183,17 @@
     </div>
     {% set mia_select = "vm-musique" %}{% set mia_texte = "miaTexteVideo" %}{% set mia_bpm = "vm-bpm" %}
     {% include "_musique_ia.html" %}
+    <div class="ligne-champs" id="vm-mixage">
+      <div>
+        <label for="vm-volume-musique">Volume de la musique : <strong id="vm-volume-musique-valeur">100 %</strong></label>
+        <input type="range" id="vm-volume-musique" min="0" max="200" step="10" value="100" style="width:100%">
+      </div>
+      <div>
+        <label for="vm-volume-bruitages">Volume des bruitages : <strong id="vm-volume-bruitages-valeur">100 %</strong></label>
+        <input type="range" id="vm-volume-bruitages" min="0" max="200" step="10" value="100" style="width:100%">
+      </div>
+    </div>
+    <p class="texte-discret" style="margin:.2rem 0">100 % = le dosage habituel ; 0 % coupe complètement la musique ou les bruitages. Avec une voix off, la musique baisse d'elle-même pendant qu'on parle.</p>
 
     <div class="ligne-champs">
       <div class="vm-couleur">
@@ -1068,6 +1079,11 @@
     if (v && v.scenes && v.scenes.length) return [v.titre, v.legende].concat(v.scenes.flatMap((s) => cles.map((c) => s[c]))).filter((t) => typeof t === "string" && t.trim()).join(". ");
     return [$("vm-brief").value, $("vm-faits").value].filter(Boolean).join(". ");
   };
+  // volumes du mixage : la valeur s'affiche en direct (« coupée » a 0 %)
+  [["vm-volume-musique", "musique"], ["vm-volume-bruitages", "bruitages"]].forEach(([id, nom]) => {
+    const curseur = $(id), afficher = () => { $(id + "-valeur").textContent = curseur.value === "0" ? (nom === "musique" ? "coupée" : "coupés") : curseur.value + " %"; };
+    curseur.addEventListener("input", afficher); afficher();
+  });
   $("vm-musique").addEventListener("change", () => { const o = $("vm-musique").selectedOptions[0]; if (o && o.dataset.bpm) $("vm-bpm").value = o.dataset.bpm; });
 
   $("vm-scenario").addEventListener("click", async () => {
@@ -1206,7 +1222,7 @@
     const corps = JSON.stringify({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
       images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), videos: extraitsPourRendu(),
       logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null,
-      musique_id: $("vm-musique").value, bpm: $("vm-bpm").value, polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) });
+      musique_id: $("vm-musique").value, bpm: $("vm-bpm").value, volume_musique: Number($("vm-volume-musique").value), volume_bruitages: Number($("vm-volume-bruitages").value), polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) });
     let d = null;
     try {
       for (let essai = 0; essai < 90; essai++) {
