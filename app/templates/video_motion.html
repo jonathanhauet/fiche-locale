@@ -63,13 +63,18 @@
   </section>
 
   <section class="vm-etape vm-photos">
-    <h2><span class="vm-num">3</span> Photos (facultatif)</h2>
-    <p class="texte-discret vm-etape-aide">Cliquez sur les photos à utiliser : l'ordre des clics donne leur numéro (1, 2, 3...). Les photos de la fiche Google du client s'affichent ici dès que vous le choisissez.</p>
+    <h2><span class="vm-num">3</span> Photos et vidéos (facultatif)</h2>
+    <p class="texte-discret vm-etape-aide">Cliquez sur les photos à utiliser : l'ordre des clics donne leur numéro (1, 2, 3...). Les photos et les vidéos de la fiche Google du client s'affichent ici dès que vous le choisissez. Pour une vidéo, vous choisissez ensuite le moment à garder (l'extrait).</p>
     <p id="vm-photos-avert" class="texte-discret"></p>
     <div id="vm-grille" class="vm-grille"></div>
     <button type="button" id="vm-plus" class="bouton-secondaire bouton-mini" hidden>Afficher plus de photos</button>
-    <label for="vm-fichiers">Ou ajoutez vos propres images</label>
-    <input type="file" id="vm-fichiers" accept="image/*" multiple>
+    <div id="vm-videos-fiche-bloc" hidden>
+      <p class="texte-discret" style="margin:.6rem 0 0"><strong>Vidéos de la fiche</strong> : cliquez sur une vidéo pour en garder un extrait.</p>
+      <div id="vm-grille-videos" class="vm-grille"></div>
+    </div>
+    <label for="vm-fichiers">Ou ajoutez vos propres images et vidéos</label>
+    <input type="file" id="vm-fichiers" accept="image/*,video/*" multiple>
+    <p id="vm-extraits-avert" class="texte-discret" hidden></p>
     {% if banque_active %}
     <details id="vm-banque" class="vm-avance vm-avance-interne">
       <summary>Chercher des photos d'ambiance gratuites (banque d'images)</summary>
@@ -84,6 +89,7 @@
     </details>
     {% endif %}
     <div id="vm-choix" class="vm-grille"></div>
+    <div id="vm-extraits"></div>
   </section>
 
   <section class="vm-etape">
@@ -272,6 +278,11 @@
   .vm-miniature { position: relative; width: 84px; height: 84px; border-radius: 8px; overflow: hidden; cursor: pointer; border: 2px solid transparent; background: #0002; }
   .vm-miniature img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .vm-miniature.choisie { border-color: #2f5eff; }
+  .vm-miniature .lecture { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: #fff; text-shadow: 0 1px 6px #000a; pointer-events: none; }
+  .vm-extrait { border: 1px solid var(--carte-bordure); border-radius: 12px; padding: .7rem .8rem; margin: .6rem 0; background: var(--fond); }
+  .vm-extrait video { display: block; width: 100%; max-width: 360px; max-height: 320px; border-radius: 8px; background: #000; margin: .4rem 0; }
+  .vm-extrait .ligne-champs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+  .vm-extrait input[type="number"] { width: 6.5rem; }
   .vm-etape { background: var(--carte); border: 1px solid var(--carte-bordure); border-radius: 14px; padding: 1rem 1.1rem 1.1rem; margin: 0 0 1rem; }
   .vm-etape > h2 { display: flex; align-items: center; gap: .6rem; font-size: 1.05rem; margin: 0 0 .4rem; }
   .vm-num { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: .9rem; font-weight: 700; }
@@ -314,12 +325,13 @@
   const $ = (id) => document.getElementById(id);
   const voixOff = () => $("vm-voix-active").checked ? { voix: $("vm-voix").value, voix_personnage: $("vm-voix-perso").value, ton: $("vm-ton").value } : null;
   const LIBELLES = {
-    hook: "Accroche", avant_apres: "Avant / Après", realisation: "Réalisation de la semaine", personnage: "Personnage animé", recherche: "Recherche Google", photo: "Photo", mosaique: "Mosaïque de photos", marque: "Nom de la marque", chiffre: "Chiffre", liste: "Liste", etape: "Étape", citation: "Avis client", cta: "Appel à l'action", avis: "Carte d'avis Google", carte: "Zone d'intervention (plan)", fiche: "Fiche Google qui se complète",
+    hook: "Accroche", avant_apres: "Avant / Après", realisation: "Réalisation de la semaine", personnage: "Personnage animé", recherche: "Recherche Google", photo: "Photo", video: "Extrait vidéo", mosaique: "Mosaïque de photos", marque: "Nom de la marque", chiffre: "Chiffre", liste: "Liste", etape: "Étape", citation: "Avis client", cta: "Appel à l'action", avis: "Carte d'avis Google", carte: "Zone d'intervention (plan)", fiche: "Fiche Google qui se complète",
   };
   const CHAMPS = {
     hook: [["texte", "Texte"], ["sous_texte", "Sous-texte"], ["illustration", "Illustration animée"], ["accessoire", "Objet illustré (facultatif)"]],
     marque: [["nom", "Nom"], ["accroche", "Slogan"]],
     photo: [["texte", "Texte sur la photo"], ["sous_texte", "Sous-texte"], ["photo", "Photo n°"]],
+    video: [["video", "Extrait n°"], ["texte", "Texte posé sur la vidéo (facultatif)"], ["sous_texte", "Sous-texte (facultatif)"]],
     avant_apres: [["titre", "Titre"], ["photos", "Photos : n° avant, n° après (2 numéros séparés par une virgule)"], ["legende", "Légende"]],
     realisation: [["kicker", "Étiquette"], ["titre", "Titre"], ["sous_texte", "Commune"], ["texte", "Description"], ["photos", "Photos (1 à 3 numéros séparés par des virgules)"]],
     mosaique: [["titre", "Titre"], ["photos", "Photos (3 numéros séparés par des virgules)"]],
@@ -474,6 +486,107 @@
 
   let choix = [], logoClient = false;
   const MAX_PHOTOS = 9;
+  // ---------- extraits video : video de la fiche ou de l'ordinateur, dont on garde un morceau (debut et fin), joue dans une scene « Extrait vidéo »
+  const MAX_EXTRAITS = 6;
+  let extraits = [], videosFiche = [];
+  const avertExtraits = (texte) => { $("vm-extraits-avert").hidden = !texte; $("vm-extraits-avert").textContent = texte || ""; };
+  const arrondi = (x) => Math.round(x * 10) / 10;
+  const extraitsPourRendu = () => extraits.map((e) => ({ id: e.id, debut: e.debut, fin: e.fin, son: e.son }));
+  function ajouterExtrait(d, source, url) {
+    if (extraits.length >= MAX_EXTRAITS) { avertExtraits("Six extraits au plus : retirez-en un d'abord."); return; }
+    extraits.push({ id: d.id, duree: d.duree, debut: 0, fin: arrondi(Math.min(d.duree, 6)), son: false, audio: !!d.audio, vignette: d.vignette, source: source, url: url || "" });
+    avertExtraits(""); dessinerExtraits(); dessinerVideosFiche();
+  }
+  function dessinerVideosFiche() {
+    const zone = $("vm-grille-videos"); zone.textContent = "";
+    $("vm-videos-fiche-bloc").hidden = !videosFiche.length;
+    videosFiche.forEach((v) => {
+      const rang = extraits.findIndex((e) => e.url === v.url);
+      const m = miniature(v.miniature, rang >= 0 ? rang + 1 : 0, () => { if (rang < 0) importerVideoFiche(v); });
+      const icone = document.createElement("span"); icone.className = "lecture"; icone.textContent = "▶"; m.appendChild(icone);
+      m.title = rang >= 0 ? "Déjà ajoutée (extrait " + (rang + 1) + ")" : "Garder un extrait de cette vidéo";
+      zone.appendChild(m);
+    });
+  }
+  async function importerVideoFiche(v) {
+    avertExtraits("Récupération de la vidéo de la fiche...");
+    try {
+      const r = await fetch("/video-motion/importer-video-fiche", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: v.url }) });
+      const d = await r.json();
+      if (!r.ok) { avertExtraits(d.erreur || "Vidéo indisponible."); return; }
+      ajouterExtrait(d, "fiche", v.url);
+    } catch (e) { avertExtraits("Vidéo indisponible pour le moment."); }
+  }
+  function televerserVideo(f) {
+    return new Promise((resoudre) => {
+      const xhr = new XMLHttpRequest(), form = new FormData(); form.append("fichier", f);
+      xhr.open("POST", "/video-motion/televerser-video");
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) avertExtraits("Envoi de « " + f.name + " » : " + Math.round(100 * e.loaded / e.total) + " %"); };
+      xhr.onload = () => {
+        let d = {}; try { d = JSON.parse(xhr.responseText); } catch (e) { /* sans JSON */ }
+        if (xhr.status === 200) ajouterExtrait(d, "ordinateur"); else avertExtraits(f.name + " : " + (d.erreur || "vidéo refusée"));
+        resoudre();
+      };
+      xhr.onerror = () => { avertExtraits("Envoi impossible pour le moment."); resoudre(); };
+      avertExtraits("Envoi de « " + f.name + " »..."); xhr.send(form);
+    });
+  }
+  function renumeroterScenes(retire) {                          // un extrait retire : les scenes des extraits suivants gardent LEUR extrait
+    serie.forEach((v) => (v.scenes || []).forEach((s) => { if (s.type === "video" && s.video > retire) s.video -= 1; }));
+  }
+  function dessinerExtraits() {
+    const zone = $("vm-extraits"); zone.textContent = "";
+    extraits.forEach((e, i) => {
+      const carte = document.createElement("div"); carte.className = "vm-extrait";
+      const titre = document.createElement("strong"); titre.textContent = "Extrait " + (i + 1) + (e.source === "fiche" ? " (vidéo de la fiche)" : " (votre vidéo)"); carte.appendChild(titre);
+      const lecteur = document.createElement("video"); lecteur.src = "/video-motion/extrait/" + e.id; lecteur.controls = true; lecteur.muted = !e.son; lecteur.playsInline = true; lecteur.preload = "metadata";
+      lecteur.addEventListener("loadedmetadata", () => { lecteur.currentTime = e.debut; });
+      lecteur.addEventListener("timeupdate", () => { if (lecteur.currentTime > e.fin || lecteur.currentTime < e.debut - 0.3) lecteur.currentTime = e.debut; });   // relecture en boucle du morceau choisi
+      carte.appendChild(lecteur);
+      const ligne = document.createElement("div"); ligne.className = "ligne-champs";
+      const info = document.createElement("span"); info.className = "texte-discret";
+      const champ = (cle, libelle) => {
+        const l = document.createElement("label"); l.textContent = libelle + " (s) ";
+        const n = document.createElement("input"); n.type = "number"; n.step = "0.1"; n.min = "0"; n.max = String(e.duree); n.value = e[cle];
+        n.addEventListener("change", () => { poser(cle, parseFloat(n.value)); });
+        l.appendChild(n); return [l, n];
+      };
+      const [lDebut, nDebut] = champ("debut", "Début"), [lFin, nFin] = champ("fin", "Fin");
+      function poser(cle, valeur) {
+        if (!isFinite(valeur)) valeur = cle === "debut" ? 0 : e.duree;
+        e[cle] = arrondi(Math.max(0, Math.min(e.duree, valeur)));
+        if (e.fin - e.debut < 0.5) { if (cle === "debut") e.fin = arrondi(Math.min(e.duree, e.debut + 0.5)); else e.debut = arrondi(Math.max(0, e.fin - 0.5)); }
+        if (e.fin - e.debut > 15) { if (cle === "debut") e.fin = arrondi(e.debut + 15); else e.debut = arrondi(e.fin - 15); }
+        nDebut.value = e.debut; nFin.value = e.fin; info.textContent = "Extrait de " + arrondi(e.fin - e.debut) + " s (15 s au plus) sur " + arrondi(e.duree) + " s.";
+        if (cle === "debut") lecteur.currentTime = e.debut;
+      }
+      const ici = (cle, libelle) => { const b = document.createElement("button"); b.type = "button"; b.className = "bouton-secondaire bouton-mini"; b.textContent = libelle; b.addEventListener("click", () => poser(cle, lecteur.currentTime)); return b; };
+      ligne.append(lDebut, ici("debut", "⏱ Début ici"), lFin, ici("fin", "⏱ Fin ici"));
+      carte.appendChild(ligne);
+      const son = document.createElement("label"); son.className = "filtre-case";
+      const caseSon = document.createElement("input"); caseSon.type = "checkbox"; caseSon.checked = e.son; caseSon.disabled = !e.audio;
+      caseSon.addEventListener("change", () => { e.son = caseSon.checked; lecteur.muted = !e.son; });
+      son.append(caseSon, document.createTextNode(e.audio ? " Garder le son de l'extrait (la musique baisse pendant ce moment)" : " Cette vidéo n'a pas de son"));
+      carte.appendChild(son);
+      carte.appendChild(info);
+      const actions = document.createElement("div"); actions.className = "ligne-champs";
+      const ajout = document.createElement("button"); ajout.type = "button"; ajout.className = "bouton-secondaire bouton-mini"; ajout.textContent = "＋ Ajouter une scène avec cet extrait";
+      ajout.addEventListener("click", () => {
+        if (!serie.length) {                                     // pas encore de scenario : on en ouvre un vide, a completer
+          serie = [{ titre: "", legende: "", scenes: [], id: "", etat: "pret", duree: 0, progression: 0 }]; afficherSerie(0);
+        }
+        const scenes = item().scenes;
+        if (scenes.length >= 12) { statut("Une vidéo compte 12 scènes au plus."); return; }
+        scenes.push({ type: "video", video: i + 1, texte: "", sous_texte: "", duree: Math.min(15, Math.max(1.8, e.fin - e.debut)) }); dessiner();
+        statut("Scène « Extrait vidéo » ajoutée à la fin du scénario : ajoutez-y un texte si vous le souhaitez.");
+      });
+      const retirer = document.createElement("button"); retirer.type = "button"; retirer.className = "bouton-secondaire bouton-mini"; retirer.textContent = "Retirer";
+      retirer.addEventListener("click", () => { extraits.splice(i, 1); renumeroterScenes(i + 1); dessinerExtraits(); dessinerVideosFiche(); if (typeof dessiner === "function") dessiner(); });
+      actions.append(ajout, retirer); carte.appendChild(actions);
+      zone.appendChild(carte);
+      poser("fin", e.fin);
+    });
+  }
 
   function miniature(src, numero, auClic) {
     const m = document.createElement("div"); m.className = "vm-miniature" + (numero ? " choisie" : "");
@@ -510,6 +623,7 @@
     const o = $("vm-client").selectedOptions[0];
     if (o && o.dataset.nom && !$("vm-nom").value) $("vm-nom").value = o.dataset.nom;
     photosClient = []; jetonSuivant = ""; logoClient = false; choix = choix.filter((c) => c.type === "import"); dessinerChoix(); dessinerGrille();
+    videosFiche = []; extraits = extraits.filter((e) => e.source !== "fiche"); dessinerExtraits(); dessinerVideosFiche();
     $("vm-photos-avert").textContent = ""; $("vm-plus").hidden = true;
     await chargerProfil();
     if (!$("vm-client").value) return;
@@ -565,6 +679,7 @@
       const r = await fetch("/video-motion/photos/" + $("vm-client").value + (jetonSuivant ? "?page=" + encodeURIComponent(jetonSuivant) : "")); const d = await r.json();
       if (!r.ok) { $("vm-photos-avert").textContent = d.erreur || ""; return; }
       photosClient = photosClient.concat(d.photos || []); jetonSuivant = d.suivante || "";
+      videosFiche = videosFiche.concat(d.videos || []); dessinerVideosFiche();
       if (premiere) logoClient = !!d.logo;
       $("vm-photos-avert").textContent = d.avertissement || (photosClient.length ? photosClient.length + " photos chargées" + (logoClient ? " et un logo" : "") + (jetonSuivant ? " (il y en a d'autres)." : " (toutes les photos de la fiche).") : "Aucune photo trouvée sur la fiche.");
       $("vm-plus").hidden = !jetonSuivant;
@@ -576,6 +691,7 @@
 
   $("vm-fichiers").addEventListener("change", async () => {
     for (const f of Array.from($("vm-fichiers").files)) {
+      if ((f.type || "").startsWith("video/")) { await televerserVideo(f); continue; }
       if (choix.length >= MAX_PHOTOS) break;
       const form = new FormData(); form.append("fichier", f);
       try {
@@ -632,6 +748,7 @@
     liste: { titre: "Trois réflexes", items: ["Premier point", "Deuxième point", "Troisième point"], duree: 4 }, etape: { numero: "01", kicker: "Étape", titre: "Titre de l'étape", texte: "Une phrase.", duree: 3 },
     citation: { texte: "Un avis client fourni dans les faits", auteur: "Prénom N.", duree: 4 }, marque: { nom: $("vm-nom").value || "Votre marque", accroche: "", duree: 3 },
     cta: { texte: "Parlons de votre projet", bouton: "Nous contacter", contact: "", duree: 3.5 }, photo: { texte: "Texte sur la photo", sous_texte: "", photo: 1, duree: 3 },
+    video: { video: 1, texte: "", sous_texte: "", duree: extraits.length ? Math.min(15, Math.max(1.8, extraits[0].fin - extraits[0].debut)) : 4 },
     mosaique: { titre: "Nos réalisations", photos: [1, 2, 3], duree: 3.5 }, avant_apres: { titre: "Avant / Après", photos: [1, 2], legende: "", duree: 5 },
     realisation: { kicker: "Réalisation", titre: "Titre", sous_texte: "", texte: "", photos: [1], duree: 5 }, personnage: { texte: "Bonjour !", action: "explique", accessoire: "aucun", perso: "1", puces: [], duree: 4 },
     recherche: { texte: "plombier " + ($("vm-ville").value || "ville"), nom: $("vm-nom").value || "Votre entreprise", libelle: "Plombier", duree: 8 },
@@ -644,7 +761,7 @@
   const corpsApercu = (i) => JSON.stringify({
     scenes: item().scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), index: i, style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, client_id: $("vm-client").value,
     format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
-    images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })),
+    images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), videos: extraitsPourRendu(),
     logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null, polices_charte: $("vm-polices").checked,
   });
   function bouton(texte, titre, action, desactive) {
@@ -756,7 +873,7 @@
     try {
       const r = await fetch("/video-motion/scenario", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ client_id: $("vm-client").value, nom: $("vm-nom").value, ville: $("vm-ville").value, brief: $("vm-brief").value, faits: $("vm-faits").value, ton: $("vm-ton").value, duree: $("vm-duree").value, nb_photos: choix.length, photos_ambiance: photosAmbiance(), avec_logo: !!($("vm-logo").checked && logoClient), modele: modele, style: $("vm-style").value, voix_off: $("vm-voix-active").checked }),
+        body: JSON.stringify({ client_id: $("vm-client").value, nom: $("vm-nom").value, ville: $("vm-ville").value, brief: $("vm-brief").value, faits: $("vm-faits").value, ton: $("vm-ton").value, duree: $("vm-duree").value, nb_photos: choix.length, durees_videos: extraits.map((e) => arrondi(e.fin - e.debut)), photos_ambiance: photosAmbiance(), avec_logo: !!($("vm-logo").checked && logoClient), modele: modele, style: $("vm-style").value, voix_off: $("vm-voix-active").checked }),
       });
       const d = await r.json();
       if (!r.ok) { statut(d.erreur || "Échec de l'écriture du scénario."); return; }
@@ -833,7 +950,7 @@
     crediterEmoji(v);
     if (i === courant) $("vm-legende").value = v.legende || "";
     const corps = JSON.stringify({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
-      images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })),
+      images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), videos: extraitsPourRendu(),
       logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null,
       musique_id: $("vm-musique").value, bpm: $("vm-bpm").value, polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) });
     let d = null;

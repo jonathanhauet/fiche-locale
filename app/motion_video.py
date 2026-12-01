@@ -24,14 +24,14 @@ from urllib.parse import urlparse
 import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from . import illustrations, personnage, personnage_bd, polices_client, sons, synthese_vocale
+from . import illustrations, motion_extraits, personnage, personnage_bd, polices_client, sons, synthese_vocale
 from .montage_video import FFMPEG
 
 DOSSIER_POLICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "polices")
 FPS = 30
 FORMATS = {"vertical": (1080, 1920), "carre": (1080, 1080), "horizontal": (1920, 1080)}
 DUREE_TRANSITION = 0.45
-TYPES_SCENES = ("hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche")
+TYPES_SCENES = ("hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video")
 HOTES_IMAGES = (".googleusercontent.com", ".ggpht.com", ".google.com")
 TAILLE_MAX_IMAGE = 8 * 1024 * 1024
 GRAS, NORMAL, SERIF = "Poppins-Bold.ttf", "Poppins-Regular.ttf", "DMSerifDisplay-Regular.ttf"
@@ -353,10 +353,52 @@ class Contexte:
         self._degrade = None
         self._glows = {}
         self.illustrations = "icones"                  # rendu des illustrations : "icones" (dessinees aux couleurs du client) ou "emoji" (emoji animes de Google)
+        self.videos = []                               # extraits video (voir motion_extraits.extrait), numerotes a partir de 1 dans les scenes « video »
+        self._images_extraits = {}
+        self._dossier_extraits = None
+        self._derniere_image_extrait = {}
         self.zone_bas = None                           # pendant une scene illustree : bas de la zone du texte (fraction de la hauteur), l'illustration occupe le dessous
 
     def px(self, valeur: float) -> int:
         return int(round(valeur * self.u))
+
+    def images_extrait(self, numero) -> list:
+        """Images (fichiers JPEG, a la taille de la video) de l'extrait numero n, decoupees une seule fois ; vide s'il n'existe pas."""
+        try:
+            n = int(numero)
+        except (TypeError, ValueError):
+            return []
+        if not 1 <= n <= len(self.videos) or not self.videos[n - 1]:
+            return []
+        if n not in self._images_extraits:
+            if self._dossier_extraits is None:
+                import tempfile
+                self._dossier_extraits = tempfile.mkdtemp(prefix="fiche_locale_extraits_")
+            self._images_extraits[n] = motion_extraits.decouper_images(self.videos[n - 1], self.l, self.h, self._dossier_extraits, FPS, f"e{n}")
+        return self._images_extraits[n]
+
+    def image_extrait(self, numero, t: float) -> Image.Image:
+        """Image de l'extrait a l'instant t de sa scene (la derniere image reste a l'ecran si la scene dure plus que l'extrait), ou None."""
+        fichiers = self.images_extrait(numero)
+        if not fichiers:
+            return None
+        k = max(0, min(len(fichiers) - 1, int(t * FPS)))
+        cle = (str(numero), k)
+        if cle not in self._derniere_image_extrait:
+            if len(self._derniere_image_extrait) > 6:
+                self._derniere_image_extrait.clear()
+            with Image.open(fichiers[k]) as source:
+                self._derniere_image_extrait[cle] = source.convert("RGB")
+        return self._derniere_image_extrait[cle].copy()
+
+    def nettoyer(self) -> None:
+        """Supprime les images decoupees des extraits (fin du rendu ou de l'apercu)."""
+        if self._dossier_extraits:
+            import shutil
+            shutil.rmtree(self._dossier_extraits, ignore_errors=True)
+            self._dossier_extraits = None
+        self._images_extraits.clear()
+        self._derniere_image_extrait.clear()
 
     def photo(self, numero) -> Image.Image:
         """Photo n (a partir de 1), ou None si elle n'existe pas."""
@@ -892,7 +934,15 @@ def scene_photo(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         return scene_hook(ctx, {**sc, "texte": sc.get("texte") or sc.get("sous_texte", "")}, t)
     avance = borne(t / max(0.1, sc.get("duree", 3.0)))
     image = recadrer(photo, ctx.l, ctx.h, 1.0 + 0.14 * sortie_cubique(avance), 0.42 + 0.16 * avance, 0.5)
-    image.paste(Image.new("RGB", (ctx.l, ctx.h), (6, 5, 6)), (0, 0), ctx.degrade_bas())
+    return texte_sur_image(ctx, image, sc, t)
+
+
+def texte_sur_image(ctx: Contexte, image: Image.Image, sc: dict, t: float, voile: bool = True) -> Image.Image:
+    """Texte (et sous-texte) qui monte en bas d'une photo ou d'une video plein cadre, sur un voile sombre qui le rend lisible."""
+    if voile:
+        image.paste(Image.new("RGB", (ctx.l, ctx.h), (6, 5, 6)), (0, 0), ctx.degrade_bas())
+    if not (sc.get("texte") or sc.get("sous_texte")):
+        return image
     marge = ctx.px(76)
     base = 112 if ctx.format != "horizontal" else 88
 
@@ -913,6 +963,17 @@ def scene_photo(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         suite = 0.25 + 0.09 * sum(len(l) for l in bloc["lignes"]) + 0.4
         coller(image, petit, marge - 10, y0 + bloc["hauteur"] + ctx.px(20 * e), borne((t - suite) / 0.5))
     return image
+
+
+def scene_video(ctx: Contexte, sc: dict, t: float) -> Image.Image:
+    """
+    Extrait video du client (fiche Google ou ordinateur) joue en plein cadre, a sa vitesse reelle ; texte facultatif pose dessus. Sans texte, aucun
+    voile : la video reste telle quelle. Extrait introuvable : la scene devient une accroche avec son texte.
+    """
+    image = ctx.image_extrait(sc.get("video"), t)
+    if image is None:
+        return scene_hook(ctx, {**sc, "texte": sc.get("texte") or sc.get("sous_texte") or "Vidéo"}, t)
+    return texte_sur_image(ctx, image, sc, t, voile=bool(sc.get("texte") or sc.get("sous_texte")))
 
 
 def scene_mosaique(ctx: Contexte, sc: dict, t: float) -> Image.Image:
@@ -1884,7 +1945,7 @@ def scene_fiche(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     return image
 
 
-SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "etape": scene_etape, "citation": scene_citation, "marque": scene_marque, "cta": scene_cta, "photo": scene_photo, "mosaique": scene_mosaique, "avant_apres": scene_avant_apres, "realisation": scene_realisation, "personnage": scene_personnage, "recherche": scene_recherche, "avis": scene_avis, "carte": scene_carte, "fiche": scene_fiche}
+SCENES = {"hook": scene_hook, "chiffre": scene_chiffre, "liste": scene_liste, "etape": scene_etape, "citation": scene_citation, "marque": scene_marque, "cta": scene_cta, "photo": scene_photo, "mosaique": scene_mosaique, "avant_apres": scene_avant_apres, "realisation": scene_realisation, "personnage": scene_personnage, "recherche": scene_recherche, "avis": scene_avis, "carte": scene_carte, "fiche": scene_fiche, "video": scene_video}
 
 
 # --------------------------------------------------------------------------- habillage, transitions, assemblage
@@ -2131,11 +2192,16 @@ def nettoyer_scenario(scenario: dict) -> list:
     for brut in (scenario or {}).get("scenes") or []:
         if not isinstance(brut, dict) or brut.get("type") not in TYPES_SCENES:
             continue
-        scene = {"type": brut["type"], "duree": max(1.8, min(float(brut.get("duree") or 3.0), 10.0 if brut.get("type") == "recherche" else 6.0))}
+        scene = {"type": brut["type"], "duree": max(1.8, min(float(brut.get("duree") or 3.0), {"recherche": 10.0, "video": motion_extraits.DUREE_MAX_EXTRAIT}.get(brut.get("type"), 6.0)))}
         for cle in ("texte", "sous_texte", "valeur", "suffixe", "libelle", "legende", "titre", "numero", "kicker", "auteur", "nom", "accroche", "bouton", "contact", "action", "accessoire", "forme", "voix", "emotion"):
             if brut.get(cle) is not None:
                 valeur = str(brut[cle]).replace("—", "-").strip()[:180]
                 scene[cle] = valeur if cle in ("texte", "titre", "sous_texte") else sans_balises(valeur)          # *surlignage* et _serif_ : seulement ou ils sont geres
+        if brut.get("type") == "video":
+            try:
+                scene["video"] = max(1, min(int(brut.get("video") or 1), 12))
+            except (TypeError, ValueError):
+                scene["video"] = 1
         if brut.get("photo") not in (None, "", 0, "0"):
             try:
                 scene["photo"] = max(1, min(int(brut["photo"]), 12))
@@ -2413,7 +2479,7 @@ def image_a(ctx: Contexte, scenes: list, positions: list, t: float, flou: bool =
 
 
 def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str = "", ville: str = "", images: list = None, logo: Image.Image = None, bpm: float = None,
-                   style: str = "", voix: list = None, tete_bd: dict = None, polices: tuple = None, sous_titres: bool = False) -> tuple:
+                   style: str = "", voix: list = None, tete_bd: dict = None, polices: tuple = None, sous_titres: bool = False, videos: list = None) -> tuple:
     """(scenes nettoyees, contexte de rendu, positions, voix) : tout ce qu'il faut pour dessiner la video, ou une seule scene (apercu, couverture)."""
     if format_video not in FORMATS:
         raise ErreurMotion("Format inconnu.")
@@ -2422,6 +2488,11 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
         raise ErreurMotion("Le scenario ne contient aucune scene valide.")
     if bpm:
         scenes = caler_sur_tempo(scenes, bpm)
+    videos = list(videos or [])
+    for scene in scenes:                                                # une scene video dure exactement le morceau choisi
+        if scene["type"] == "video" and 1 <= scene.get("video", 0) <= len(videos) and videos[scene["video"] - 1]:
+            morceau = videos[scene["video"] - 1]
+            scene["duree"] = round(max(1.8, min(motion_extraits.DUREE_MAX_EXTRAIT, morceau["fin"] - morceau["debut"])), 3)
     voix = list(voix or [])
     for i, scene in enumerate(scenes):
         if i < len(voix) and voix[i]:
@@ -2435,6 +2506,7 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
     tete = personnage_bd.preparer_pour_rendu(tete_bd) if tete_bd else None
     ctx = Contexte(format_video, charte, marque, ville, images, logo, style if style in STYLES else "", tete, polices)
     ctx.illustrations = scenario.get("illustrations") if scenario.get("illustrations") in ("icones", "emoji", "aucune") else "icones"
+    ctx.videos = videos
     if ctx.illustrations == "emoji":                    # emoji telecharges une fois avant le dessin (repli sur l'icone si l'un manque)
         for scene in scenes:
             if scene.get("illustration") and illustrations.emoji_de(scene["illustration"]):
@@ -2450,13 +2522,20 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
 
 def rendre(scenario: dict, charte: dict, format_video: str, sortie: str, marque: str = "", ville: str = "", progression=None, musique: str = None,
            images: list = None, logo: Image.Image = None, bpm: float = None, style: str = "", voix: list = None, tete_bd: dict = None, polices: tuple = None,
-           sous_titres: bool = False, couverture: tuple = None) -> float:
+           sous_titres: bool = False, couverture: tuple = None, videos: list = None) -> float:
     """
     Rend la video MP4 (image par image vers ffmpeg, bruitages inclus). Renvoie sa duree en secondes. voix : une entree par scene (apres nettoyage),
     (fichier MP3, duree) ou None, voir synthese_vocale.preparer ; une scene s'allonge au besoin pour que la phrase soit dite en entier, et la musique baisse pendant qu'elle parle.
     polices : (police des titres, police du texte) de la charte du client. couverture : (fichier JPEG, numero de la scene) pour l'image de couverture.
     """
-    scenes, ctx, positions, voix = preparer_rendu(scenario, charte, format_video, marque, ville, images, logo, bpm, style, voix, tete_bd, polices, sous_titres)
+    scenes, ctx, positions, voix = preparer_rendu(scenario, charte, format_video, marque, ville, images, logo, bpm, style, voix, tete_bd, polices, sous_titres, videos)
+    try:
+        return _rendre(scenes, ctx, positions, voix, sortie, progression, musique, couverture)
+    finally:
+        ctx.nettoyer()
+
+
+def _rendre(scenes: list, ctx: Contexte, positions: list, voix: list, sortie: str, progression, musique: str, couverture: tuple) -> float:
     duree = positions[-1][1]
     total_images = int(duree * FPS)
     evenements = evenements_sons(scenes)
@@ -2471,32 +2550,43 @@ def rendre(scenario: dict, charte: dict, format_video: str, sortie: str, marque:
     indice_voix = indice_musique + (1 if musique else 0)
     for _, (chemin_voix, _duree_voix) in entrees_voix:
         commande += ["-i", chemin_voix]
+    sons_extraits = [(i, ctx.videos[s["video"] - 1]) for i, s in enumerate(scenes) if s["type"] == "video" and 1 <= s.get("video", 0) <= len(ctx.videos)
+                     and ctx.videos[s["video"] - 1] and ctx.videos[s["video"] - 1].get("son")]
+    indice_extraits = indice_voix + len(entrees_voix)
+    for i, morceau in sons_extraits:
+        commande += ["-ss", f"{morceau['debut']:.3f}", "-t", f"{scenes[i]['duree']:.3f}", "-i", morceau["chemin"]]
     parties, etiquettes = [], []
-    attenuation = 0.6 if entrees_voix else 1.0                          # bruitages plus discrets sous la voix
+    attenuation = 0.6 if (entrees_voix or sons_extraits) else 1.0     # bruitages plus discrets sous la voix ou le son d'un extrait
     for k, (t, nom) in enumerate(evenements):
         indice = 1 + fichiers.index(sons.chemin_son(nom))
         ms = int(max(0.0, t) * 1000)
         parties.append(f"[{indice}:a]aformat=channel_layouts=stereo,volume={VOLUMES[nom] * attenuation:.2f},adelay={ms}|{ms}[s{k}]")
         etiquettes.append(f"[s{k}]")
-    if entrees_voix:
+    paroles = bool(entrees_voix or sons_extraits)                      # voix off et son des extraits : la musique baisse pendant qu'on les entend
+    if paroles:
         etiquettes_voix = []
         for k, (i, _voix_scene) in enumerate(entrees_voix):
             ms = int((positions[i][0] + DELAI_VOIX) * 1000)
             parties.append(f"[{indice_voix + k}:a]aformat=channel_layouts=stereo,volume=1.0,adelay={ms}|{ms}[v{k}]")
             etiquettes_voix.append(f"[v{k}]")
+        for k, (i, morceau) in enumerate(sons_extraits):
+            ms, longueur = int(positions[i][0] * 1000), scenes[i]["duree"]
+            parties.append(f"[{indice_extraits + k}:a]aformat=channel_layouts=stereo,volume=1.0,afade=t=in:st=0:d=0.12,"
+                           f"afade=t=out:st={max(0.0, longueur - 0.4):.2f}:d=0.4,adelay={ms}|{ms}[x{k}]")
+            etiquettes_voix.append(f"[x{k}]")
         parties.append("".join(etiquettes_voix) + f"amix=inputs={len(etiquettes_voix)}:duration=longest:dropout_transition=0:normalize=0[voix]")
     if musique:
         chaine_musique = f"[{indice_musique}:a]aformat=channel_layouts=stereo,volume=0.50,afade=t=in:st=0:d=0.8,afade=t=out:st={max(0.0, duree - 1.8):.2f}:d=1.8"
-        if entrees_voix:                                                # la musique baisse pendant que la voix parle
+        if paroles:                                                     # la musique baisse pendant que la voix parle
             parties.append("[voix]asplit=2[voix_a][voix_b]")
             parties.append(chaine_musique + "[mus0]")
             parties.append("[mus0][voix_a]sidechaincompress=threshold=0.015:ratio=12:attack=40:release=500[mus]")
         else:
             parties.append(chaine_musique + "[mus]")
         etiquettes.append("[mus]")
-    if entrees_voix:
+    if paroles:
         etiquettes.append("[voix_b]" if musique else "[voix]")
-    limiteur = ",alimiter=limit=0.95" if entrees_voix else ""
+    limiteur = ",alimiter=limit=0.95" if paroles else ""
     parties.append("".join(etiquettes) + f"amix=inputs={len(etiquettes)}:duration=longest:dropout_transition=0:normalize=0,atrim=0:{duree:.2f},apad=whole_dur={duree:.2f}{limiteur}[a]")
     # Les images sont en RVB : sans matrice indiquee, ffmpeg convertit en BT.601 alors que les navigateurs et telephones lisent une video HD en
     # BT.709, d'ou des couleurs de marque legerement decalees. On convertit en BT.709 et on l'ecrit dans le fichier.
@@ -2613,7 +2703,7 @@ def charger_medias(sources_images: list = None, source_logo: tuple = None, avec_
 
 
 def apercu_scene(scenario: dict, charte: dict, format_video: str, index: int, marque: str = "", ville: str = "", sources_images: list = None, source_logo: tuple = None,
-                 style: str = "", tete_bd: dict = None, polices: tuple = None) -> dict:
+                 style: str = "", tete_bd: dict = None, polices: tuple = None, videos: list = None) -> dict:
     """
     Trois images d'une scene (debut, milieu, fin de son animation) pour la relire avant de generer toute la video : {"images": [data URL JPEG], "duree": secondes}.
     Impossible pendant qu'une video se genere (elle occupe le moteur de dessin).
@@ -2624,8 +2714,9 @@ def apercu_scene(scenario: dict, charte: dict, format_video: str, index: int, ma
         raise ErreurMotion("Le moteur de dessin est occupé : réessayez dans un instant.")
     try:
         images, logo = charger_medias(sources_images, source_logo, True)
-        scenes, ctx, positions, _ = preparer_rendu(scenario, charte, format_video, marque, ville, images, logo, None, style, None, tete_bd, polices)
+        scenes, ctx, positions, _ = preparer_rendu(scenario, charte, format_video, marque, ville, images, logo, None, style, None, tete_bd, polices, False, videos)
         if not 0 <= int(index) < len(scenes):
+            ctx.nettoyer()
             raise ErreurMotion("Scène introuvable.")
         debut, fin = positions[int(index)]
         duree = fin - debut
@@ -2636,6 +2727,7 @@ def apercu_scene(scenario: dict, charte: dict, format_video: str, index: int, ma
             tampon = io.BytesIO()
             image.save(tampon, format="JPEG", quality=78)
             sorties.append("data:image/jpeg;base64," + base64.b64encode(tampon.getvalue()).decode())
+        ctx.nettoyer()
         return {"images": sorties, "duree": round(duree, 1)}
     finally:
         _VERROU_RENDU.release()
@@ -2643,7 +2735,7 @@ def apercu_scene(scenario: dict, charte: dict, format_video: str, index: int, ma
 
 def demarrer(scenario: dict, charte: dict, format_video: str, marque: str = "", ville: str = "", sources_images: list = None, source_logo: tuple = None,
              url_musique: str = "", bpm: float = None, archiver=None, style: str = "", voix_off: dict = None, tete_bd: dict = None, polices: tuple = None,
-             sous_titres: bool = False, scene_couverture: int = 0) -> str:
+             sous_titres: bool = False, scene_couverture: int = 0, videos: list = None) -> str:
     """
     Lance le rendu en tache de fond (un seul a la fois : il occupe le processeur) et renvoie son identifiant. sources_images : [("google", url) ou
     ("import", identifiant)] dans l'ordre des numeros de photos ; source_logo : ("url", adresse) ou ("import", identifiant).
@@ -2677,7 +2769,7 @@ def demarrer(scenario: dict, charte: dict, format_video: str, marque: str = "", 
                 voix = synthese_vocale.preparer(nettoyer_scenario(scenario), voix_off.get("voix"), voix_off.get("ton", "dynamique"), dossier, voix_off.get("voix_personnage", ""))
             chemin_couverture = os.path.join(dossier, "couverture.jpg")
             duree = rendre(scenario, charte, format_video, chemin, marque, ville, lambda p: etat.__setitem__("progression", round(p, 3)), musique, images, logo, bpm, style, voix, tete_bd,
-                           polices, bool(sous_titres and voix), (chemin_couverture, scene_couverture))
+                           polices, bool(sous_titres and voix), (chemin_couverture, scene_couverture), videos)
             if os.path.exists(chemin_couverture):
                 etat["couverture"] = chemin_couverture
             if archiver:                       # archive automatique (hebergement + trace par client) : jamais bloquante pour la video elle-meme

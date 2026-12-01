@@ -126,6 +126,7 @@ from . import (
     traduction_goldunion,
     illustrations,
     illustrations_catalogue,
+    motion_extraits,
     baisse_google,
     pdf_outils,
     pdf_routes,
@@ -10524,6 +10525,17 @@ def page_video_motion(request: Request, db: Session = Depends(obtenir_session)):
         "voix_defaut": synthese_vocale.VOIX_DEFAUT, "voix_personnage_defaut": synthese_vocale.VOIX_PERSONNAGE_DEFAUT, "personnage_bd": _personnage_bd_existe(db), "banque_active": banque_images.configuree()})
 
 
+def _durees_extraits(donnees: dict) -> list:
+    """Durees (secondes) des extraits video choisis dans la page, pour que l'IA les place dans le scenario."""
+    durees = []
+    for valeur in (donnees.get("durees_videos") or [])[:6]:
+        try:
+            durees.append(round(max(0.5, min(float(valeur), motion_extraits.DUREE_MAX_EXTRAIT)), 1))
+        except (TypeError, ValueError):
+            continue
+    return durees
+
+
 def _photos_ambiance(donnees: dict, nb_photos: int) -> list:
     """Numeros (a partir de 1) des photos choisies qui viennent de la banque d'images : ce ne sont pas des realisations du client."""
     numeros = set()
@@ -10605,7 +10617,7 @@ async def video_motion_scenario(request: Request, db: Session = Depends(obtenir_
             claude_generation.generer_scenario_motion, nom, str(donnees.get("ville") or ""), str(donnees.get("brief") or ""), str(donnees.get("faits") or ""),
             contenu_site, str(donnees.get("ton") or "dynamique"), donnees.get("duree") or 30, nb_photos, bool(donnees.get("avec_logo")), modele,
             **({"style": "google"} if donnees.get("style") == "google" else {}), **({"voix_off": True} if donnees.get("voix_off") else {}),
-            **({"photos_ambiance": ambiance} if ambiance else {}))
+            **({"photos_ambiance": ambiance} if ambiance else {}), **({"videos": _durees_extraits(donnees)} if _durees_extraits(donnees) else {}))
     except Exception as erreur:
         return JSONResponse({"erreur": f"Impossible d'écrire le scénario : {erreur}"}, status_code=500)
     return JSONResponse(resultat)
@@ -10935,7 +10947,7 @@ def video_motion_photos(client_id: int, request: Request, page: str = "", db: Se
     client = db.get(models.Client, client_id)
     if not client:
         return JSONResponse({"erreur": "Client introuvable."}, status_code=404)
-    resultat = {"photos": [], "logo": "", "avertissement": "", "suivante": ""}
+    resultat = {"photos": [], "videos": [], "logo": "", "avertissement": "", "suivante": ""}
     if not page:                                   # le logo n'est lu qu'avec la premiere page
         try:
             resultat["logo"] = _logo_page_client(db, client)
@@ -10948,7 +10960,9 @@ def video_motion_photos(client_id: int, request: Request, page: str = "", db: Se
     try:
         photos, suivante = google_business.lister_photos_page(identifiants, client.account_id, client.location_id, page or None, 36)
         resultat["suivante"] = suivante or ""
-        resultat["photos"] = [{"url": p["url"], "miniature": p["miniature"] or p["url"], "categorie": p["categorie"]} for p in photos if p["categorie"] not in ("LOGO", "COVER", "PROFILE")]
+        resultat["photos"] = [{"url": p["url"], "miniature": p["miniature"] or p["url"], "categorie": p["categorie"]} for p in photos
+                              if p["categorie"] not in ("LOGO", "COVER", "PROFILE") and p.get("format") != "VIDEO"]
+        resultat["videos"] = [{"url": p["url"], "miniature": p["miniature"] or p["url"]} for p in photos if p.get("format") == "VIDEO"]
     except Exception as erreur:
         resultat["avertissement"] = f"Photos de la fiche illisibles pour le moment : {erreur}"
     return JSONResponse(resultat)
@@ -10965,6 +10979,72 @@ async def video_motion_televerser(request: Request, fichier: UploadFile = File(.
     except motion_video.ErreurMotion as erreur:
         return JSONResponse({"erreur": str(erreur)}, status_code=400)
     return JSONResponse({"id": identifiant})
+
+
+@app.post("/video-motion/televerser-video")
+async def video_motion_televerser_video(request: Request, fichier: UploadFile = File(...)):
+    """Video importee depuis l'ordinateur pour une scene « extrait video » : ecrite sur le disque du serveur (quelques heures), puis controlee."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    temporaire = tempfile.NamedTemporaryFile(prefix="extrait_", suffix=os.path.splitext(fichier.filename or "")[1][:6] or ".mp4", delete=False)
+    try:
+        total = 0
+        with temporaire:
+            while True:
+                morceau = await fichier.read(1024 * 1024)
+                if not morceau:
+                    break
+                total += len(morceau)
+                if total > motion_extraits.TAILLE_MAX:
+                    return JSONResponse({"erreur": "Vidéo trop lourde (400 Mo au plus)."}, status_code=400)
+                temporaire.write(morceau)
+        resultat = await run_in_threadpool(motion_extraits.enregistrer, temporaire.name, fichier.filename or "")
+    except motion_extraits.ErreurExtrait as erreur:
+        return JSONResponse({"erreur": str(erreur)}, status_code=400)
+    finally:
+        if os.path.exists(temporaire.name):
+            try:
+                os.remove(temporaire.name)
+            except OSError:
+                pass
+    return JSONResponse(resultat)
+
+
+@app.post("/video-motion/importer-video-fiche")
+async def video_motion_importer_video_fiche(request: Request):
+    """Video de la fiche Google du client (adresse renvoyee par /video-motion/photos) : le fichier d'origine est recupere pour en garder un extrait."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    try:
+        donnees = await request.json()
+        resultat = await run_in_threadpool(motion_extraits.importer_fiche, str(donnees.get("url") or ""))
+    except motion_extraits.ErreurExtrait as erreur:
+        return JSONResponse({"erreur": str(erreur)}, status_code=400)
+    except (ValueError, AttributeError):
+        return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
+    return JSONResponse(resultat)
+
+
+@app.get("/video-motion/extrait/{identifiant}")
+def video_motion_extrait(identifiant: str, request: Request):
+    """La video importee, pour la relire et choisir le debut et la fin de l'extrait dans la page (lecture par morceaux)."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    chemin = motion_extraits.chemin(identifiant)
+    if not chemin:
+        return JSONResponse({"erreur": "Vidéo expirée : importez-la de nouveau."}, status_code=404)
+    return FileResponse(chemin, media_type="video/webm" if chemin.endswith(".webm") else "video/mp4")
+
+
+def _extraits_demandes(donnees: dict) -> list:
+    """Extraits choisis dans la page (dans l'ordre de leurs numeros) : morceaux prets pour le rendu ; None pour un extrait expire (numerotation gardee)."""
+    resultat = []
+    for brut in (donnees.get("videos") or [])[:6]:
+        if not isinstance(brut, dict):
+            resultat.append(None)
+            continue
+        resultat.append(motion_extraits.extrait(str(brut.get("id") or ""), brut.get("debut"), brut.get("fin"), bool(brut.get("son"))))
+    return resultat
 
 
 @app.post("/video-motion/apercu-scene")
@@ -11016,7 +11096,7 @@ async def video_motion_apercu_scene(request: Request, db: Session = Depends(obte
     try:
         resultat = await run_in_threadpool(
             motion_video.apercu_scene, scenario, charte, format_video, index, str(donnees.get("nom") or "").strip()[:80], str(donnees.get("ville") or "").strip()[:60], sources_images, source_logo,
-            (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""), tete_bd, polices,
+            (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""), tete_bd, polices, _extraits_demandes(donnees),
         )
     except motion_video.ErreurMotion as erreur:
         return JSONResponse({"erreur": str(erreur)}, status_code=409)
@@ -11110,7 +11190,8 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
         identifiant = motion_video.demarrer(scenario, charte, format_video, str(donnees.get("nom") or "").strip()[:80], str(donnees.get("ville") or "").strip()[:60],
                                             sources_images, source_logo, url_musique, bpm, archiver, (donnees.get("style") if donnees.get("style") in motion_video.STYLES else ""),
                                             **({"voix_off": voix_off} if voix_off else {}), **({"tete_bd": tete_bd} if tete_bd else {}),
-                                            polices=polices, sous_titres=bool(donnees.get("sous_titres")), scene_couverture=scene_couverture)
+                                            polices=polices, sous_titres=bool(donnees.get("sous_titres")), scene_couverture=scene_couverture,
+                                            videos=_extraits_demandes(donnees))
     except motion_video.ErreurMotion as erreur:
         return JSONResponse({"erreur": str(erreur)}, status_code=409)
     return JSONResponse({"id": identifiant})

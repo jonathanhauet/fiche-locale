@@ -4221,7 +4221,7 @@ SCHEMA_SCENARIO_MOTION = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "type": {"type": "string", "enum": ["hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche"]},
+                    "type": {"type": "string", "enum": ["hook", "chiffre", "liste", "etape", "citation", "marque", "cta", "photo", "mosaique", "avant_apres", "realisation", "personnage", "recherche", "avis", "carte", "fiche", "video"]},
                     "duree": {"type": "number"},
                     "puces": {"type": "array", "items": {"type": "string"}},
                     "perso": {"type": "integer"},
@@ -4229,8 +4229,9 @@ SCHEMA_SCENARIO_MOTION = {
                     "items": {"type": "array", "items": {"type": "string"}},
                     "photo": {"type": "integer"},
                     "photos": {"type": "array", "items": {"type": "integer"}},
+                    "video": {"type": "integer"},
                 },
-                "required": ["type", "duree", "perso", "puces", *_CHAMPS_SCENE_MOTION, "items", "photo", "photos"],
+                "required": ["type", "duree", "perso", "puces", *_CHAMPS_SCENE_MOTION, "items", "photo", "photos", "video"],
                 "additionalProperties": False,
             },
         },
@@ -4306,7 +4307,8 @@ LONGUEUR_MAX_FAITS_MOTION = 3000
 
 
 def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: str = "", contenu_site: str = "", ton: str = "dynamique", duree_cible: int = 30,
-                            nb_photos: int = 0, avec_logo: bool = False, modele: str = "libre", style: str = "", voix_off: bool = False, photos_ambiance: list = None) -> dict:
+                            nb_photos: int = 0, avec_logo: bool = False, modele: str = "libre", style: str = "", voix_off: bool = False, photos_ambiance: list = None,
+                            videos: list = None) -> dict:
     """
     Scenario d'une video de motion design (sans tournage) pour un client, rendue par motion_video.py : accroche, revelation, 2 a 3 temps forts, chute.
     Renvoie {"titre", "legende", "scenes": [...]} ; les scenes sont nettoyees par motion_video.nettoyer_scenario. Les chiffres viennent
@@ -4339,6 +4341,9 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
            "et répartis les numéros pour que chaque photo serve.\n" if nb_photos else "Aucune photo disponible : n'utilise ni scène photo ni scène mosaique.\n")
         + (f"Les photos numéro {', '.join(str(n) for n in ambiance)} sont des photos d'AMBIANCE de banque d'images : ce ne sont PAS des réalisations du client. Utilise-les seulement dans des scènes « photo » "
            "d'accroche ou de conclusion, avec un texte posé dessus ; jamais dans mosaique, avant_apres ni realisation, et ne les présente jamais comme le travail du client.\n" if ambiance else "")
+        + (f"Extraits vidéo réels du client disponibles : {len(videos)} (numérotés de 1 à {len(videos)}, durées : "
+           + ", ".join(f"n°{k} = {d} s" for k, d in enumerate(videos, 1)) + "). Tu ne les vois pas : ne décris jamais ce qu'ils montrent. Utilise CHAQUE extrait une fois, "
+           "avec une scène « video » (champ video = son numéro), comme un temps fort, jamais deux scènes video de suite.\n" if videos else "")
         + ("Le logo du client sera affiché dans la scène marque.\n" if avec_logo else "")
         + f"Ton : {consigne_ton}.\n"
         + (CONSIGNE_STYLE_GOOGLE if style == "google" else "")
@@ -4355,6 +4360,9 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         "- cta : texte (3 à 6 mots), bouton (2 à 4 mots), contact (lignes : site, téléphone ou adresse, UNIQUEMENT ceux fournis), accessoire (facultatif : telephone, calendrier, etoiles, fiche... ; vide sinon).\n"
         "- photo : une photo du client en plein cadre. photo (son numéro), texte (4 à 9 mots posés sur l'image), sous_texte (facultatif).\n"
         "- mosaique : trois photos en cartes. titre (3 à 7 mots), photos (3 numéros).\n"
+        + ("- video : un extrait vidéo du client joué en plein cadre. video (son numéro), texte (facultatif : 3 à 8 mots posés sur la vidéo, vide si les images parlent "
+           "d'elles-mêmes), sous_texte (facultatif). Sa durée est celle de l'extrait.\n" if videos else "")
+        + 
         "- avant_apres : curseur qui révèle la photo « après ». titre, photos (2 numéros : avant puis après), legende (une phrase).\n"
         "- realisation : une réalisation. kicker, titre, sous_texte (la commune), texte (description), photos (1 à 3 numéros).\n"
         "- personnage : un personnage animé qui parle dans une bulle (maximum 3 scènes de ce type, de préférence à la suite). texte (8 à 16 mots, ce qu'il dit), "
@@ -4414,6 +4422,8 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         return {"titre": _nettoyer_texte_genere(donnees.get("titre", "")).replace("\u2014", "-")[:120], "legende": _nettoyer_texte_genere(donnees.get("legende", "")).replace("\u2014", "-")[:1200],
                 "scenes": retenues}
     motion_video.laisser_le_temps_de_lire(scenes)     # l'IA minute souvent trop court : chaque scene dure au moins son temps de lecture
+    nb_videos = len(videos or [])
+    scenes = [s for s in scenes if s["type"] != "video" or 1 <= s.get("video", 0) <= nb_videos]          # garde-fou : jamais de scene video sans extrait
     if not nb_photos:                      # garde-fou : sans photo, jamais de scene photo
         scenes = [s for s in scenes if s["type"] not in ("photo", "mosaique", "avant_apres", "realisation")]
     else:                                  # numeros hors plage : ramenes dans les photos disponibles
