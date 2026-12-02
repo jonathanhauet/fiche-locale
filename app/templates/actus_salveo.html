@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% set page_actuelle = "actus_salveo" %}
+{% block titre %}Actus Salvéo — Fiche Locale{% endblock %}
+{% block contenu %}
+<style>
+  .as-bloc{background:var(--carte);border:1px solid var(--carte-bordure);border-radius:var(--rayon);padding:1.1rem 1.2rem;margin-bottom:1.2rem}
+  .as-bloc h2{margin:0 0 .4rem;font-size:1.1rem}
+  .as-envoi{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;padding:.7rem 0;border-top:1px solid var(--carte-bordure)}
+  .as-envoi>div{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+  .as-envoi small,.as-petit{color:var(--texte-discret);font-size:.85rem}
+  .as-pastille{display:inline-block;padding:.12rem .55rem;border-radius:99px;font-size:.76rem;font-weight:700;background:var(--accent-clair);color:var(--texte)}
+  .as-pastille.ok{background:var(--succes-clair)}
+  .as-pastille.attente{background:var(--attention-clair)}
+  .as-article{border:1px solid var(--carte-bordure);border-radius:var(--rayon);padding:1rem;margin-top:1rem;scroll-margin-top:1rem}
+  .as-article label{display:block;font-weight:600;font-size:.88rem;margin-top:.8rem}
+  .as-article input[type=text]{width:100%}
+  .as-article textarea{min-height:280px;line-height:1.5}
+  .as-images{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.35rem}
+  .as-images label{margin:0;cursor:pointer;width:120px;font-weight:400;font-size:.78rem}
+  .as-images input{position:absolute;opacity:0;pointer-events:none}
+  .as-images span{display:flex;align-items:center;justify-content:center;height:84px;border:3px solid var(--carte-bordure);border-radius:var(--rayon-petit);overflow:hidden;background:var(--fond);text-align:center;color:var(--texte)}
+  .as-images img{width:100%;height:100%;object-fit:cover}
+  .as-images input:checked+span{border-color:var(--accent)}
+  .as-images input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+  .as-alertes{background:var(--attention-clair);border:1px solid var(--attention);color:var(--texte);border-radius:var(--rayon-petit);padding:.6rem .9rem;margin:.6rem 0 0;font-size:.88rem}
+  .as-alertes ul{margin:.3rem 0 0;padding-left:1.1rem}
+  .as-date{background:var(--accent-clair);color:var(--texte);border-radius:var(--rayon-petit);padding:.8rem .9rem;margin-top:1rem;display:flex;flex-wrap:wrap;gap:.7rem;align-items:end}
+  .as-date label{margin:0}
+  .as-date input{display:block;margin-top:.25rem}
+  .as-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.8rem}
+  .as-article summary,.as-bloc summary{cursor:pointer}
+  @media(max-width:600px){.as-date>*,.as-actions>*,.as-envoi form,.as-envoi form button{width:100%}.as-date input{width:100%}}
+</style>
+
+<p class="fil-retour"><a href="/">&larr; Retour à la liste des clients</a></p>
+<div class="barre-titre"><h1>Actus Salvéo</h1></div>
+<p class="texte-discret">Choisis une newsletter : l'IA en tire deux articles pour le site de Salvéo. <strong>Rien n'est publié tout seul</strong> : tu relis chaque article et tu choisis sa date. Un article peut attendre aussi longtemps que tu veux.</p>
+
+{% if message %}<div class="{{ 'bandeau-avertissement bandeau-danger' if message[1] else 'bandeau-info' }}" role="status">{{ message[0] }}</div>{% endif %}
+{% if not cle_presente %}<div class="bandeau-avertissement"><strong>À faire : installer la clé Brevo de Salvéo.</strong> Dans Brevo, ouvre « SMTP et API », puis « Clés API », et crée une clé. Colle-la dans Railway : variable <code>SALVEO_BREVO_API_KEY</code>. Ne l'envoie à personne.</div>{% endif %}
+{% if not wordpress_pret %}<div class="bandeau-avertissement"><strong>À faire : relier le site de Salvéo.</strong>
+  {% if client %}<a href="/clients/{{ client.id }}#blog-wordpress">Ouvre sa fiche, rubrique « Blog WordPress »</a> et utilise la connexion en un clic. Adresse du site : <code>https://salveo-forme-detente.fr</code>.{% else %}La fiche client de Salvéo est introuvable.{% endif %}
+  En attendant, tu peux déjà préparer les articles.</div>{% endif %}
+
+{% for n in newsletters %}
+<section class="as-bloc" id="n{{ n.id }}">
+  <h2>{{ n.sujet or n.nom or "Newsletter" }}</h2>
+  <p class="as-petit">{{ n.nom }}{% if n.envoyee_le %} · envoyée le {{ n.envoyee_le }}{% endif %}</p>
+  {% if n.statut == "en_cours" %}<div class="bandeau-info">Lecture en cours, environ une minute. Cette page se mettra à jour seule.</div>
+  {% elif n.statut == "erreur" %}<div class="bandeau-avertissement bandeau-danger">{{ n.message }}</div>
+  {% elif n.message %}<div class="bandeau-avertissement">{{ n.message }}</div>{% endif %}
+
+  {% for a in n.actus %}
+  {% if a.statut == "brouillon" %}
+  <form class="as-article" id="a{{ a.id }}" method="post" action="/actus-salveo/article/{{ a.id }}/enregistrer" data-limite="{{ a.limite }}" data-limite-texte="{{ a.limite_texte }}">
+    <span class="as-pastille attente">À relire</span>
+    {% if a.limite %}<span class="as-pastille">{{ "Date dépassée depuis le" if a.limite_passee else "À publier avant le" }} {{ a.limite_texte }}</span>{% endif %}
+    {% if a.alertes %}<div class="as-alertes"><strong>À vérifier</strong><ul>{% for t in a.alertes %}<li>{{ t }}</li>{% endfor %}</ul></div>{% endif %}
+    <label>Titre <input type="text" name="titre" value="{{ a.titre }}" maxlength="180"></label>
+    <label>Texte <textarea name="texte">{{ a.texte }}</textarea></label>
+    <p class="as-petit">« ## » au début d'une ligne fait un sous-titre. **Deux étoiles** autour d'un mot le mettent en gras.</p>
+    <label>Image</label>
+    <div class="as-images">
+      <label><input type="radio" name="image_url" value="" {% if not a.image_url %}checked{% endif %}><span>Sans image</span></label>
+      {% for i in n.images %}<label title="{{ i.alt }}"><input type="radio" name="image_url" value="{{ i.url }}" {% if i.url == a.image_url %}checked{% endif %}><span><img src="{{ i.url }}" alt="{{ i.alt or 'Image ' ~ loop.index ~ ' de la newsletter' }}" loading="lazy" referrerpolicy="no-referrer"></span></label>{% endfor %}
+    </div>
+    <div class="as-date">
+      <label>Date et heure de publication <input type="datetime-local" name="publier_le" min="{{ date_min }}"></label>
+      <button type="submit" class="bouton" formaction="/actus-salveo/article/{{ a.id }}/programmer" data-programmer {% if not wordpress_pret %}disabled{% endif %}>Valider et programmer</button>
+      {% if not wordpress_pret %}<span class="as-petit">Relie d'abord le site de Salvéo.</span>{% endif %}
+    </div>
+    <div class="as-actions">
+      <button type="submit" class="bouton-secondaire" formnovalidate>Enregistrer le brouillon</button>
+      <button type="submit" class="bouton-secondaire" formnovalidate formaction="/actus-salveo/article/{{ a.id }}/ecarter">Écarter cet article</button>
+    </div>
+  </form>
+  {% else %}
+  <div class="as-article" id="a{{ a.id }}">
+    {% if a.statut == "programme" %}
+      <span class="as-pastille ok">{{ "Paru le" if a.paru else "Programmé pour le" }} {{ a.publier_le }}</span>
+    {% elif a.statut == "ecarte" %}<span class="as-pastille">Écarté</span>
+    {% else %}<span class="as-pastille attente">Envoi {{ "interrompu" if a.bloque else "en cours" }}</span>{% endif %}
+    <strong style="display:block;margin-top:.5rem">{{ a.titre }}</strong>
+    {% if a.bloque %}<p class="as-petit">Regarde d'abord dans WordPress si l'article existe déjà, pour ne pas le créer deux fois.</p>{% endif %}
+    <div class="as-actions">
+      {% if a.statut == "programme" and a.paru and a.lien %}<a class="bouton-secondaire" href="{{ a.lien }}" target="_blank" rel="noopener">Voir l'article</a>{% endif %}
+      {% if a.statut == "programme" and not a.paru %}<form method="post" action="/actus-salveo/article/{{ a.id }}/deprogrammer" onsubmit="return confirm('Annuler la programmation ? L\'article redeviendra un brouillon.')"><button type="submit" class="bouton-secondaire">Annuler la programmation</button></form>{% endif %}
+      {% if a.statut == "ecarte" or a.bloque %}<form method="post" action="/actus-salveo/article/{{ a.id }}/reprendre"><button type="submit" class="bouton-secondaire">Remettre en brouillon</button></form>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% endfor %}
+
+  {% if n.ecartes %}<details style="margin-top:1rem"><summary>Sujets non retenus ({{ n.ecartes|length }})</summary><ul>{% for e in n.ecartes %}<li><strong>{{ e.sujet }}</strong> : {{ e.raison }}</li>{% endfor %}</ul></details>{% endif %}
+  {% if n.refaisable %}<form method="post" action="/actus-salveo/tirer/{{ n.campagne_id }}" style="margin-top:1rem" {% if n.actus %}onsubmit="return confirm('Refaire ? Les articles ci-dessus et tes corrections seront remplacés.')"{% endif %}><button type="submit" class="bouton-secondaire">Refaire avec cette newsletter</button></form>{% endif %}
+</section>
+{% endfor %}
+
+<section class="as-bloc">
+  <h2>Tes derniers envois Brevo</h2>
+  <p class="as-petit">Astuce : écris <strong>ACTUS</strong> dans le nom de la campagne Brevo. Les brouillons seront alors préparés le lendemain matin et tu seras prévenu. Ils t'attendront ici, sans être publiés.</p>
+  <div id="as-envois">{% if cle_presente %}<p class="as-petit">Lecture de Brevo…</p>{% else %}<p class="as-petit">La liste apparaîtra quand la clé Brevo sera installée.</p>{% endif %}</div>
+</section>
+
+<script>
+(function () {
+  var zone = document.getElementById("as-envois");
+  function el(nom, texte, classe) { var e = document.createElement(nom); if (texte) e.textContent = texte; if (classe) e.className = classe; return e; }
+  function cache(nom, valeur) { var i = el("input"); i.type = "hidden"; i.name = nom; i.value = valeur; return i; }
+  if ({{ "true" if cle_presente else "false" }}) {
+    fetch("/actus-salveo/envois").then(function (r) { return r.json(); }).then(function (d) {
+      zone.textContent = "";
+      if (d.erreur) { zone.appendChild(el("div", d.erreur, "bandeau-avertissement bandeau-danger")); return; }
+      if (!d.envois.length) { zone.appendChild(el("p", "Aucun mail envoyé trouvé dans Brevo.", "as-petit")); return; }
+      d.envois.forEach(function (e) {
+        var ligne = el("div", "", "as-envoi"), infos = el("div"), titre = el("strong", e.sujet || e.nom);
+        infos.appendChild(titre); infos.appendChild(el("br"));
+        infos.appendChild(el("small", e.nom + (e.envoyee_le ? " · envoyé le " + e.envoyee_le : "") + " "));
+        if (e.marquee) infos.appendChild(el("span", "ACTUS", "as-pastille"));
+        ligne.appendChild(infos);
+        if (e.lue) { ligne.appendChild(el("span", "Déjà utilisée", "as-pastille ok")); }
+        else {
+          var f = el("form"); f.method = "post"; f.action = "/actus-salveo/tirer/" + e.id;
+          f.appendChild(cache("nom", e.nom)); f.appendChild(cache("sujet", e.sujet));
+          var b = el("button", "Tirer 2 actualités", "bouton"); b.type = "submit"; f.appendChild(b);
+          f.addEventListener("submit", function () { b.disabled = true; b.textContent = "Lecture…"; });
+          ligne.appendChild(f);
+        }
+        zone.appendChild(ligne);
+      });
+    }).catch(function () { zone.textContent = "Impossible de lire la liste. Recharge la page."; });
+  }
+
+  document.querySelectorAll("[data-programmer]").forEach(function (b) {
+    b.addEventListener("click", function (ev) {
+      var f = b.form, d = f.elements.publier_le;
+      d.setCustomValidity(d.value ? "" : "Choisis la date et l'heure de publication.");
+      if (!d.value || !f.reportValidity()) { ev.preventDefault(); d.reportValidity(); return; }
+      var quand = new Date(d.value).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      var texte = "Programmer cet article pour le " + quand + " ?";
+      if (f.dataset.limite && d.value.slice(0, 10) > f.dataset.limite) texte = "Attention : l'article parle d'une date qui sera passée (" + f.dataset.limiteTexte + ").\n\n" + texte;
+      if (!confirm(texte)) ev.preventDefault();
+    });
+  });
+  document.querySelectorAll("input[name=publier_le]").forEach(function (d) { d.addEventListener("input", function () { d.setCustomValidity(""); }); });
+
+  {% if en_cours %}
+  var modifie = false;
+  document.addEventListener("input", function () { modifie = true; });
+  var minuteur = setInterval(function () {
+    fetch("/actus-salveo/etat").then(function (r) { return r.json(); }).then(function (d) {
+      if (d.en_cours) return;
+      clearInterval(minuteur);
+      if (!modifie) location.reload();
+    }).catch(function () {});
+  }, 4000);
+  {% endif %}
+})();
+</script>
+{% endblock %}

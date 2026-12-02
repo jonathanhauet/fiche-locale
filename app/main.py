@@ -132,6 +132,7 @@ from . import (
     pdf_outils,
     pdf_routes,
     compression_media,
+    actus_salveo,
     compression_routes,
     audit_fiche,
     audit_fiche_routes,
@@ -806,6 +807,8 @@ def _purge_archive_quotidienne():
 
 
 planificateur.add_job(_purge_archive_quotidienne, "cron", hour=4, minute=10, timezone="Europe/Brussels", id="purge_archive_creations")
+# Actus Salvéo : prepare les BROUILLONS des newsletters dont le nom contient ACTUS ; ne publie et ne programme rien.
+planificateur.add_job(lambda: actus_salveo.preparer_campagnes_marquees(), "cron", hour=8, minute=20, timezone="Europe/Brussels", id="actus_salveo_brouillons")
 # Suivi GoldUnion : fiches et avis relus chaque nuit, positions naturelles (payantes) une fois par mois.
 planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal), "cron", hour=5, minute=30, timezone="Europe/Brussels", id="suivi_goldunion_fiches")
 planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, seulement_positions=True), "cron", day=1, hour=6, minute=0, timezone="Europe/Brussels", id="suivi_goldunion_positions")
@@ -8499,6 +8502,8 @@ async def lire_pubs_suivi(request: Request, db: Session = Depends(obtenir_sessio
 # --- Outils PDF (voir pdf_outils.py et pdf_routes.py) ----------------------------------------------------------------------------------------------
 app.include_router(pdf_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 app.include_router(compression_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
+# Actus Salvéo : brouillons tires de la newsletter Brevo, programmes seulement par Jonathan (voir actus_salveo.py)
+app.include_router(actus_salveo.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda client: couleur_marque_client(client)))
 app.include_router(pipette_routes.creer_routeur(templates, lambda request: rediriger_si_non_connecte(request)))
 app.include_router(audit_fiche_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 
