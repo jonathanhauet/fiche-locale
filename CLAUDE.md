@@ -4,6 +4,8 @@ Application FastAPI (`app/main.py`) déployée sur Railway : push sur `main` = m
 
 Maquettes de sites clients (décision de Jonathan, 30/11/2026) : servies en aperçu public non indexé sous `/maquettes/<nom>/` (module `app/maquettes.py`, fichiers statiques dans `app/maquettes/<nom>/`, bandeau « maquette » ajouté au vol). Ne pas modifier ces fichiers à la main : ils sont générés depuis le dépôt racine (`sites_clients/<nom>/construire.py`). Première maquette : `poncage-parquet-grenoble` (Stéphane Alcaraz).
 
+Statistiques de Salvéo (décision de Jonathan, 02/12/2026) : page de chiffres Search Console pour Julien, gérant de Salvéo Forme & Détente (Loubens), sur le modèle de Que faire à Royan. Module `app/stats_salveo.py`, gabarit `stats_salveo.html`. Lien secret sans mot de passe `/salveo/<jeton>` (jeton calculé à partir de SECRET_KEY : changer SECRET_KEY change le lien), `/stats-salveo` pour Jonathan connecté (lien à copier, connexion du compte Google de Salvéo, séparée de celle de l'agence). Le vrai site est `salveo-forme-detente.fr` (avec deux tirets) ; `salveo-formedetente.fr` n'existe pas (vérifié le 02/12/2026). Test : `test_stats_salveo.py`.
+
 ## Travailler depuis plusieurs ordinateurs
 Jonathan travaille sur son PC fixe, son portable et claude.ai/code. Dépôt privé github.com/jonathanhauet/fiche-locale.
 - **Au début** : `git pull origin main`. **À la fin de chaque modification vérifiée** : commit sur `main` et `git push origin main`, sans branche ni pull request, sans demander. Si la session cloud est sur une branche `claude/…`, fusionner dans `main` et pousser `main`.

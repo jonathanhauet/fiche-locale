@@ -146,6 +146,7 @@ from . import (
     rapport_pdf,
     recap_mensuel,
     search_console,
+    stats_salveo,
     soldes_api,
     veille_actualite,
     veo_video,
@@ -549,6 +550,7 @@ app.add_middleware(SessionMiddleware, secret_key=CLE_SESSION)
 
 app.mount("/static", StaticFiles(directory=os.path.join(DOSSIER_APP, "static")), name="static")
 app.include_router(suivi_assorh.routeur)          # journal de bord AssoRH pour Franck (page /assorh/<jeton>, API /api/assorh/...)
+app.include_router(stats_salveo.routeur)          # statistiques Search Console de Salvéo (/salveo/<jeton>, /stats-salveo)
 app.include_router(maquettes.routeur)             # maquettes de sites clients, aperçu public non indexé (/maquettes/<nom>/)
 templates = Jinja2Templates(directory=os.path.join(DOSSIER_APP, "templates"))
 
@@ -16987,6 +16989,7 @@ def search_console_connecter(request: Request):
     url_autorisation, state = flow.authorization_url(access_type="offline", prompt="consent")
     request.session["oauth_sc_state"] = state
     request.session["oauth_sc_code_verifier"] = flow.code_verifier
+    request.session.pop("oauth_sc_cible", None)
     return RedirectResponse(url_autorisation)
 
 
@@ -17010,6 +17013,8 @@ def search_console_callback(request: Request, db: Session = Depends(obtenir_sess
     if not flow.credentials.refresh_token:
         return HTMLResponse("Google n'a pas renvoye de jeton durable : recommencez depuis /search-console/connecter.", status_code=400)
 
+    if request.session.pop("oauth_sc_cible", None) == "salveo":            # connexion propre a Salvéo : ne remplace pas celle de l'agence
+        return stats_salveo.retour_connexion(request, db, flow.credentials.refresh_token)
     google_oauth.enregistrer_refresh_token_search_console(db, flow.credentials.refresh_token)
     return RedirectResponse("/google/comptes", status_code=303)
 

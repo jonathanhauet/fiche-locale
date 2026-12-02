@@ -1,0 +1,495 @@
+"""
+Page de statistiques Google de Salvéo Forme & Détente (client, Loubens), sur le modele de l'onglet Statistiques de Que faire a Royan.
+
+- /salveo/<jeton> : page publique sans mot de passe, par lien secret (pour Julien). Le jeton est derive de SECRET_KEY : rien dans le depot.
+- /stats-salveo : la meme page pour Jonathan connecte, avec le lien a partager et la connexion Google.
+
+Source : Search Console seulement. Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
+(ConnexionSalveo, meme adresse de retour /search-console/callback que l'agence). Si elle n'existe pas, celle de l'agence est essayee.
+
+Les chiffres sont gardes en base et relus en arriere-plan au plus toutes les DUREE_CACHE ; une lecture ratee garde les anciens chiffres.
+"""
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import threading
+import unicodedata
+from datetime import date, datetime, timedelta
+from urllib.parse import quote, unquote, urlparse
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request as RequeteGoogle
+from google.oauth2.credentials import Credentials
+from sqlalchemy import Column, DateTime, Integer, String, Text
+from sqlalchemy.orm import Session
+
+from . import google_oauth, search_console
+from .database import Base, SessionLocal, obtenir_session
+
+URL_SITE = "https://salveo-forme-detente.fr/"
+NB_JOURS = 28
+NB_JOURS_QUESTIONS = 90
+DUREE_CACHE = timedelta(hours=12)                 # Google publie ses chiffres une fois par jour
+DELAI_APRES_ERREUR = timedelta(minutes=30)
+DELAI_ACTUALISER = timedelta(minutes=10)          # garde-fou du bouton « Actualiser »
+ENTETES = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+APPAREILS = {"MOBILE": "Téléphone", "DESKTOP": "Ordinateur", "TABLET": "Tablette"}
+JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+# Recherches tapees comme une question (syntaxe RE2 de Google), meme regle que royan_actu/search_console.py
+REGEX_QUESTIONS = (r"(^|\s)((qui|que|quoi|quand|quel|quelle|quels|quelles|où|pourquoi|comment|combien|lequel|laquelle|lesquels|lesquelles|"
+                   r"est-ce|peut-on|faut-il|doit-on|y a-t-il|a quelle heure|à quelle heure)(\s|$)|qu')|\?")
+
+_verrou = threading.Lock()
+_en_cours = threading.Event()
+routeur = APIRouter()
+_templates = Jinja2Templates(directory=os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates"))
+
+
+class ConnexionSalveo(Base):
+    """Compte Google qui a acces a la Search Console de Salvéo (une seule ligne)."""
+
+    __tablename__ = "stats_salveo_connexion"
+
+    id = Column(Integer, primary_key=True)
+    refresh_token = Column(Text, default="")
+    libelle = Column(String, default="")
+
+
+class StatsSalveo(Base):
+    """Derniere lecture des chiffres (une seule ligne)."""
+
+    __tablename__ = "stats_salveo"
+
+    id = Column(Integer, primary_key=True)
+    donnees_json = Column(Text, default="")
+    erreur = Column(Text, default="")
+    maj_le = Column(DateTime, nullable=True)                   # derniere lecture reussie
+    essai_le = Column(DateTime, nullable=True)                 # derniere tentative
+
+
+# ---------- acces
+
+def jeton() -> str:
+    return hmac.new(os.getenv("SECRET_KEY", "").encode(), b"stats-salveo", hashlib.sha256).hexdigest()[:40]
+
+
+def _jeton_valide(valeur: str) -> bool:
+    return bool(os.getenv("SECRET_KEY")) and hmac.compare_digest((valeur or "").encode(), jeton().encode())
+
+
+def _introuvable():
+    return HTMLResponse("Page introuvable.", status_code=404, headers=ENTETES)
+
+
+# ---------- connexion Google
+
+def _identifiants_depuis(refresh_token: str):
+    identifiants = Credentials(
+        token=None, refresh_token=refresh_token, token_uri="https://oauth2.googleapis.com/token",
+        client_id=google_oauth.CLIENT_ID, client_secret=google_oauth.CLIENT_SECRET, scopes=google_oauth.SCOPES_SEARCH_CONSOLE,
+    )
+    identifiants.refresh(RequeteGoogle())
+    return identifiants
+
+
+def site_salveo(identifiants) -> str:
+    """Propriete Search Console de Salvéo visible par ce compte (domaine entier de preference), ou ''."""
+    return search_console.suggerer_site(search_console.lister_sites(identifiants), URL_SITE)
+
+
+def enregistrer_connexion(db: Session, refresh_token: str) -> str:
+    """Garde le compte choisi s'il voit Salvéo. Renvoie '' si c'est bon, sinon le message a afficher (l'ancienne connexion est conservee)."""
+    identifiants = _identifiants_depuis(refresh_token)
+    email = google_oauth._recuperer_email(identifiants.token) or "ce compte"
+    if not site_salveo(identifiants):
+        return f"Le compte {email} ne voit pas Salvéo dans la Search Console. Recommence en choisissant l'autre compte Google."
+    connexion = db.query(ConnexionSalveo).first() or ConnexionSalveo()
+    connexion.refresh_token, connexion.libelle = refresh_token, email
+    db.add(connexion)
+    db.commit()
+    return ""
+
+
+def acces_search_console(db: Session) -> tuple:
+    """(identifiants, propriete). Leve RuntimeError avec une phrase claire si Salvéo n'est pas lisible."""
+    connexion = db.query(ConnexionSalveo).first()
+    if connexion and connexion.refresh_token:
+        compte = connexion.libelle
+        try:
+            identifiants = _identifiants_depuis(connexion.refresh_token)
+        except GoogleAuthError:
+            raise RuntimeError(f"Google ne reconnaît plus l'accès de {compte} : reconnecte le compte Google de Salvéo.")
+    else:
+        compte = "connecté à la plateforme"
+        identifiants = google_oauth.obtenir_identifiants_search_console(db)
+        if not identifiants:
+            raise RuntimeError("Aucun compte Google connecté pour Salvéo.")
+    site = site_salveo(identifiants)
+    if not site:
+        raise RuntimeError(f"Le compte Google {compte} ne voit pas Salvéo dans la Search Console.")
+    return identifiants, site
+
+
+# ---------- lecture Search Console
+
+def _lire(identifiants, site: str, debut: date, fin: date, dimensions: list, limite: int, regex: str = "") -> list:
+    corps = {"startDate": debut.isoformat(), "endDate": fin.isoformat(), "dimensions": dimensions, "rowLimit": limite}
+    if regex:
+        corps["dimensionFilterGroups"] = [{"filters": [{"dimension": "query", "operator": "includingRegex", "expression": regex}]}]
+    return search_console._appeler(identifiants, "POST", f"/sites/{quote(site, safe='')}/searchAnalytics/query", json=corps).get("rows", [])
+
+
+def _ligne(r: dict) -> dict:
+    return {"cle": r["keys"][0], "clics": int(r.get("clicks", 0)), "affichages": int(r.get("impressions", 0)), "position": float(r.get("position", 0))}
+
+
+def _sans_accents(texte: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texte.lower()) if unicodedata.category(c) != "Mn")
+
+
+def est_recherche_marque(requete: str) -> bool:
+    """« salvéo », « salveo loubens », « sal veo », « forme et détente loubens »…"""
+    colle = re.sub(r"[^a-z0-9]", "", _sans_accents(requete))
+    return any(m in colle for m in ("salveo", "salveau", "salvea", "formedetente", "formeetdetente"))
+
+
+def lire(identifiants, site: str, aujourd_hui: date) -> dict:
+    """Tout ce qu'il faut pour la page : 8 lectures chez Google."""
+    rang = aujourd_hui.year * 12 + aujourd_hui.month - 1 - 15                    # premier jour du mois, 15 mois plus tot (Google garde 16 mois)
+    jours = [_ligne(r) for r in _lire(identifiants, site, date(rang // 12, rang % 12 + 1, 1), aujourd_hui, ["date"], 600)]
+    jours.sort(key=lambda j: j["cle"])
+    fin = date.fromisoformat(jours[-1]["cle"]) if jours else aujourd_hui - timedelta(days=search_console.RETARD_DONNEES_JOURS)
+    debut = fin - timedelta(days=NB_JOURS - 1)
+    fin_prec = debut - timedelta(days=1)
+    debut_prec = fin_prec - timedelta(days=NB_JOURS - 1)
+
+    def lignes(dimension, d, f, limite):
+        return [_ligne(r) for r in _lire(identifiants, site, d, f, [dimension], limite)]
+
+    page_de = {}                                               # recherche -> page de Salvéo la plus affichee pour elle
+    for r in _lire(identifiants, site, debut, fin, ["query", "page"], 2000):
+        recherche, page = r["keys"]
+        if r.get("impressions", 0) > page_de.get(recherche, ("", 0))[1]:
+            page_de[recherche] = (page, r.get("impressions", 0))
+    debut_q = fin - timedelta(days=NB_JOURS_QUESTIONS - 1)
+    return {
+        "site": site, "fin": fin.isoformat(), "jours": jours,
+        "requetes": lignes("query", debut, fin, 1000), "requetes_prec": lignes("query", debut_prec, fin_prec, 1000),
+        "pages": lignes("page", debut, fin, 300), "pages_prec": lignes("page", debut_prec, fin_prec, 300),
+        "appareils": lignes("device", debut, fin, 5), "page_de": {q: p for q, (p, _) in page_de.items()},
+        "questions": [_ligne(r) for r in _lire(identifiants, site, debut_q, fin, ["query"], 300, REGEX_QUESTIONS)],
+    }
+
+
+def rafraichir(db: Session, aujourd_hui: date = None) -> str:
+    """Relit la Search Console et garde le resultat. Renvoie '' ou l'erreur (les anciens chiffres restent alors en place)."""
+    with _verrou:
+        _en_cours.set()
+        try:
+            ligne = db.query(StatsSalveo).first() or StatsSalveo()
+            ligne.essai_le = datetime.utcnow()
+            try:
+                identifiants, site = acces_search_console(db)
+                ligne.donnees_json = json.dumps(lire(identifiants, site, aujourd_hui or date.today()), ensure_ascii=False)
+                ligne.maj_le, ligne.erreur = datetime.utcnow(), ""
+            except Exception as erreur:                        # noqa: BLE001 - affichee a Jonathan seulement (/stats-salveo)
+                ligne.erreur = str(erreur)[:500]
+            db.add(ligne)
+            db.commit()
+            return ligne.erreur
+        finally:
+            _en_cours.clear()
+
+
+def _rafraichir_silencieux():
+    db = SessionLocal()
+    try:
+        rafraichir(db)
+    except Exception:                                          # noqa: BLE001 - tache de fond : la page garde l'ancien cache
+        _en_cours.clear()
+    finally:
+        db.close()
+
+
+def relancer_si_perime(db: Session) -> bool:
+    """Lance une relecture en arriere-plan si les chiffres sont vieux. True si une lecture est en cours."""
+    if _en_cours.is_set():
+        return True
+    ligne = db.query(StatsSalveo).first()
+    attente = DELAI_APRES_ERREUR if ligne and ligne.erreur else DUREE_CACHE
+    if ligne and ligne.essai_le and datetime.utcnow() - ligne.essai_le < attente:
+        return False
+    _en_cours.set()
+    threading.Thread(target=_rafraichir_silencieux, daemon=True).start()
+    return True
+
+
+# ---------- mise en forme
+
+def nombre(valeur, decimales: int = 0) -> str:
+    """1 234 (espace fine insecable) ; 3,4 avec une decimale."""
+    return f"{valeur:,.{decimales}f}".replace(",", " ").replace(".", ",")
+
+
+def _jour(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d.day}{'er' if d.day == 1 else ''} {MOIS[d.month - 1]}"
+
+
+def nom_page(url: str) -> str:
+    """« /cours/yoga-doux/ » -> « Cours › Yoga doux »."""
+    chemin = unquote(urlparse(url).path).strip("/")
+    if not chemin:
+        return "Accueil"
+    morceaux = [m.replace("-", " ").replace("_", " ").strip() for m in chemin.split("/")]
+    return " › ".join(m[:1].upper() + m[1:] for m in morceaux if m)
+
+
+def _totaux(jours: list) -> dict:
+    clics, affichages = sum(j["clics"] for j in jours), sum(j["affichages"] for j in jours)
+    return {"clics": clics, "affichages": affichages, "taux": 100 * clics / affichages if affichages else None,
+            "position": sum(j["position"] * j["affichages"] for j in jours) / affichages if affichages else None}
+
+
+def evolution(actuel, avant):
+    """{"texte", "lecture"} ; None si la periode d'avant est vide."""
+    if actuel is None or not avant:
+        return None
+    ecart = round(100 * (actuel - avant) / avant)
+    if not ecart:
+        return {"texte": "= stable", "lecture": "neutre"}
+    return {"texte": f"{'▲ +' if ecart > 0 else '▼ −'}{nombre(abs(ecart))} %", "lecture": "bon" if ecart > 0 else "mauvais"}
+
+
+def _evolution_taux(actuel, avant):
+    if actuel is None or avant is None:
+        return None
+    ecart = round(actuel - avant, 1)
+    if not ecart:
+        return {"texte": "= stable", "lecture": "neutre"}
+    return {"texte": f"{'▲ +' if ecart > 0 else '▼ −'}{nombre(abs(ecart), 1)} point{'s' if abs(ecart) >= 2 else ''}", "lecture": "bon" if ecart > 0 else "mauvais"}
+
+
+def _evolution_position(actuel, avant):
+    """Une position plus basse est meilleure : on le dit avec des mots."""
+    if actuel is None or avant is None:
+        return None
+    ecart = round(avant - actuel, 1)
+    if not ecart:
+        return {"texte": "= stable", "lecture": "neutre"}
+    places = f"{nombre(abs(ecart), 1)} place{'s' if abs(ecart) >= 2 else ''}"
+    return {"texte": f"▲ {places} de mieux", "lecture": "bon"} if ecart > 0 else {"texte": f"▼ {places} de moins bien", "lecture": "mauvais"}
+
+
+def _format(lignes: list, maxi_cle: str = "clics") -> list:
+    maxi = max((l[maxi_cle] for l in lignes), default=0) or 1
+    return [dict(l, clics_txt=nombre(l["clics"]), affichages_txt=nombre(l["affichages"]), position_txt=nombre(l["position"], 1),
+                 taux_txt=f"{nombre(100 * l['clics'] / l['affichages'], 1) if l['affichages'] else '0'} %",
+                 largeur=round(100 * l[maxi_cle] / maxi, 1)) for l in lignes]
+
+
+def _regrouper_pages(lignes: list) -> dict:
+    """Regroupe les variantes d'une meme page (#ancre, ?parametre, www) : cle = nom lisible."""
+    pages = {}
+    for l in lignes:
+        nom = nom_page(l["cle"])
+        p = pages.setdefault(nom, {"cle": nom, "url": l["cle"].split("#")[0].split("?")[0], "clics": 0, "affichages": 0, "somme": 0.0})
+        p["clics"] += l["clics"]
+        p["affichages"] += l["affichages"]
+        p["somme"] += l["position"] * l["affichages"]
+    for p in pages.values():
+        somme = p.pop("somme")
+        p["position"] = somme / p["affichages"] if p["affichages"] else 0.0
+    return pages
+
+
+def _mouvements(actuels: list, avant: list, hausse: bool) -> list:
+    """Plus fortes variations de clics (3 clics d'ecart au moins)."""
+    apres = {l["cle"]: l["clics"] for l in actuels}
+    avant = {l["cle"]: l["clics"] for l in avant}
+    ecarts = [{"cle": c, "avant": avant.get(c, 0), "apres": apres.get(c, 0), "ecart": apres.get(c, 0) - avant.get(c, 0)} for c in {*apres, *avant}]
+    choisis = [x for x in ecarts if (x["ecart"] >= 3 if hausse else x["ecart"] <= -3)]
+    choisis.sort(key=lambda x: (-abs(x["ecart"]), x["cle"]))
+    return [dict(x, ecart_txt=f"{'+' if hausse else '−'}{nombre(abs(x['ecart']))}") for x in choisis[:8]]
+
+
+def _mois(jours: list, fin: date) -> list:
+    """Mois par mois, du plus recent au plus ancien, compare au meme mois de l'an dernier (meme nombre de jours si le mois est en cours)."""
+    par_mois = {}
+    for j in jours:
+        par_mois.setdefault(j["cle"][:7], []).append(j)
+    resultat = []
+    for cle, liste in sorted(par_mois.items(), reverse=True):
+        annee, numero = int(cle[:4]), int(cle[5:])
+        t = _totaux(liste)
+        commence_tard = cle == min(par_mois) and liste[0]["cle"][8:] != "01"
+        en_cours = cle == fin.isoformat()[:7] and (fin + timedelta(days=1)).month == fin.month
+        an_dernier = par_mois.get(f"{annee - 1}-{numero:02d}", [])
+        if en_cours:
+            an_dernier = [j for j in an_dernier if int(j["cle"][8:]) <= fin.day]
+        comparable = bool(an_dernier) and not commence_tard and an_dernier[0]["cle"][8:] == "01"
+        resultat.append({
+            "nom": f"{MOIS[numero - 1].capitalize()} {annee}", "clics": t["clics"], "clics_txt": nombre(t["clics"]),
+            "affichages_txt": nombre(t["affichages"]), "position_txt": nombre(t["position"], 1) if t["position"] else "—",
+            "note": f"jusqu'au {_jour(fin.isoformat())}" if en_cours else ("mois incomplet" if commence_tard else ""),
+            "evo": evolution(t["clics"], sum(j["clics"] for j in an_dernier)) if comparable else None,
+        })
+    maxi = max((m["clics"] for m in resultat), default=0) or 1
+    return [dict(m, largeur=round(100 * m["clics"] / maxi, 1)) for m in resultat]
+
+
+def vue(donnees: dict) -> dict:
+    """Tout ce que le gabarit affiche, deja calcule."""
+    if not donnees:
+        return {}
+    fin, jours = date.fromisoformat(donnees["fin"]), donnees["jours"]
+    par_date = {j["cle"]: j for j in jours}
+    vide = {"clics": 0, "affichages": 0, "position": 0.0}
+
+    def tranche(decalage, nb):
+        dates = [(fin - timedelta(days=decalage + i)).isoformat() for i in range(nb - 1, -1, -1)]
+        return [dict(par_date.get(c, vide), cle=c) for c in dates]
+
+    def mesure(liste):                                         # on ne compare qu'a une periode entierement mesuree
+        return bool(jours) and liste[0]["cle"] >= jours[0]["cle"]
+
+    t28j, p28j, t7j, p7j = tranche(0, NB_JOURS), tranche(NB_JOURS, NB_JOURS), tranche(0, 7), tranche(7, 7)
+    compare = mesure(p28j)
+    t28, t7 = _totaux(t28j), _totaux(t7j)
+    p28, p7 = _totaux(p28j if compare else []), _totaux(p7j if mesure(p7j) else [])
+    appareils = [dict(a, nom=APPAREILS.get(a["cle"].upper(), a["cle"])) for a in sorted(donnees["appareils"], key=lambda a: -a["clics"])]
+    total_app = sum(a["clics"] for a in appareils)
+    mobile = sum(a["clics"] for a in appareils if a["cle"].upper() == "MOBILE")
+    contre = f"par rapport aux {NB_JOURS} jours d'avant"
+    tuiles = [
+        {"valeur": nombre(t7["clics"]), "titre": "clics sur 7 jours", "evo": evolution(t7["clics"], p7["clics"]), "vs": "par rapport aux 7 jours d'avant"},
+        {"valeur": nombre(t28["clics"]), "titre": f"clics sur {NB_JOURS} jours", "evo": evolution(t28["clics"], p28["clics"]), "vs": contre},
+        {"valeur": nombre(t28["affichages"]), "titre": "affichages dans Google", "evo": evolution(t28["affichages"], p28["affichages"]), "vs": contre},
+        {"valeur": f"{nombre(t28['taux'], 1)} %" if t28["taux"] is not None else "—", "titre": "des affichages donnent un clic",
+         "evo": _evolution_taux(t28["taux"], p28["taux"]), "vs": contre},
+        {"valeur": nombre(t28["position"], 1) if t28["position"] else "—", "titre": "position moyenne (1 = tout en haut)",
+         "evo": _evolution_position(t28["position"], p28["position"]), "vs": contre},
+        {"valeur": f"{round(100 * mobile / total_app)} %" if total_app else "—", "titre": "des clics viennent d'un téléphone", "evo": None, "vs": ""},
+    ]
+    maxi = max((j["clics"] for j in t28j), default=0)
+    barres = []
+    for j in t28j:
+        d = date.fromisoformat(j["cle"])
+        barres.append({"hauteur": round(100 * j["clics"] / (maxi or 1), 1), "clics": nombre(j["clics"]), "affichages": nombre(j["affichages"]),
+                       "jour": f"{JOURS[d.weekday()]} {_jour(j['cle'])}", "initiale": JOURS[d.weekday()][:2], "numero": d.day})
+
+    recents = [j for j in tranche(0, 84) if jours and j["cle"] >= jours[0]["cle"]]                                # 12 semaines
+    semaine = []
+    for i, nom in enumerate(JOURS):
+        valeurs = [j["clics"] for j in recents if date.fromisoformat(j["cle"]).weekday() == i]
+        semaine.append({"nom": nom.capitalize(), "moyenne": sum(valeurs) / len(valeurs) if valeurs else 0.0})
+    maxi_s = max(s["moyenne"] for s in semaine)
+    semaine = [dict(s, largeur=round(100 * s["moyenne"] / (maxi_s or 1), 1), txt=nombre(s["moyenne"], 1)) for s in semaine]
+
+    requetes = sorted(donnees["requetes"], key=lambda r: (-r["clics"], -r["affichages"]))
+    marque = [r for r in requetes if est_recherche_marque(r["cle"])]
+    decouverte = [r for r in requetes if not est_recherche_marque(r["cle"])]
+    clics_m, clics_d = sum(r["clics"] for r in marque), sum(r["clics"] for r in decouverte)
+    # a portee : vues souvent, mais juste sous les premieres places (4e a 20e)
+    portee = sorted([r for r in decouverte if 4 <= r["position"] <= 20 and r["affichages"] >= 20], key=lambda r: -r["affichages"])[:15]
+    portee = [dict(r, url=donnees["page_de"].get(r["cle"], ""), page=nom_page(donnees["page_de"][r["cle"]]) if donnees["page_de"].get(r["cle"]) else "")
+              for r in portee]
+    pages, pages_prec = list(_regrouper_pages(donnees["pages"]).values()), list(_regrouper_pages(donnees["pages_prec"]).values())
+    questions = sorted(donnees["questions"], key=lambda q: (-q["affichages"], -q["clics"]))[:20]
+    return {
+        "debut": _jour(t28j[0]["cle"]), "fin": _jour(donnees["fin"]), "vide": not t28["affichages"], "tuiles": tuiles,
+        "barres": barres, "barres_max": nombre(maxi), "semaine": semaine, "compare": compare,
+        "part_marque": round(100 * clics_m / (clics_m + clics_d)) if clics_m + clics_d else None,
+        "clics_marque": nombre(clics_m), "clics_decouverte": nombre(clics_d),
+        "marque": _format(marque[:8]), "decouverte": _format(decouverte[:20]),
+        "portee": _format(portee, "affichages"), "pages": _format(sorted(pages, key=lambda p: (-p["clics"], -p["affichages"]))[:15]),
+        "pages_hausse": _mouvements(pages, pages_prec, True) if compare else [], "pages_baisse": _mouvements(pages, pages_prec, False) if compare else [],
+        "requetes_hausse": _mouvements(requetes, donnees["requetes_prec"], True) if compare else [],
+        "requetes_baisse": _mouvements(requetes, donnees["requetes_prec"], False) if compare else [],
+        "appareils": [dict(a, part=round(100 * a["clics"] / (total_app or 1))) for a in _format(appareils)],
+        "questions": _format(questions, "affichages"), "mois": _mois(jours, fin),
+    }
+
+
+# ---------- pages
+
+def _page(request: Request, db: Session, admin: bool, message: str = ""):
+    en_lecture = relancer_si_perime(db)
+    ligne = db.query(StatsSalveo).first()
+    donnees = json.loads(ligne.donnees_json) if ligne and ligne.donnees_json else {}
+    maj = ""
+    if ligne and ligne.maj_le:
+        local = ligne.maj_le.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Paris"))
+        maj = f"{_jour(local.date().isoformat())} à {local.hour}h{local.minute:02d}"
+    connexion = db.query(ConnexionSalveo).first()
+    return _templates.TemplateResponse(request, "stats_salveo.html", {
+        "v": vue(donnees), "maj": maj, "en_lecture": en_lecture, "admin": admin, "jeton": jeton(), "url_site": URL_SITE, "nb_jours": NB_JOURS,
+        "lien": str(request.url_for("stats_salveo_publique", valeur=jeton())) if admin else "",
+        "compte": connexion.libelle if admin and connexion else "", "erreur": (ligne.erreur if ligne else "") if admin else "",
+        "message": message if admin else "",
+    }, headers=ENTETES)
+
+
+@routeur.get("/salveo/{valeur}", response_class=HTMLResponse, name="stats_salveo_publique")
+def page_publique(valeur: str, request: Request, db: Session = Depends(obtenir_session)):
+    return _page(request, db, admin=False) if _jeton_valide(valeur) else _introuvable()
+
+
+@routeur.get("/salveo/{valeur}/etat")
+def etat(valeur: str):
+    """La page demande ici si la lecture en arriere-plan est finie, pour se recharger toute seule."""
+    if not _jeton_valide(valeur):
+        return _introuvable()
+    return JSONResponse({"en_lecture": _en_cours.is_set()}, headers=ENTETES)
+
+
+@routeur.post("/salveo/{valeur}/actualiser")
+def actualiser(valeur: str, request: Request, db: Session = Depends(obtenir_session)):
+    """Bouton « Actualiser » : relit Google tout de suite, au plus une fois toutes les 10 minutes."""
+    if not _jeton_valide(valeur):
+        return _introuvable()
+    ligne = db.query(StatsSalveo).first()
+    if not _en_cours.is_set() and not (ligne and ligne.essai_le and datetime.utcnow() - ligne.essai_le < DELAI_ACTUALISER):
+        rafraichir(db)
+    return RedirectResponse("/stats-salveo" if request.session.get("user_id") else f"/salveo/{valeur}", status_code=303, headers=ENTETES)
+
+
+@routeur.get("/stats-salveo", response_class=HTMLResponse)
+def page_admin(request: Request, db: Session = Depends(obtenir_session)):
+    if not request.session.get("user_id"):
+        return RedirectResponse("/connexion")
+    return _page(request, db, admin=True, message=request.session.pop("stats_salveo_message", ""))
+
+
+@routeur.get("/stats-salveo/connecter")
+def connecter(request: Request):
+    """Choix du compte Google qui a acces a Salvéo ; le retour passe par /search-console/callback (seule adresse declaree chez Google)."""
+    if not request.session.get("user_id"):
+        return RedirectResponse("/connexion")
+    flow = google_oauth.construire_flow_search_console(str(request.url_for("search_console_callback")))
+    adresse, state = flow.authorization_url(access_type="offline", prompt="select_account consent")
+    request.session["oauth_sc_state"] = state
+    request.session["oauth_sc_code_verifier"] = flow.code_verifier
+    request.session["oauth_sc_cible"] = "salveo"
+    return RedirectResponse(adresse)
+
+
+def retour_connexion(request: Request, db: Session, refresh_token: str):
+    """Suite de /search-console/callback quand la connexion vient de /stats-salveo/connecter."""
+    try:
+        message = enregistrer_connexion(db, refresh_token)
+    except (RuntimeError, GoogleAuthError) as erreur:
+        message = f"Connexion impossible : {erreur}"
+    if not message:
+        rafraichir(db)
+        message = "Compte Google connecté."
+    request.session["stats_salveo_message"] = message[:400]
+    return RedirectResponse("/stats-salveo", status_code=303)

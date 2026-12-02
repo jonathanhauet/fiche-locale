@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Statistiques Google · Salvéo Forme & Détente</title>
+<style>
+:root{--vert:#00534f;--barre:#2f7d75;--or:#d4a84a;--fond:#faf7f0;--ligne:#e4ddc9;--encre:#2d2a24;--gris:#6b6358;--jauge:#f1e9d5;
+  --bon:#1d5a3c;--bon-f:#e2f0e8;--mal:#7f1420;--mal-f:#f8dde0}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--fond);color:var(--encre);font-size:15px;line-height:1.45}
+a{color:var(--vert)}
+h1{font-size:25px;color:var(--vert);margin:0 0 4px;line-height:1.2}
+h2{font-size:20px;color:var(--vert);margin:30px 0 10px}
+h3{font-size:16px;color:var(--vert);margin:0 0 4px}
+.haut{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 20px;background:var(--vert);color:#fff}
+.marque{display:flex;align-items:center;gap:12px;font-weight:700;color:#fff}
+.marque img{height:40px;width:auto;background:#fff;border-radius:8px;padding:4px 8px}
+.marque small{display:block;font-weight:500;font-size:12px;color:#dcebe9}
+.actions{display:flex;gap:8px;align-items:center}
+.actions form{margin:0}
+.maj{font-size:12px;color:#dcebe9;white-space:nowrap}
+.btn{display:inline-block;border:0;border-radius:10px;padding:9px 14px;font:600 14px/1.2 inherit;font-family:inherit;cursor:pointer;background:var(--or);color:#1f2b1c;text-decoration:none;white-space:nowrap}
+.btn:hover{filter:brightness(1.07)}
+.btn.clair{background:#fff;color:var(--vert)}
+.btn[disabled]{opacity:.7;cursor:wait}
+.btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+.cadre{display:grid;grid-template-columns:210px minmax(0,1fr);max-width:1280px;margin:0 auto;gap:24px;padding:24px 20px 60px}
+.menu{position:sticky;top:84px;align-self:start;display:flex;flex-direction:column;gap:4px}
+.menu a{padding:9px 12px;border-radius:10px;color:var(--encre);font-weight:600;text-decoration:none}
+.menu a:hover{background:#fff;color:var(--vert)}
+.carte,.chiffre{background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:14px}
+.carte{padding:16px 18px;margin-bottom:14px;min-width:0}
+.petit{color:var(--gris);font-size:13px;margin:0 0 10px}
+.deux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.deux .carte{margin-bottom:0}
+.deux{margin-bottom:14px}
+.chiffres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.chiffre{padding:16px}
+.chiffre strong{display:block;font-size:32px;line-height:1.1;color:var(--vert);font-variant-numeric:tabular-nums}
+.chiffre span{display:block;color:var(--gris);font-size:13px}
+.chiffre .evo{display:inline-block;margin-top:8px}
+.chiffre .vs{font-size:12px;margin-top:2px}
+.evo{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:#efe9d9;color:#4a4238;white-space:nowrap}
+.chiffre .evo.bon,.evo.bon{background:var(--bon-f);color:var(--bon)}
+.chiffre .evo.mauvais,.evo.mauvais{background:var(--mal-f);color:var(--mal)}
+.barres{display:flex;align-items:flex-end;gap:3px;height:200px;border-bottom:1px solid var(--ligne)}
+.barre{flex:1;height:100%;display:flex;align-items:flex-end;min-width:0;position:relative;cursor:default}
+.barre i{display:block;width:100%;background:var(--barre);border-radius:4px 4px 0 0;min-height:2px}
+.barre:hover i,.barre:focus-visible i{background:var(--vert)}
+.barre:focus-visible{outline:2px solid var(--or)}
+.jours{display:flex;gap:3px;margin-top:4px}
+.jours small{flex:1;min-width:0;font-size:10px;line-height:1.15;text-align:center;color:var(--gris)}
+#bulle{position:fixed;z-index:9;pointer-events:none;background:#1d2b29;color:#fff;border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.35;max-width:220px;display:none}
+.tab{width:100%;border-collapse:collapse;font-size:14px}
+.tab th{text-align:left;color:var(--gris);font-size:12px;font-weight:600;padding:6px 5px;vertical-align:bottom}
+.tab td{padding:7px 5px;border-top:1px solid var(--ligne);overflow-wrap:anywhere;color:var(--encre)}
+.tab .n{text-align:right;white-space:nowrap;width:1%;padding-left:10px;font-variant-numeric:tabular-nums}
+.jauge{position:relative}
+.jauge i{position:absolute;left:0;top:4px;bottom:4px;background:var(--jauge);border-radius:4px}
+.jauge span,.jauge a{position:relative}
+.sous{display:block;font-size:12px;color:var(--gris)}
+.tab td.plus{color:var(--bon);font-weight:700}.tab td.moins{color:var(--mal);font-weight:700}
+.semaine{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.semaine li{display:grid;grid-template-columns:82px 1fr 46px;gap:10px;align-items:center;font-size:14px}
+.semaine b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.semaine i{display:block;height:14px;background:var(--barre);border-radius:0 4px 4px 0;min-width:2px}
+.partage{display:flex;height:16px;gap:2px;margin:6px 0 8px}
+.partage i{display:block;min-width:2px}
+.partage i:first-child{background:var(--vert);border-radius:4px 0 0 4px}.partage i:last-child{background:var(--or);border-radius:0 4px 4px 0}
+.legende{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:0 0 4px;padding:0;list-style:none}
+.legende li::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px;background:var(--vert)}
+.legende li:last-child::before{background:var(--or)}
+.note{background:#fff7e0;color:#4d3a08;border:1px solid #ead396;border-radius:12px;padding:12px 16px;margin:0 0 14px}
+.note.mal{background:var(--mal-f);color:var(--mal);border-color:#e5b3b9}
+.note .btn{margin-top:8px}
+.lien{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.lien input{flex:1;min-width:200px;border:1px solid var(--ligne);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;background:#fff;color:var(--encre)}
+details summary{cursor:pointer;color:var(--vert);font-weight:600;margin-top:12px}
+dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
+.defile{overflow-x:auto}
+@media (max-width:900px){
+  .cadre{grid-template-columns:minmax(0,1fr);padding:12px 12px 50px;gap:10px}
+  .menu{position:static;flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:6px}
+  .menu a{flex:0 0 auto;background:#fff;border:1px solid var(--ligne);padding:8px 11px;font-size:14px}
+  .deux{grid-template-columns:minmax(0,1fr)}
+  .haut{padding:9px 12px}.maj,.marque small,.voir{display:none}
+  .chiffres{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .chiffre{padding:12px}.chiffre strong{font-size:25px}
+  .barres{gap:2px;height:160px}.jours small{font-size:8px}.jours small:nth-child(even){visibility:hidden}.jours{gap:2px}
+}
+@media (max-width:480px){.facultatif{display:none}}
+@media print{.haut,.menu,.admin{display:none}.cadre{display:block}}
+</style>
+</head>
+<body>
+{% macro evo(e) %}{% if e %}<span class="evo {{ e.lecture }}">{{ e.texte }}</span>{% endif %}{% endmacro %}
+{% macro mouvements(liste, titre, colonne, sens) %}
+<div class="carte"><h3>{{ titre }}</h3>
+  {% if not v.compare %}<p class="petit">La comparaison s'affichera quand Google aura deux périodes complètes.</p>
+  {% elif not liste %}<p class="petit">Rien de marquant (moins de 3 clics d'écart).</p>
+  {% else %}<table class="tab"><tr><th>{{ colonne }}</th><th class="n">Avant → après</th><th class="n">Écart</th></tr>
+  {% for m in liste %}<tr><td>{{ m.cle }}</td><td class="n">{{ m.avant }} → {{ m.apres }}</td><td class="n {{ sens }}">{{ m.ecart_txt }}</td></tr>{% endfor %}</table>{% endif %}
+</div>
+{% endmacro %}
+<header class="haut">
+  <div class="marque"><img src="/static/salveo-logo.png" alt="Salvéo Forme & Détente"><span>Statistiques<small>Recherches Google du site</small></span></div>
+  <div class="actions">
+    {% if maj %}<span class="maj">Chiffres lus le {{ maj }}</span>{% endif %}
+    <form method="post" action="/salveo/{{ jeton }}/actualiser" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Lecture…'"><button class="btn">↻ Actualiser</button></form>
+    <a class="btn clair voir" href="{{ url_site }}" target="_blank" rel="noopener">Voir le site ↗</a>
+  </div>
+</header>
+<div class="cadre">
+  <nav class="menu" aria-label="Sections">
+    <a href="#resume">Résumé</a><a href="#recherches">Recherches</a><a href="#progresser">Où progresser</a><a href="#pages">Pages</a>
+    <a href="#tendances">Hausses et baisses</a><a href="#questions">Questions</a><a href="#mois">Mois par mois</a><a href="#lexique">Lexique</a>
+  </nav>
+  <main>
+    {% if admin %}<div class="admin">
+      {% if message %}<p class="note" role="status">{{ message }}</p>{% endif %}
+      {% if erreur %}<div class="note mal"><strong>Lecture impossible.</strong> {{ erreur }}<br><a class="btn" href="/stats-salveo/connecter">Connecter le compte Google de Salvéo</a></div>{% endif %}
+      <div class="carte"><h3>Réglages (visibles par toi seul)</h3>
+        <p class="petit">{% if compte %}Compte Google utilisé : {{ compte }}. <a href="/stats-salveo/connecter">Changer de compte</a>{% else %}Pas encore de compte Google propre à Salvéo. <a href="/stats-salveo/connecter">Connecter un compte</a>{% endif %}</p>
+        <span class="petit">Lien à donner à Julien : il ouvre la page sans mot de passe.</span>
+        <div class="lien"><input id="lien" readonly value="{{ lien }}" aria-label="Lien à partager"><button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('lien').value);this.textContent='Copié'">Copier</button></div>
+      </div></div>{% endif %}
+
+    <h1 id="resume">Statistiques Google de Salvéo</h1>
+    {% if not v %}
+    <p class="note">{% if en_lecture %}Les chiffres sont en cours de lecture. La page va se mettre à jour toute seule.{% else %}Les chiffres ne sont pas encore disponibles.{% endif %}</p>
+    {% else %}
+    <p class="petit">Du {{ v.debut }} au {{ v.fin }}. Google publie ses chiffres avec 2 à 3 jours de retard.</p>
+    {% if v.vide %}<p class="note">Google n'a encore enregistré aucun affichage sur cette période.</p>{% endif %}
+    <div class="chiffres">{% for t in v.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span>{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}</div>{% endfor %}</div>
+
+    <div class="carte"><h3>Clics par jour depuis Google ({{ nb_jours }} jours)</h3>
+      <p class="petit">Jour le plus fort : {{ v.barres_max }} clics. Passez sur une barre (ou touchez-la) pour voir le détail.</p>
+      <div class="barres">{% for b in v.barres %}<div class="barre" tabindex="0" data-bulle="{{ b.jour|capitalize }} : {{ b.clics }} clics, {{ b.affichages }} affichages" aria-label="{{ b.jour }} : {{ b.clics }} clics, {{ b.affichages }} affichages"><i style="height:{{ b.hauteur }}%"></i></div>{% endfor %}</div>
+      <div class="jours" aria-hidden="true">{% for b in v.barres %}<small>{{ b.initiale }}<br>{{ b.numero }}</small>{% endfor %}</div>
+      <details><summary>Voir les chiffres jour par jour</summary><table class="tab"><tr><th>Jour</th><th class="n">Clics</th><th class="n">Affichages</th></tr>{% for b in v.barres|reverse %}<tr><td>{{ b.jour|capitalize }}</td><td class="n">{{ b.clics }}</td><td class="n">{{ b.affichages }}</td></tr>{% endfor %}</table></details>
+    </div>
+    <div class="deux">
+      <div class="carte"><h3>Les jours où l'on cherche le plus Salvéo</h3><p class="petit">Clics en moyenne par jour, sur les 12 dernières semaines.</p>
+        <ul class="semaine">{% for s in v.semaine %}<li><span>{{ s.nom }}</span><span><i style="width:{{ s.largeur }}%"></i></span><b>{{ s.txt }}</b></li>{% endfor %}</ul></div>
+      <div class="carte"><h3>Sur quel appareil</h3><p class="petit">{{ nb_jours }} derniers jours.</p>
+        <table class="tab"><tr><th>Appareil</th><th class="n">Clics</th><th class="n">Part</th></tr>{% for a in v.appareils %}<tr><td class="jauge"><i style="width:{{ a.part }}%"></i><span>{{ a.nom }}</span></td><td class="n">{{ a.clics_txt }}</td><td class="n">{{ a.part }} %</td></tr>{% else %}<tr><td colspan="3">Pas encore de données.</td></tr>{% endfor %}</table></div>
+    </div>
+
+    <h2 id="recherches">Ce que les gens tapent dans Google</h2>
+    {% if v.part_marque is not none %}<div class="carte"><h3>Connaissent-ils déjà Salvéo ?</h3>
+      <div class="partage" role="img" aria-label="{{ v.part_marque }} % des clics avec le nom Salvéo, {{ 100 - v.part_marque }} % sans"><i style="width:{{ v.part_marque }}%"></i><i style="width:{{ 100 - v.part_marque }}%"></i></div>
+      <ul class="legende"><li><strong>{{ v.part_marque }} %</strong> des clics : ils ont tapé le nom Salvéo ({{ v.clics_marque }})</li><li><strong>{{ 100 - v.part_marque }} %</strong> : ils cherchaient une activité et ont trouvé Salvéo ({{ v.clics_decouverte }})</li></ul>
+      <p class="petit" style="margin:6px 0 0">Calculé sur les recherches que Google accepte de détailler. Il cache les plus rares, pour protéger la vie privée.</p></div>{% endif %}
+    {% macro recherches(liste, vide) %}<div class="defile"><table class="tab"><tr><th>Recherche</th><th class="n">Clics</th><th class="n">Affich.</th><th class="n facultatif">Position</th></tr>
+      {% for r in liste %}<tr><td class="jauge"><i style="width:{{ r.largeur }}%"></i><span>{{ r.cle }}</span></td><td class="n">{{ r.clics_txt }}</td><td class="n">{{ r.affichages_txt }}</td><td class="n facultatif">{{ r.position_txt }}</td></tr>{% else %}<tr><td colspan="4">{{ vide }}</td></tr>{% endfor %}</table></div>{% endmacro %}
+    <div class="deux">
+      <div class="carte"><h3>Sans le nom Salvéo</h3><p class="petit">Les gens qui découvrent Salvéo en cherchant une activité.</p>{{ recherches(v.decouverte, "Aucune recherche de ce type pour l'instant.") }}</div>
+      <div class="carte"><h3>Avec le nom Salvéo</h3><p class="petit">Les gens qui connaissent déjà le nom.</p>{{ recherches(v.marque, "Aucune recherche de ce type pour l'instant.") }}</div>
+    </div>
+
+    <h2 id="progresser">Où progresser</h2>
+    <div class="carte"><h3>Recherches à portée de main</h3><p class="petit">Google montre déjà Salvéo pour ces recherches, mais entre la 4ᵉ et la 20ᵉ place. Améliorer la page indiquée peut faire gagner des clics.</p>
+      <div class="defile"><table class="tab"><tr><th>Recherche et page affichée</th><th class="n">Affich.</th><th class="n">Clics</th><th class="n">Position</th></tr>
+      {% for r in v.portee %}<tr><td>{{ r.cle }}{% if r.page %}<a class="sous" href="{{ r.url }}" target="_blank" rel="noopener">{{ r.page }}</a>{% endif %}</td><td class="n">{{ r.affichages_txt }}</td><td class="n">{{ r.clics_txt }}</td><td class="n">{{ r.position_txt }}</td></tr>{% else %}<tr><td colspan="4">Aucune recherche dans ce cas pour l'instant.</td></tr>{% endfor %}</table></div></div>
+
+    <h2 id="pages">Les pages du site</h2>
+    <div class="carte"><h3>Pages qui reçoivent le plus de clics ({{ nb_jours }} jours)</h3>
+      <div class="defile"><table class="tab"><tr><th>Page</th><th class="n">Clics</th><th class="n">Affich.</th><th class="n">Taux de clic</th><th class="n facultatif">Position</th></tr>
+      {% for p in v.pages %}<tr><td class="jauge"><i style="width:{{ p.largeur }}%"></i><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.cle }}</a></td><td class="n">{{ p.clics_txt }}</td><td class="n">{{ p.affichages_txt }}</td><td class="n">{{ p.taux_txt }}</td><td class="n facultatif">{{ p.position_txt }}</td></tr>{% else %}<tr><td colspan="5">Pas encore de données.</td></tr>{% endfor %}</table></div></div>
+
+    <h2 id="tendances">Hausses et baisses</h2>
+    <p class="petit">Clics des {{ nb_jours }} derniers jours, comparés aux {{ nb_jours }} jours d'avant.</p>
+    <div class="deux">{{ mouvements(v.pages_hausse, "Pages en hausse 📈", "Page", "plus") }}{{ mouvements(v.pages_baisse, "Pages en baisse 📉", "Page", "moins") }}</div>
+    <div class="deux">{{ mouvements(v.requetes_hausse, "Recherches en hausse 📈", "Recherche", "plus") }}{{ mouvements(v.requetes_baisse, "Recherches en baisse 📉", "Recherche", "moins") }}</div>
+
+    <h2 id="questions">Questions posées à Google</h2>
+    <div class="carte"><p class="petit">Les recherches tapées comme une question, pour lesquelles Salvéo apparaît (3 derniers mois). De bonnes idées de sujets pour le site.</p>
+      <div class="defile"><table class="tab"><tr><th>Question</th><th class="n">Affich.</th><th class="n">Clics</th><th class="n">Position</th></tr>
+      {% for q in v.questions %}<tr><td class="jauge"><i style="width:{{ q.largeur }}%"></i><span>{{ q.cle }}</span></td><td class="n">{{ q.affichages_txt }}</td><td class="n">{{ q.clics_txt }}</td><td class="n">{{ q.position_txt }}</td></tr>{% else %}<tr><td colspan="4">Aucune question pour l'instant.</td></tr>{% endfor %}</table></div></div>
+
+    <h2 id="mois">Mois par mois</h2>
+    <div class="carte"><p class="petit">« Sur un an » compare au même mois de l'année d'avant. Pour le mois en cours, on compare le même nombre de jours.</p>
+      <div class="defile"><table class="tab"><tr><th>Mois</th><th class="n">Clics</th><th class="n">Sur un an</th><th class="n facultatif">Affich.</th><th class="n facultatif">Position</th></tr>
+      {% for m in v.mois %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.nom }}{% if m.note %}<span class="sous">{{ m.note }}</span>{% endif %}</span></td><td class="n">{{ m.clics_txt }}</td><td class="n">{% if m.evo %}{{ evo(m.evo) }}{% else %}—{% endif %}</td><td class="n facultatif">{{ m.affichages_txt }}</td><td class="n facultatif">{{ m.position_txt }}</td></tr>{% endfor %}</table></div></div>
+    {% endif %}
+
+    <h2 id="lexique">Lexique</h2>
+    <div class="carte"><dl style="margin:0">
+      <dt>Clic</dt><dd>Quelqu'un a cliqué sur le site de Salvéo dans les résultats de Google.</dd>
+      <dt>Affichage</dt><dd>Le site est apparu dans les résultats, avec ou sans clic.</dd>
+      <dt>Taux de clic</dt><dd>Sur 100 affichages, le nombre de clics.</dd>
+      <dt>Position</dt><dd>La place du site dans les résultats. 1 = tout en haut. De 1 à 10 environ, on est sur la première page.</dd>
+    </dl><p class="petit" style="margin:0">Ces chiffres viennent de Google Search Console. Ils ne comptent que les visites venues de Google, pas celles des réseaux sociaux ou des e-mails.</p></div>
+  </main>
+</div>
+<div id="bulle" role="status"></div>
+<script>
+(function(){
+  var bulle=document.getElementById('bulle');
+  function montrer(el){var r=el.getBoundingClientRect();bulle.textContent=el.dataset.bulle;bulle.style.display='block';
+    var l=Math.min(Math.max(8,r.left+r.width/2-bulle.offsetWidth/2),innerWidth-bulle.offsetWidth-8);
+    bulle.style.left=l+'px';bulle.style.top=Math.max(8,r.top-bulle.offsetHeight+6)+'px';}
+  function cacher(){bulle.style.display='none';}
+  document.querySelectorAll('[data-bulle]').forEach(function(el){el.addEventListener('mouseenter',function(){montrer(el)});el.addEventListener('focus',function(){montrer(el)});
+    el.addEventListener('mouseleave',cacher);el.addEventListener('blur',cacher);});
+  addEventListener('scroll',cacher,{passive:true});
+  {% if en_lecture %}var essais=0,t=setInterval(function(){if(++essais>30){clearInterval(t);return;}
+    fetch('/salveo/{{ jeton }}/etat').then(function(r){return r.json()}).then(function(d){if(!d.en_lecture){clearInterval(t);location.reload();}}).catch(function(){});},3000);{% endif %}
+})();
+</script>
+</body>
+</html>
