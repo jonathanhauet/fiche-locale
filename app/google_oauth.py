@@ -104,7 +104,7 @@ def construire_flow_ads(redirect_uri: str, code_verifier: str = None) -> Flow:
     )
 
 
-def construire_flow_search_console(redirect_uri: str, code_verifier: str = None) -> Flow:
+def construire_flow_search_console(redirect_uri: str, code_verifier: str = None, avec_analytics: bool = True) -> Flow:
     if redirect_uri.startswith("http://localhost") or redirect_uri.startswith("http://127.0.0.1"):
         os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
 
@@ -112,7 +112,7 @@ def construire_flow_search_console(redirect_uri: str, code_verifier: str = None)
     # consentement : oauthlib leverait alors « Scope has changed ». La Search Console seule suffit au reste de la plateforme.
     os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
     return Flow.from_client_config(
-        _configuration_client(), scopes=SCOPES_SEARCH_CONSOLE + [SCOPE_ANALYTICS], redirect_uri=redirect_uri, code_verifier=code_verifier
+        _configuration_client(), scopes=SCOPES_SEARCH_CONSOLE + ([SCOPE_ANALYTICS] if avec_analytics else []), redirect_uri=redirect_uri, code_verifier=code_verifier
     )
 
 

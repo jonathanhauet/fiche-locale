@@ -474,7 +474,7 @@ def connecter(request: Request):
     """Choix du compte Google qui a acces a Salvéo ; le retour passe par /search-console/callback (seule adresse declaree chez Google)."""
     if not request.session.get("user_id"):
         return RedirectResponse("/connexion")
-    flow = google_oauth.construire_flow_search_console(str(request.url_for("search_console_callback")))
+    flow = google_oauth.construire_flow_search_console(str(request.url_for("search_console_callback")), avec_analytics=False)      # Analytics = acces sensible, bloque par Google
     adresse, state = flow.authorization_url(access_type="offline", prompt="select_account consent")
     request.session["oauth_sc_state"] = state
     request.session["oauth_sc_code_verifier"] = flow.code_verifier
