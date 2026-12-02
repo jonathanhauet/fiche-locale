@@ -1,11 +1,20 @@
 {# Musique creee par l'IA, adaptee au texte a publier. Parametres (set avant l'include) : mia_select = id du <select> des pistes, mia_texte = nom de la fonction JS qui renvoie le texte, mia_bpm = id du champ tempo (facultatif), mia_ouvert = deplie d'emblee #}
 <details class="musique-ia" id="mia" data-select="{{ mia_select }}" data-texte="{{ mia_texte }}" data-bpm="{{ mia_bpm|default('') }}" {% if mia_ouvert %}open{% endif %}
          style="margin:.6rem 0;padding:.6rem .8rem;border:1px solid var(--bordure, #d0d5dd);border-radius:10px;">
-  <summary style="cursor:pointer;font-weight:600;">🎵 Créer une musique par IA, adaptée à mon texte</summary>
+  <summary style="cursor:pointer;font-weight:600;{% if mia_guide %}display:none;{% endif %}">🎵 Créer une musique par IA, adaptée à mon texte</summary>
+  {% if mia_guide %}
+  <p style="margin:.2rem 0;"><strong>Créer une musique avec l'IA en 3 étapes</strong> (instrumentale, sans voix, gardée ensuite dans ta bibliothèque) :</p>
+  <ol class="texte-discret" style="margin:.2rem 0 .6rem 1.2rem;padding:0;">
+    <li><strong>Proposer</strong> : l'IA lit le texte de ta vidéo (scénario ou brief) et choisit le style qui sert son message. Tu peux tout modifier.</li>
+    <li><strong>Composer</strong> : la musique est créée en 30 secondes à 1 minute, puis tu l'écoutes ici.</li>
+    <li><strong>Utiliser</strong> : si elle te plaît, un clic la choisit pour cette vidéo. Sinon, demande une autre version.</li>
+  </ol>
+  {% else %}
   <p class="texte-discret" style="margin:.4rem 0;">L'IA lit le texte à publier et propose le style de musique qui sert son message. Tu peux tout modifier avant de composer. Musique instrumentale, sans voix, gardée ensuite dans la bibliothèque.</p>
+  {% endif %}
 
   <div class="ligne-champs">
-    <button type="button" class="bouton" id="mia-proposer">✨ Proposer une musique adaptée au texte</button>
+    <button type="button" class="bouton" id="mia-proposer">{% if mia_guide %}1. {% endif %}✨ Proposer une musique adaptée au texte</button>
   </div>
   <p id="mia-resume" class="texte-discret" hidden style="margin:.4rem 0;"></p>
 
@@ -24,7 +33,7 @@
   <textarea id="mia-description" rows="4" maxlength="900" spellcheck="false"></textarea>
 
   <div class="ligne-champs">
-    <button type="button" class="bouton" id="mia-composer">🎶 Composer la musique</button>
+    <button type="button" class="bouton" id="mia-composer">{% if mia_guide %}2. {% endif %}🎶 Composer la musique</button>
     <span class="texte-discret" id="mia-cout"></span>
   </div>
   <p id="mia-statut" class="texte-discret" hidden></p>
@@ -34,7 +43,7 @@
     <p class="texte-discret" id="mia-infos" style="margin:.3rem 0;"></p>
     <div class="ligne-champs">
       <input type="text" id="mia-nom" maxlength="100" placeholder="Nom de la musique" style="flex:1;">
-      <button type="button" class="bouton" id="mia-garder">✅ Garder et utiliser</button>
+      <button type="button" class="bouton" id="mia-garder">{% if mia_guide %}3. ✅ Utiliser cette musique pour la vidéo{% else %}✅ Garder et utiliser{% endif %}</button>
       <button type="button" class="bouton-secondaire" id="mia-refaire">↻ Une autre version</button>
     </div>
   </div>
@@ -142,7 +151,7 @@
       }
       const champBpm = racine.dataset.bpm && $(racine.dataset.bpm);
       if (champBpm && d.piste.bpm) champBpm.value = Math.round(d.piste.bpm);
-      statut("✅ Musique gardée dans la bibliothèque et sélectionnée pour cette vidéo.");
+      statut("✅ Musique gardée dans la bibliothèque et choisie pour cette vidéo.");
     } catch (e) { statut("Erreur réseau.", true); }
     finally { $("mia-garder").disabled = false; }
   });

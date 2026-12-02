@@ -10186,6 +10186,38 @@ async def ajouter_musique(request: Request, nom: str = Form(...), fichier: Uploa
     return RedirectResponse("/musiques", status_code=303)
 
 
+@app.post("/musiques/importer")
+async def importer_musique(request: Request, nom: str = Form(""), fichier: UploadFile = File(...), db: Session = Depends(obtenir_session)):
+    """Ajoute une piste a la bibliotheque depuis la page du motion design (sans quitter la page) : renvoie la piste, avec son tempo si on peut le mesurer."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    extension = fichier.filename.rsplit(".", 1)[-1].lower() if fichier.filename and "." in fichier.filename else ""
+    if extension not in EXTENSIONS_AUDIO_AUTORISEES:
+        return JSONResponse({"erreur": "Format non pris en charge : utilise un fichier MP3, M4A ou WAV."}, status_code=400)
+    octets = await fichier.read()
+    if not octets:
+        return JSONResponse({"erreur": "Fichier vide ou illisible."}, status_code=400)
+    if len(octets) > TAILLE_MAX_AUDIO:
+        return JSONResponse({"erreur": f"Fichier trop volumineux ({len(octets) // (1024 * 1024)} Mo, {TAILLE_MAX_AUDIO // (1024 * 1024)} Mo maximum)."}, status_code=400)
+    try:
+        duree = montage_video.duree_octets_audio(octets)
+    except Exception:
+        return JSONResponse({"erreur": "Ce fichier audio est illisible : essaie un autre MP3, M4A ou WAV."}, status_code=400)
+    try:
+        url = await run_in_threadpool(ovh_upload.envoyer_octets, octets, f"musique-{uuid.uuid4().hex[:10]}.{extension}")
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Échec de l'envoi : {str(erreur)[:160]}"}, status_code=502)
+    try:
+        bpm = await run_in_threadpool(musique_ia.mesurer_bpm, octets)
+    except Exception:
+        bpm = None
+    nom = " ".join((nom or "").split())[:100] or "(sans titre)"
+    piste = models.PisteMusicale(nom=nom, fichier_url=url, duree_secondes=duree, bpm=bpm)
+    db.add(piste)
+    db.commit()
+    return JSONResponse({"ok": True, "piste": {**_piste_en_dict(piste), "url": url}})
+
+
 JOBS_MUSIQUE = {}                            # compositions en cours ou terminees (en memoire) : identifiant -> {"etat", "erreur", "octets", "duree", "bpm", ...}
 HISTORIQUE_MUSIQUES = []                     # horodatages (monotonic) des compositions lancees : plafond horaire, chaque composition etant facturee par Google
 LIMITE_MUSIQUES_PAR_HEURE = 30

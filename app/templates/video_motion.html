@@ -178,17 +178,49 @@
     </div>
     <p id="vm-voix-statut" class="texte-discret" hidden></p>
 
-    <div class="ligne-champs">
-      <div>
-        <label for="vm-musique">Musique (bibliothèque musicale)</label>
-        <select id="vm-musique"><option value="">Aucune, bruitages seulement</option>{% for p in pistes %}<option value="{{ p.id }}" data-bpm="{{ p.bpm|round|int if p.bpm else '' }}">{{ p.nom }}{% if p.source == "ia" %} (IA){% endif %}</option>{% endfor %}</select>
+    <div id="vm-musique-bloc" style="margin:1rem 0;padding:.8rem 1rem;border:1px solid var(--bordure, #d0d5dd);border-radius:10px;">
+      <h3 style="margin:0 0 .2rem;">🎵 Musique de fond</h3>
+      <p class="texte-discret" style="margin:0 0 .6rem;">La musique joue sous toute la vidéo. Les bruitages (impacts, glissements) sont ajoutés dans tous les cas. Choisis d'où vient la musique :</p>
+      <style>.vm-mus-opt{display:flex;flex-direction:row;align-items:flex-start;gap:.5rem;cursor:pointer;margin:0}.vm-mus-opt input{width:auto;flex:none;display:inline-block;margin:.25rem 0 0}</style>
+      <input type="hidden" id="vm-musique-mode" value="aucune">
+      <div role="radiogroup" aria-label="Origine de la musique" style="display:grid;gap:.4rem;">
+        <label class="vm-mus-opt"><input type="radio" name="vm-musique-choix" value="aucune" checked><span><strong>Pas de musique</strong> <span class="texte-discret">: bruitages seulement</span></span></label>
+        <label class="vm-mus-opt"><input type="radio" name="vm-musique-choix" value="biblio"><span><strong>Une musique de ma bibliothèque</strong> <span class="texte-discret">: choisir dans la liste, ou importer un fichier</span></span></label>
+        <label class="vm-mus-opt"><input type="radio" name="vm-musique-choix" value="ia"><span><strong>Créer une musique avec l'IA</strong> <span class="texte-discret">: adaptée au texte de la vidéo, sans voix</span></span></label>
       </div>
-      <div><label for="vm-bpm">Tempo de la piste en BPM (facultatif : les scènes changent sur les temps)</label><input type="number" id="vm-bpm" min="50" max="200" placeholder="Ex : 120"></div>
+
+      <div id="vm-mus-biblio" hidden style="margin-top:.7rem;">
+        <label for="vm-musique">Musique à utiliser</label>
+        <select id="vm-musique"><option value="">{% if pistes %}Choisir dans la liste…{% else %}(bibliothèque vide){% endif %}</option>{% for p in pistes %}<option value="{{ p.id }}" data-bpm="{{ p.bpm|round|int if p.bpm else '' }}" data-url="{{ p.fichier_url }}">{{ p.nom }}{% if p.source == "ia" %} (IA){% endif %}</option>{% endfor %}</select>
+        <audio id="vm-mus-ecoute" controls hidden style="width:100%;max-width:420px;margin-top:.3rem;"></audio>
+        {% if not pistes %}<p class="texte-discret" style="margin:.3rem 0;">Ta bibliothèque est vide : importe un fichier ci-dessous, ou choisis « Créer une musique avec l'IA ».</p>{% endif %}
+        <p style="margin:.7rem 0 .2rem;"><strong>Ajouter ta propre musique à la bibliothèque</strong></p>
+        <p class="texte-discret" style="margin:0 0 .3rem;">Fichier MP3, M4A ou WAV (20 Mo au plus). Vérifie d'abord que tu as le droit de l'utiliser dans une vidéo publiée, par exemple avec la bibliothèque audio YouTube. Elle sera ensuite utilisée pour cette vidéo et gardée pour les suivantes.</p>
+        <div class="ligne-champs">
+          <input type="text" id="vm-mus-nom" maxlength="100" placeholder="Nom de la musique (ex : Ambiance douce)" style="flex:1;">
+          <input type="file" id="vm-mus-fichier" accept="audio/mpeg,audio/mp4,audio/wav,.mp3,.m4a,.wav">
+          <button type="button" class="bouton-secondaire" id="vm-mus-importer">⬆️ Importer et utiliser</button>
+        </div>
+        <p id="vm-mus-import-statut" class="texte-discret" hidden></p>
+      </div>
+
+      <div id="vm-mus-ia" hidden style="margin-top:.7rem;">
+        {% set mia_select = "vm-musique" %}{% set mia_texte = "miaTexteVideo" %}{% set mia_bpm = "vm-bpm" %}{% set mia_ouvert = true %}{% set mia_guide = true %}
+        {% include "_musique_ia.html" %}
+      </div>
+
+      <p id="vm-mus-resume" style="margin:.7rem 0 0;font-weight:600;"></p>
+
+      <details id="vm-mus-avance" style="margin-top:.5rem;">
+        <summary class="texte-discret" style="cursor:pointer;">Réglage avancé : tempo de la musique</summary>
+        <label for="vm-bpm">Tempo en battements par minute (BPM)</label>
+        <input type="number" id="vm-bpm" min="50" max="200" placeholder="Ex : 120" style="max-width:10rem;">
+        <p class="texte-discret" style="margin:.2rem 0;">Se remplit tout seul pour une musique de la bibliothèque ou créée par l'IA. Les changements de scène se calent alors sur les temps. Laisse vide si tu ne le connais pas.</p>
+      </details>
     </div>
-    {% set mia_select = "vm-musique" %}{% set mia_texte = "miaTexteVideo" %}{% set mia_bpm = "vm-bpm" %}
-    {% include "_musique_ia.html" %}
+
     <div class="ligne-champs" id="vm-mixage">
-      <div>
+      <div id="vm-vol-musique-bloc">
         <label for="vm-volume-musique">Volume de la musique : <strong id="vm-volume-musique-valeur">100 %</strong></label>
         <input type="range" id="vm-volume-musique" min="0" max="200" step="10" value="100" style="width:100%">
       </div>
@@ -1472,7 +1504,47 @@
     const curseur = $(id), afficher = () => { $(id + "-valeur").textContent = curseur.value === "0" ? (nom === "musique" ? "coupée" : "coupés") : curseur.value + " %"; };
     curseur.addEventListener("input", afficher); afficher();
   });
-  $("vm-musique").addEventListener("change", () => { const o = $("vm-musique").selectedOptions[0]; if (o && o.dataset.bpm) $("vm-bpm").value = o.dataset.bpm; });
+  // ---------- musique : trois choix clairs (aucune / bibliothèque / IA) ; le <select> « vm-musique » reste la valeur envoyée au rendu
+  const radiosMusique = Array.from(document.querySelectorAll('input[name="vm-musique-choix"]'));
+  const modeMusique = () => $("vm-musique-mode").value || "aucune";
+  const musiqueRetenue = () => (modeMusique() !== "aucune" && $("vm-musique").value) ? $("vm-musique").value : "";
+  function majMusique() {
+    const mode = modeMusique(), liste = $("vm-musique"), option = liste.selectedOptions[0], id = musiqueRetenue();
+    radiosMusique.forEach((r) => { r.checked = r.value === mode; });
+    $("vm-mus-biblio").hidden = mode !== "biblio"; $("vm-mus-ia").hidden = mode !== "ia";
+    $("vm-vol-musique-bloc").hidden = mode === "aucune";
+    const lecteur = $("vm-mus-ecoute"), url = option && option.dataset.url;
+    if (mode === "biblio" && url) { if (lecteur.getAttribute("src") !== url) { lecteur.pause(); lecteur.src = url; } lecteur.hidden = false; }
+    else { lecteur.pause(); lecteur.removeAttribute("src"); lecteur.hidden = true; }
+    const resume = $("vm-mus-resume");
+    if (mode === "aucune") resume.textContent = "Musique retenue : aucune (bruitages seulement).";
+    else if (id) resume.textContent = "✅ Musique retenue : « " + option.textContent.replace(/ \(IA\)$/, "") + " »" + (option.dataset.bpm ? " · " + option.dataset.bpm + " BPM" : "") + ".";
+    else resume.textContent = mode === "biblio" ? "⚠️ Aucune musique choisie pour l'instant : sans choix, la vidéo n'aura que les bruitages." : "⚠️ Aucune musique créée pour l'instant : suis les 3 étapes ci-dessus, sinon la vidéo n'aura que les bruitages.";
+  }
+  function choisirModeMusique(mode) { $("vm-musique-mode").value = mode; majMusique(); }
+  radiosMusique.forEach((r) => r.addEventListener("change", () => { if (r.checked) { choisirModeMusique(r.value); $("vm-musique-mode").dispatchEvent(new Event("change", { bubbles: true })); } }));
+  $("vm-musique").addEventListener("change", () => { const o = $("vm-musique").selectedOptions[0]; if (o && o.dataset.bpm) $("vm-bpm").value = o.dataset.bpm; majMusique(); });
+  function modeMusiqueDepuisBrouillon() { if (!["aucune", "biblio", "ia"].includes($("vm-musique-mode").value)) $("vm-musique-mode").value = $("vm-musique").value ? "biblio" : "aucune"; majMusique(); }
+  // import d'un fichier : ajouté à la bibliothèque, puis choisi pour cette vidéo
+  $("vm-mus-nom").addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+  $("vm-mus-importer").addEventListener("click", async () => {
+    const statutImport = (texte, erreur) => { const z = $("vm-mus-import-statut"); z.textContent = texte || ""; z.hidden = !texte; z.style.color = erreur ? "#c0392b" : ""; };
+    const fichier = $("vm-mus-fichier").files[0];
+    if (!fichier) { statutImport("Choisis d'abord un fichier MP3, M4A ou WAV sur ton ordinateur.", true); return; }
+    const formulaire = new FormData(); formulaire.append("fichier", fichier); formulaire.append("nom", $("vm-mus-nom").value || fichier.name.replace(/\.[^.]+$/, ""));
+    $("vm-mus-importer").disabled = true; statutImport("Envoi en cours...");
+    try {
+      const r = await fetch("/musiques/importer", { method: "POST", body: formulaire }), d = await r.json();
+      if (!r.ok) { statutImport(d.erreur || "Import impossible.", true); return; }
+      const liste = $("vm-musique"), o = document.createElement("option");
+      o.value = d.piste.id; o.textContent = d.piste.nom; o.dataset.bpm = d.piste.bpm ? Math.round(d.piste.bpm) : ""; o.dataset.url = d.piste.url || "";
+      liste.appendChild(o); liste.value = String(d.piste.id); liste.dispatchEvent(new Event("change", { bubbles: true }));
+      $("vm-mus-fichier").value = ""; $("vm-mus-nom").value = "";
+      statutImport("✅ Musique ajoutée à la bibliothèque et choisie pour cette vidéo.");
+    } catch (e) { statutImport("Erreur réseau : réessaie.", true); }
+    finally { $("vm-mus-importer").disabled = false; }
+  });
+  modeMusiqueDepuisBrouillon();
 
   $("vm-scenario").addEventListener("click", async () => {
     const modele = $("vm-modele").value, minimum = { avant_apres: 2, realisation: 1 }[modele] || 0;
@@ -1607,7 +1679,7 @@
       images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), videos: extraitsPourRendu(),
       logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null,
       direction: $("vm-direction").value, rythme: $("vm-rythme").value, anim_texte: $("vm-anim-texte").value, focales: focalesDe(v),
-      musique_id: $("vm-musique").value, bpm: $("vm-bpm").value, volume_musique: Number($("vm-volume-musique").value), volume_bruitages: Number($("vm-volume-bruitages").value), polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) }, extra || {});
+      musique_id: musiqueRetenue(), bpm: $("vm-bpm").value, volume_musique: Number($("vm-volume-musique").value), volume_bruitages: Number($("vm-volume-bruitages").value), polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) }, extra || {});
   }
   // Génère la vidéo i (un seul rendu à la fois côté serveur : en cas d'occupation, on réessaie). Renvoie true si la vidéo est prête.
   async function rendreVideo(i) {
@@ -1673,7 +1745,7 @@
   const CLE_BROUILLON = "vm-brouillon-v1";
   const DUREE_FICHIERS = 5 * 3600 * 1000;         // les fichiers envoyes au serveur (imports, extraits, voix) sont gardes 6 h : au-dela, on ne les reprend pas
   const CHAMPS_BROUILLON = ["vm-client", "vm-nom", "vm-ville", "vm-modele", "vm-brief", "vm-faits", "vm-duree", "vm-format", "vm-ton", "vm-style", "vm-illustrations", "vm-transition",
-                            "vm-forme", "vm-direction", "vm-rythme", "vm-anim-texte", "vm-voix-active", "vm-voix", "vm-voix-perso", "vm-soustitres", "vm-musique", "vm-bpm", "vm-volume-musique", "vm-volume-bruitages",
+                            "vm-forme", "vm-direction", "vm-rythme", "vm-anim-texte", "vm-voix-active", "vm-voix", "vm-voix-perso", "vm-soustitres", "vm-musique-mode", "vm-musique", "vm-bpm", "vm-volume-musique", "vm-volume-bruitages",
                             "vm-couleur1", "vm-couleur2", "vm-logo", "vm-polices", "vm-legende"];
   function lireBrouillon() { try { return JSON.parse(localStorage.getItem(CLE_BROUILLON) || "null"); } catch (e) { return null; } }
   function sauver() {
@@ -1701,6 +1773,7 @@
     $("vm-hex1").value = $("vm-couleur1").value; $("vm-hex2").value = $("vm-couleur2").value;
     $("vm-voix-bloc").hidden = !$("vm-voix-active").checked;
     ["vm-volume-musique", "vm-volume-bruitages"].forEach((id) => $(id).dispatchEvent(new Event("input")));
+    modeMusiqueDepuisBrouillon();
     const aide = AIDES_MODELES[$("vm-modele").value]; $("vm-modele-aide").hidden = !aide; $("vm-modele-aide").textContent = aide || "";
     choix = (b.choix || []).filter((c) => c.type === "google" || !ancien); dessinerChoix();
     extraits = ancien ? [] : (b.extraits || []); dessinerExtraits();
