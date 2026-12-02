@@ -286,7 +286,7 @@ def _evolution_position(actuel, avant):
     if not ecart:
         return {"texte": "= stable", "lecture": "neutre"}
     places = f"{nombre(abs(ecart), 1)} place{'s' if abs(ecart) >= 2 else ''}"
-    return {"texte": f"▲ {places} de mieux", "lecture": "bon"} if ecart > 0 else {"texte": f"▼ {places} de moins bien", "lecture": "mauvais"}
+    return {"texte": f"▲ gain de {places}", "lecture": "bon"} if ecart > 0 else {"texte": f"▼ recul de {places}", "lecture": "mauvais"}
 
 
 def _format(lignes: list, maxi_cle: str = "clics") -> list:
@@ -340,10 +340,90 @@ def _mois(jours: list, fin: date) -> list:
             "nom": f"{MOIS[numero - 1].capitalize()} {annee}", "clics": t["clics"], "clics_txt": nombre(t["clics"]),
             "affichages_txt": nombre(t["affichages"]), "position_txt": nombre(t["position"], 1) if t["position"] else "—",
             "note": f"jusqu'au {_jour(fin.isoformat())}" if en_cours else ("mois incomplet" if commence_tard else ""),
+            "clics_an_dernier": sum(j["clics"] for j in an_dernier),
             "evo": evolution(t["clics"], sum(j["clics"] for j in an_dernier)) if comparable else None,
         })
     maxi = max((m["clics"] for m in resultat), default=0) or 1
     return [dict(m, largeur=round(100 * m["clics"] / maxi, 1)) for m in resultat]
+
+
+def _compare(actuel, avant) -> str:
+    """« 18 % de moins que » ; '' si rien a comparer."""
+    if actuel is None or not avant:
+        return ""
+    ecart = round(100 * (actuel - avant) / avant)
+    return f"{nombre(abs(ecart))} % de {'plus' if ecart > 0 else 'moins'} que" if ecart else "presque autant que"
+
+
+def _s(n: int, mot: str) -> str:
+    """« 1 clic », « 12 clics »."""
+    return f"{nombre(n)} {mot}{'s' if n > 1 else ''}"
+
+
+def _place(position: float) -> str:
+    n = max(1, round(position))
+    return "1re" if n == 1 else f"{n}e"
+
+
+def _en_clair(t28: dict, p28: dict, semaine: list, appareils: list, marque: list, decouverte: list, portee: list, pages: list, listes: dict,
+              questions: list, mois: list) -> dict:
+    """Une phrase simple par section, ecrite avec les chiffres du moment. Une section sans chiffre n'a pas de phrase."""
+    r = {}
+    if t28["clics"]:
+        r["resume"] = (f"En {NB_JOURS} jours, Google a montré Salvéo {nombre(t28['affichages'])} fois et {nombre(t28['clics'])} "
+                       f"clic{'s' if t28['clics'] > 1 else ''} ont amené quelqu'un sur le site : environ 1 clic pour "
+                       f"{nombre(max(1, round(t28['affichages'] / t28['clics'])))} affichages.")
+        ecart = _compare(t28["clics"], p28["clics"])
+        if ecart:
+            r["resume"] += f" C'est {ecart} les {NB_JOURS} jours d'avant ({nombre(p28['clics'])} clics)."
+    fort, calme = max(semaine, key=lambda s: s["moyenne"]), min(semaine, key=lambda s: s["moyenne"])
+    if fort["moyenne"] > calme["moyenne"]:
+        r["semaine"] = (f"Le {fort['nom'].lower()} est le jour le plus fort (environ {nombre(fort['moyenne'])} clics), "
+                        f"le {calme['nom'].lower()} le plus calme (environ {nombre(calme['moyenne'])}).")
+    total_app = sum(a["clics"] for a in appareils)
+    if total_app:
+        dix = round(10 * sum(a["clics"] for a in appareils if a["cle"].upper() == "MOBILE") / total_app)
+        r["appareils"] = f"Environ {dix} clic{'s' if dix > 1 else ''} sur 10 vien{'nent' if dix > 1 else 't'} d'un téléphone."
+    clics_m, clics_d = sum(x["clics"] for x in marque), sum(x["clics"] for x in decouverte)
+    if clics_m + clics_d:
+        part = round(100 * clics_m / (clics_m + clics_d))
+        if part >= 70:
+            r["marque"] = "La plupart des gens connaissaient déjà Salvéo avant de chercher. Google amène encore peu de nouvelles personnes."
+        elif part >= 40:
+            r["marque"] = "Google amène à la fois des gens qui connaissent Salvéo et de nouvelles personnes."
+        else:
+            r["marque"] = "La plupart des gens ne tapent pas le nom Salvéo : Google fait découvrir le club à de nouvelles personnes."
+        if t28["clics"] > clics_m + clics_d:
+            r["detail_marque"] = (f"Google n'a détaillé que {nombre(clics_m + clics_d)} clics sur {nombre(t28['clics'])}. Il cache les recherches "
+                                  "les plus rares pour protéger la vie privée : la vraie répartition peut donc être différente.")
+    if portee:
+        x = portee[0]
+        clics = "personne n'a cliqué" if not x["clics"] else f"il y a eu {_s(x['clics'], 'clic')}"
+        r["portee"] = f"Pour « {x['cle']} », Google a montré Salvéo {nombre(x['affichages'])} fois, vers la {_place(x['position'])} place, et {clics}."
+    vues = [p for p in pages if p["affichages"] >= 100 and p["clics"]]
+    if len(vues) > 1:
+        haut, bas = (f(vues, key=lambda p: p["clics"] / p["affichages"]) for f in (max, min))
+        r["pages"] = (f"Sur 100 affichages, la page « {haut['cle']} » reçoit environ {nombre(100 * haut['clics'] / haut['affichages'])} clics, "
+                      f"et la page « {bas['cle']} » {nombre(100 * bas['clics'] / bas['affichages'], 1)}.")
+    morceaux = []
+    for cle, mot, sens in (("pages_hausse", "la page", "gagne"), ("pages_baisse", "la page", "perd"), ("requetes_hausse", "la recherche", "gagne"), ("requetes_baisse", "la recherche", "perd")):
+        if listes[cle]:
+            x = listes[cle][0]
+            morceaux.append(f"{mot} « {x['cle']} » {sens} {_s(abs(x['ecart']), 'clic')}")
+    if morceaux:
+        phrase = " ; ".join(morceaux)
+        r["mouvements"] = f"Les plus gros changements : {phrase}."
+    if questions:
+        r["questions"] = (f"La question la plus vue est « {questions[0]['cle']} » : {_s(questions[0]['affichages'], 'affichage')} en 3 mois."
+                          + (" C'est peu : ces chiffres donnent surtout des idées de sujets." if questions[0]["affichages"] < 50 else ""))
+    complets = [m for m in mois if not m["note"]]
+    if complets:
+        m = complets[0]
+        r["mois"] = f"Dernier mois complet : {m['nom'].lower()}, avec {_s(m['clics'], 'clic')}."
+        if m["evo"]:
+            ecart = _compare(m["clics"], m["clics_an_dernier"])
+            r["mois"] += f" C'est {ecart} le même mois un an plus tôt ({nombre(m['clics_an_dernier'])})."
+    return r
 
 
 def vue(donnees: dict) -> dict:
@@ -368,16 +448,19 @@ def vue(donnees: dict) -> dict:
     appareils = [dict(a, nom=APPAREILS.get(a["cle"].upper(), a["cle"])) for a in sorted(donnees["appareils"], key=lambda a: -a["clics"])]
     total_app = sum(a["clics"] for a in appareils)
     mobile = sum(a["clics"] for a in appareils if a["cle"].upper() == "MOBILE")
-    contre = f"par rapport aux {NB_JOURS} jours d'avant"
+    avant28, avant7 = f"{NB_JOURS} jours d'avant : ", "7 jours d'avant : "
     tuiles = [
-        {"valeur": nombre(t7["clics"]), "titre": "clics sur 7 jours", "evo": evolution(t7["clics"], p7["clics"]), "vs": "par rapport aux 7 jours d'avant"},
-        {"valeur": nombre(t28["clics"]), "titre": f"clics sur {NB_JOURS} jours", "evo": evolution(t28["clics"], p28["clics"]), "vs": contre},
-        {"valeur": nombre(t28["affichages"]), "titre": "affichages dans Google", "evo": evolution(t28["affichages"], p28["affichages"]), "vs": contre},
-        {"valeur": f"{nombre(t28['taux'], 1)} %" if t28["taux"] is not None else "—", "titre": "des affichages donnent un clic",
-         "evo": _evolution_taux(t28["taux"], p28["taux"]), "vs": contre},
-        {"valeur": nombre(t28["position"], 1) if t28["position"] else "—", "titre": "position moyenne (1 = tout en haut)",
-         "evo": _evolution_position(t28["position"], p28["position"]), "vs": contre},
-        {"valeur": f"{round(100 * mobile / total_app)} %" if total_app else "—", "titre": "des clics viennent d'un téléphone", "evo": None, "vs": ""},
+        {"valeur": nombre(t7["clics"]), "titre": "clics sur 7 jours", "aide": "Arrivées sur le site depuis Google, la dernière semaine mesurée.",
+         "evo": evolution(t7["clics"], p7["clics"]), "vs": avant7 + nombre(p7["clics"])},
+        {"valeur": nombre(t28["clics"]), "titre": f"clics sur {NB_JOURS} jours", "aide": "La même chose sur 4 semaines. C'est le chiffre le plus important.",
+         "evo": evolution(t28["clics"], p28["clics"]), "vs": avant28 + nombre(p28["clics"])},
+        {"valeur": nombre(t28["affichages"]), "titre": "affichages dans Google", "aide": "Nombre de fois où le site est apparu dans les résultats, même sans clic.",
+         "evo": evolution(t28["affichages"], p28["affichages"]), "vs": avant28 + nombre(p28["affichages"])},
+        {"valeur": f"{nombre(t28['taux'], 1)} %" if t28["taux"] is not None else "—", "titre": "taux de clic", "aide": "Sur 100 affichages, le nombre de clics. Plus c'est haut, plus le résultat donne envie.",
+         "evo": _evolution_taux(t28["taux"], p28["taux"]), "vs": avant28 + (f"{nombre(p28['taux'], 1)} %" if p28["taux"] is not None else "—")},
+        {"valeur": nombre(t28["position"], 1) if t28["position"] else "—", "titre": "position moyenne", "aide": "La place du site dans Google. 1 = tout en haut : un petit chiffre est un bon chiffre.",
+         "evo": _evolution_position(t28["position"], p28["position"]), "vs": avant28 + (nombre(p28["position"], 1) if p28["position"] else "—")},
+        {"valeur": f"{round(100 * mobile / total_app)} %" if total_app else "—", "titre": "des clics sur téléphone", "aide": "Le reste vient d'un ordinateur ou d'une tablette.", "evo": None, "vs": ""},
     ]
     maxi = max((j["clics"] for j in t28j), default=0)
     barres = []
@@ -404,18 +487,20 @@ def vue(donnees: dict) -> dict:
               for r in portee]
     pages, pages_prec = list(_regrouper_pages(donnees["pages"]).values()), list(_regrouper_pages(donnees["pages_prec"]).values())
     questions = sorted(donnees["questions"], key=lambda q: (-q["affichages"], -q["clics"]))[:20]
+    listes = {"pages_hausse": _mouvements(pages, pages_prec, True) if compare else [], "pages_baisse": _mouvements(pages, pages_prec, False) if compare else [],
+              "requetes_hausse": _mouvements(requetes, donnees["requetes_prec"], True) if compare else [],
+              "requetes_baisse": _mouvements(requetes, donnees["requetes_prec"], False) if compare else []}
+    mois = _mois(jours, fin)
     return {
+        "clair": _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois), **listes,
         "debut": _jour(t28j[0]["cle"]), "fin": _jour(donnees["fin"]), "vide": not t28["affichages"], "tuiles": tuiles,
         "barres": barres, "barres_max": nombre(maxi), "semaine": semaine, "compare": compare,
         "part_marque": round(100 * clics_m / (clics_m + clics_d)) if clics_m + clics_d else None,
         "clics_marque": nombre(clics_m), "clics_decouverte": nombre(clics_d),
         "marque": _format(marque[:8]), "decouverte": _format(decouverte[:20]),
         "portee": _format(portee, "affichages"), "pages": _format(sorted(pages, key=lambda p: (-p["clics"], -p["affichages"]))[:15]),
-        "pages_hausse": _mouvements(pages, pages_prec, True) if compare else [], "pages_baisse": _mouvements(pages, pages_prec, False) if compare else [],
-        "requetes_hausse": _mouvements(requetes, donnees["requetes_prec"], True) if compare else [],
-        "requetes_baisse": _mouvements(requetes, donnees["requetes_prec"], False) if compare else [],
         "appareils": [dict(a, part=round(100 * a["clics"] / (total_app or 1))) for a in _format(appareils)],
-        "questions": _format(questions, "affichages"), "mois": _mois(jours, fin),
+        "questions": _format(questions, "affichages"), "mois": mois,
     }
 
 
