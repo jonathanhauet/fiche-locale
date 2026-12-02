@@ -11336,6 +11336,30 @@ def video_motion_extrait(identifiant: str, request: Request):
     return FileResponse(chemin, media_type="video/webm" if chemin.endswith(".webm") else "video/mp4")
 
 
+def _extraits_manquants(scenes: list, videos: list) -> list:
+    """Numeros des extraits video que des scenes demandent et que le serveur n'a plus (importes avant un redemarrage, ou trop anciens)."""
+    manquants = []
+    for scene in scenes:
+        numero = scene.get("video") if scene.get("type") == "video" else None
+        if numero and not (1 <= numero <= len(videos) and videos[numero - 1]) and numero not in manquants:
+            manquants.append(numero)
+    return manquants
+
+
+def _message_extraits_manquants(numeros: list) -> str:
+    noms = ", ".join(f"n°{n}" for n in numeros)
+    return (f"L'extrait vidéo {noms} n'est plus sur le serveur (les vidéos importées sont gardées 6 heures et perdues à chaque mise à jour de la plateforme) : "
+            "retirez-le puis réimportez la vidéo avant de générer.")
+
+
+@app.get("/video-motion/extrait/{identifiant}/existe")
+def video_motion_extrait_existe(identifiant: str, request: Request):
+    """La video importee est-elle toujours sur le serveur ? (la page le verifie avant de generer)."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée."}, status_code=401)
+    return JSONResponse({"existe": bool(motion_extraits.chemin(identifiant))})
+
+
 def _extraits_demandes(donnees: dict) -> list:
     """Extraits choisis dans la page (dans l'ordre de leurs numeros) : morceaux prets pour le rendu ; None pour un extrait expire (numerotation gardee)."""
     resultat = []
@@ -11393,7 +11417,8 @@ async def video_motion_apercu_scene(request: Request, db: Session = Depends(obte
         return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
     format_video = donnees.get("format") if donnees.get("format") in motion_video.FORMATS else "vertical"
     scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations"),
-                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)}}
+                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)},
+                **({"focales": donnees["focales"]} if isinstance(donnees.get("focales"), dict) else {})}
     scenes_valides = motion_video.nettoyer_scenario(scenario)
     try:
         index = int(donnees.get("index"))
@@ -11483,7 +11508,8 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
         return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
     format_video = donnees.get("format") if donnees.get("format") in motion_video.FORMATS else "vertical"
     scenario = {"scenes": donnees.get("scenes") or [], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations"),
-                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)}}
+                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)},
+                **({"focales": donnees["focales"]} if isinstance(donnees.get("focales"), dict) else {})}
     valides = motion_video.nettoyer_scenario(scenario)
     if not valides:
         return JSONResponse({"erreur": "Le scénario ne contient aucune scène."}, status_code=400)
@@ -11501,7 +11527,8 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
         if scene_apercu["type"] != "video":
             scene_apercu["duree"] = min(scene_apercu["duree"], DUREE_MAX_APERCU_ANIME)
         scenario = {"scenes": [scene_apercu], "transition": donnees.get("transition"), "illustrations": donnees.get("illustrations"),
-                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)}, "apercu": True}
+                **{cle: donnees.get(cle) for cle in ("direction", "rythme", "anim_texte") if isinstance(donnees.get(cle), str)},
+                **({"focales": donnees["focales"]} if isinstance(donnees.get("focales"), dict) else {}), "apercu": True}
     charte = charte_montage.nettoyer({**charte_montage.lire(db), **{k: v for k, v in (("principale", donnees.get("couleur1")), ("secondaire", donnees.get("couleur2"))) if isinstance(v, str)}})
     sources_images = []
     for brut in (donnees.get("images") or [])[:12]:
@@ -11573,6 +11600,9 @@ async def video_motion_rendre(request: Request, db: Session = Depends(obtenir_se
         return {"url": url, "nom_distant": nom_fichier}
 
     videos = _extraits_demandes(donnees)
+    manquants = _extraits_manquants(scenario["scenes"] if apercu else valides, videos)
+    if manquants:                                                        # jamais de scene « Video » remplacee en silence par un simple mot
+        return JSONResponse({"erreur": _message_extraits_manquants(manquants)}, status_code=410)
     if apercu:                                                           # apercu : un extrait video long est coupe a quelques secondes
         for morceau in videos:
             if morceau and (morceau["fin"] - morceau["debut"]) / (morceau.get("vitesse") or 1) > DUREE_MAX_APERCU_ANIME:

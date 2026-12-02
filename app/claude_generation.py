@@ -4260,8 +4260,10 @@ SCHEMA_SCENARIO_MOTION = {
                 "additionalProperties": False,
             },
         },
+        "focales": {"type": "array", "items": {"type": "object", "properties": {"photo": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}},
+                                               "required": ["photo", "x", "y"], "additionalProperties": False}},
     },
-    "required": ["titre", "legende", "scenes"],
+    "required": ["titre", "legende", "scenes", "focales"],
     "additionalProperties": False,
 }
 
@@ -4520,10 +4522,12 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         + ((f"Photos réelles du client choisies pour cette vidéo : {nb_photos} (numérotées de 1 à {nb_photos}, jointes à la fin de ce message : TU LES VOIS). "
             "Place chaque photo dans la scène où elle illustre le mieux le propos, d'après ce qu'elle montre vraiment (le geste, le lieu, l'équipe, le véhicule, le produit) ; "
             "ne décris jamais que ce que tu vois. Le client les a choisies : UTILISE CHACUNE AU MOINS UNE FOIS, avec des scènes « photo » (une photo), « mosaique » (trois photos) ou "
-            "« fenetre », jamais deux scènes photo de suite.\n" if vignettes else
+            "« fenetre », jamais deux scènes photo de suite. focales : pour CHAQUE photo jointe, le point (x, y, entre 0 et 1, 0,0 étant le coin haut gauche) du sujet à garder dans le cadre "
+            "quand la photo est recadrée : le centre de la tête et des épaules d'une personne (même de dos, de profil ou avec une casquette), sinon le centre de l'objet principal "
+            "(serrure, véhicule, produit) ; plusieurs personnes : le centre du groupe de têtes.\n" if vignettes else
             f"Photos réelles du client disponibles : {nb_photos} (numérotées de 1 à {nb_photos} ; tu ne les vois pas, ne décris donc jamais ce qu'elles montrent). "
-            "Utilise-les avec des scènes « photo » et « mosaique » : jamais deux scènes photo de suite, et répartis les numéros pour que chaque photo serve.\n")
-           if nb_photos else "Aucune photo disponible : n'utilise ni scène photo ni scène mosaique.\n")
+            "Utilise-les avec des scènes « photo » et « mosaique » : jamais deux scènes photo de suite, et répartis les numéros pour que chaque photo serve. focales : liste vide.\n")
+           if nb_photos else "Aucune photo disponible : n'utilise ni scène photo ni scène mosaique. focales : liste vide.\n")
         + (f"Les photos numéro {', '.join(str(n) for n in ambiance)} sont des photos d'AMBIANCE de banque d'images : ce ne sont PAS des réalisations du client. Utilise-les seulement dans des scènes « photo » "
            "d'accroche ou de conclusion, avec un texte posé dessus ; jamais dans mosaique, avant_apres ni realisation, et ne les présente jamais comme le travail du client.\n" if ambiance else "")
         + (f"Extraits vidéo réels du client disponibles : {len(videos)} (numérotés de 1 à {len(videos)}, durées : "
@@ -4663,7 +4667,20 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
         scenes = [{"type": "intro", "duree": 2.6, "nom": marque.get("nom") or nom, "accroche": marque.get("accroche", "")}] + scenes + [{"type": "fin_youtube", "duree": motion_video.DUREE_FIN_YOUTUBE}]
         scenes = motion_video.nettoyer_scenario({"scenes": scenes})
     return {"titre": _nettoyer_texte_genere(donnees.get("titre", "")).replace("\u2014", "-")[:120], "legende": _nettoyer_texte_genere(donnees.get("legende", "")).replace("\u2014", "-")[:1200],
-            "scenes": scenes}
+            "scenes": scenes, "focales": _focales_propres(donnees.get("focales"), nb_photos)}
+
+
+def _focales_propres(brutes, nb_photos: int) -> list:
+    """Points du sujet de chaque photo donnes par l'IA : [{"photo", "x", "y"}] ramenes entre 0 et 1, photos qui existent, une seule entree par photo."""
+    propres = {}
+    for f in brutes if isinstance(brutes, list) else []:
+        try:
+            numero, x, y = int(f["photo"]), float(f["x"]), float(f["y"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if 1 <= numero <= nb_photos:
+            propres[numero] = {"photo": numero, "x": round(max(0.0, min(1.0, x)), 3), "y": round(max(0.0, min(1.0, y)), 3)}
+    return [propres[n] for n in sorted(propres)]
 
 
 # --------------------------------------------------------------------------- suggestions pour la video motion design (a partir du site du client)

@@ -112,19 +112,29 @@ def telecharger_image(url: str, transparente: bool = False, confiance: bool = Fa
     return ouvrir_image(octets, transparente)
 
 
-def recadrer(image: Image.Image, l: int, h: int, zoom: float = 1.0, cx: float = 0.5, cy: float = 0.5) -> Image.Image:
-    """Remplit un cadre l x h avec l'image (recadrage « cover »), avec un zoom et un point de focale (fractions de 0 a 1)."""
+FOCALE_DEFAUT = (0.5, 0.30)             # sans indication : un peu au-dessus du centre (les visages sont plus souvent dans la moitie haute d'une photo)
+
+
+def recadrer(image: Image.Image, l: int, h: int, zoom: float = 1.0, cx: float = None, cy: float = None, focale: tuple = None) -> Image.Image:
+    """
+    Remplit un cadre l x h avec l'image (recadrage « cover »), avec un zoom. focale = (x, y) en fractions de 0 a 1 : le point du sujet (visage, objet principal) autour
+    duquel on recadre, pour ne jamais lui couper la tete. cx, cy (fractions du deplacement possible) l'emportent s'ils sont donnes ; sans rien : le centre.
+    """
     iw, ih = image.size
     echelle = max(l / iw, h / ih) * max(1.0, zoom)
     fw, fh = l / echelle, h / echelle
     fw, fh = min(fw, iw), min(fh, ih)                       # jamais plus grand que l'image (arrondis de calcul)
+    if cx is None:
+        cx = borne((focale[0] * iw - fw / 2) / (iw - fw)) if focale and iw - fw > 1 else 0.5
+    if cy is None:
+        cy = borne((focale[1] * ih - fh / 2) / (ih - fh)) if focale and ih - fh > 1 else 0.5
     x0, y0 = max(0.0, (iw - fw) * borne(cx)), max(0.0, (ih - fh) * borne(cy))
     return image.resize((l, h), Image.BILINEAR, box=(x0, y0, min(iw, x0 + fw), min(ih, y0 + fh)))
 
 
-def carte_photo(image: Image.Image, l: int, h: int, rayon: int, zoom: float = 1.0) -> Image.Image:
-    """Photo recadree dans un cadre aux coins arrondis, avec un fin liseré clair (RGBA)."""
-    carte = recadrer(image, l, h, zoom).convert("RGBA")
+def carte_photo(image: Image.Image, l: int, h: int, rayon: int, zoom: float = 1.0, focale: tuple = None) -> Image.Image:
+    """Photo recadree (autour de son sujet) dans un cadre aux coins arrondis, avec un fin liseré clair (RGBA)."""
+    carte = recadrer(image, l, h, zoom, focale=focale).convert("RGBA")
     masque = Image.new("L", (l, h), 0)
     ImageDraw.Draw(masque).rounded_rectangle((0, 0, l - 1, h - 1), radius=rayon, fill=255)
     carte.putalpha(masque)
@@ -389,6 +399,7 @@ class Contexte:
         self.illustrations = "icones"                  # rendu des illustrations : "icones" (dessinees aux couleurs du client) ou "emoji" (emoji animes de Google)
         self.videos = []                               # extraits video (voir motion_extraits.extrait), numerotes a partir de 1 dans les scenes « video »
         self._lecteurs = {}
+        self.focales = {}                              # numero de photo -> (x, y) du sujet principal, indique par l'IA qui a regarde les photos (voir claude_generation)
         self.indice_scene = 0                          # scene en cours de dessin (la forme du fond change d'une scene a l'autre)
         self.direction, self.decor, self.rythme = "", "forme", RYTHMES["net"]
         self.anim_defaut = self.anim = "lignes"          # animation des titres : celle de la video, ou celle choisie pour la scene en cours
@@ -438,6 +449,13 @@ class Contexte:
             lecteur.fermer()
         self._lecteurs.clear()
 
+    def focale(self, numero) -> tuple:
+        """Point du sujet principal de la photo n (les tetes ne sont jamais coupees), ou un point un peu au-dessus du centre."""
+        try:
+            return self.focales.get(int(numero)) or FOCALE_DEFAUT
+        except (TypeError, ValueError):
+            return FOCALE_DEFAUT
+
     def photo(self, numero) -> Image.Image:
         """Photo n (a partir de 1), ou None si elle n'existe pas."""
         try:
@@ -448,7 +466,7 @@ class Contexte:
     def carte(self, numero, l: int, h: int, rayon: int) -> Image.Image:
         cle = (int(numero), l, h, rayon)
         if cle not in self._cartes:
-            self._cartes[cle] = carte_photo(self.photo(numero), l, h, rayon)
+            self._cartes[cle] = carte_photo(self.photo(numero), l, h, rayon, focale=self.focale(numero))
         return self._cartes[cle]
 
     def degrade_bas(self) -> Image.Image:
@@ -887,7 +905,7 @@ def scene_fenetre(ctx: Contexte, sc: dict, t: float) -> Image.Image:
         opacite = borne(t / 0.35)
         masque = masque.point(lambda v: int(v * opacite))
     photo = ctx.photo(sc.get("photo") or 1)
-    contenu = recadrer(photo, ctx.l, ctx.h, 1.12 - 0.08 * borne(t / duree)) if photo is not None else Image.new("RGB", (ctx.l, ctx.h), ctx.t["accent"])
+    contenu = recadrer(photo, ctx.l, ctx.h, 1.12 - 0.08 * borne(t / duree), focale=ctx.focale(sc.get("photo") or 1)) if photo is not None else Image.new("RGB", (ctx.l, ctx.h), ctx.t["accent"])
     image.paste(contenu.convert("RGB"), (0, 0), masque)
     if sc.get("sous_texte") and ouverture < 0.05:
         img = bloc_texte(sc["sous_texte"], NORMAL, ctx.px(46), ctx.l - 2 * ctx.px(76), ctx.px(150), ctx.t["texte2"], False, True)
@@ -1384,7 +1402,7 @@ def scene_photo(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     if photo is None:
         return scene_hook(ctx, {**sc, "texte": sc.get("texte") or sc.get("sous_texte", "")}, t)
     avance = borne(t / max(0.1, sc.get("duree", 3.0)))
-    image = recadrer(photo, ctx.l, ctx.h, 1.0 + 0.14 * sortie_cubique(avance), 0.42 + 0.16 * avance, 0.5)
+    image = recadrer(photo, ctx.l, ctx.h, 1.0 + 0.14 * sortie_cubique(avance), 0.42 + 0.16 * avance, focale=ctx.focale(sc.get("photo")))
     return texte_sur_image(ctx, image, sc, t)
 
 
@@ -1621,8 +1639,8 @@ def scene_avant_apres(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     boite_x, boite_y = (ctx.l - boite_l) // 2, haut + titre["hauteur"] + ctx.px(36 * e)
     duree = max(2.0, sc.get("duree", 4.5))
     zoom = 1.0 + 0.05 * borne(t / duree)
-    avant = recadrer(ctx.photo(numeros[0]), boite_l, boite_h, zoom)
-    apres = recadrer(ctx.photo(numeros[1]), boite_l, boite_h, zoom)
+    avant = recadrer(ctx.photo(numeros[0]), boite_l, boite_h, zoom, focale=ctx.focale(numeros[0]))
+    apres = recadrer(ctx.photo(numeros[1]), boite_l, boite_h, zoom, focale=ctx.focale(numeros[1]))
     balayage = entree_sortie((t - 1.1) / 1.4)
     x_curseur = int(boite_l * balayage)
     composition = avant.copy()
@@ -3124,6 +3142,13 @@ def preparer_rendu(scenario: dict, charte: dict, format_video: str, marque: str 
     tete = personnage_bd.preparer_pour_rendu(tete_bd) if tete_bd else None
     ctx = Contexte(format_video, charte, marque, ville, images, logo, style if style in STYLES else "", tete, polices)
     ctx.configurer(scenario.get("direction", ""), scenario.get("rythme", ""), scenario.get("anim_texte", ""))
+    focales = scenario.get("focales")
+    if isinstance(focales, dict):                        # {numero de photo: [x, y]} : le sujet de chaque photo (voir claude_generation.generer_scenario_motion)
+        for numero, point in focales.items():
+            try:
+                ctx.focales[int(numero)] = (max(0.0, min(1.0, float(point[0]))), max(0.0, min(1.0, float(point[1]))))
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
     ctx.illustrations = scenario.get("illustrations") if scenario.get("illustrations") in ("icones", "emoji", "aucune") else "icones"
     ctx.videos = videos
     if ctx.illustrations == "emoji":                    # emoji telecharges une fois avant le dessin (repli sur l'icone si l'un manque)

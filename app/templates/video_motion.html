@@ -805,7 +805,7 @@
     const zone = $("vm-extraits"); zone.textContent = "";
     extraits.forEach((e, i) => {
       const carte = document.createElement("div"); carte.className = "vm-extrait";
-      const titre = document.createElement("strong"); titre.textContent = "Extrait " + (i + 1) + (e.source === "fiche" ? " (vidéo de la fiche)" : " (votre vidéo)"); carte.appendChild(titre);
+      const titre = document.createElement("strong"); titre.textContent = "Extrait " + (i + 1) + (e.source === "fiche" ? " (vidéo de la fiche)" : " (votre vidéo)") + (e.manquant ? " ⚠ à réimporter : elle n'est plus sur le serveur" : ""); carte.appendChild(titre);
       const lecteur = document.createElement("video"); lecteur.src = "/video-motion/extrait/" + e.id; lecteur.controls = true; lecteur.muted = !e.son; lecteur.playsInline = true; lecteur.preload = "metadata";
       const cadreLecteur = document.createElement("div"); cadreLecteur.className = "vm-lecteur";
       const calque = document.createElement("div"); calque.className = "vm-calque";
@@ -1128,11 +1128,13 @@
     carte: { texte: ($("vm-ville").value || "Votre ville") + " et alentours", sous_texte: "Nous intervenons près de chez vous", valeur: "", duree: 4.5 },
     fiche: { titre: "Une fiche *complète*", nom: $("vm-nom").value || "Votre entreprise", libelle: "", valeur: "", suffixe: "", items: ["Horaires à jour", "Photos récentes", "Services détaillés", "Réponses aux avis"], duree: 6 },
   });
+  // sujet de chaque photo (tete, objet principal) indique par l'IA qui a regarde les photos : les photos sont recadrees autour sans couper les tetes
+  const focalesDe = (v) => Object.fromEntries(((v && v.focales) || []).map((f) => [f.photo, [f.x, f.y]]));
   const propre = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith("_")));       // les marques de l'interface (couverture...) ne partent pas au serveur
   const indiceCouverture = () => Math.max(0, item().scenes.findIndex((s) => s._couverture));
   const corpsApercu = (i) => JSON.stringify({
     scenes: item().scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), index: i, style: $("vm-style").value,
-    direction: $("vm-direction").value, rythme: $("vm-rythme").value, anim_texte: $("vm-anim-texte").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, client_id: $("vm-client").value,
+    direction: $("vm-direction").value, rythme: $("vm-rythme").value, anim_texte: $("vm-anim-texte").value, focales: focalesDe(item()), transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, client_id: $("vm-client").value,
     format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
     images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), videos: extraitsPourRendu(),
     logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null, polices_charte: $("vm-polices").checked,
@@ -1484,7 +1486,7 @@
       });
       const d = await r.json();
       if (!r.ok) { statut(d.erreur || "Échec de l'écriture du scénario."); return; }
-      serie = [{ titre: d.titre || "", legende: d.legende || "", scenes: d.scenes, id: "", etat: "pret", duree: 0, progression: 0 }]; afficherSerie(0);
+      serie = [{ titre: d.titre || "", legende: d.legende || "", scenes: d.scenes, focales: d.focales || [], id: "", etat: "pret", duree: 0, progression: 0 }]; afficherSerie(0);
       statut("Scénario prêt : relisez-le, corrigez ce qui doit l'être, puis générez la vidéo.");
     } catch (e) { statut("Erreur réseau."); }
     finally { $("vm-scenario").disabled = false; $("vm-spinner").hidden = true; }
@@ -1503,7 +1505,7 @@
       });
       const d = await r.json();
       if (!r.ok) { demanderSite(d); statut(d.site_manquant ? "Le site de ce client n'est pas encore enregistré : indiquez son adresse dans l'étape 2, puis relancez la série." : (d.erreur || "Échec de la préparation de la série.")); return; }
-      serie = d.videos.map((v) => ({ titre: v.titre || (v.idee || {}).titre || "", legende: v.legende || "", scenes: v.scenes, id: "", etat: "pret", duree: 0, progression: 0, sujet: (v.idee || {}).titre || "" }));
+      serie = d.videos.map((v) => ({ titre: v.titre || (v.idee || {}).titre || "", legende: v.legende || "", scenes: v.scenes, focales: v.focales || [], id: "", etat: "pret", duree: 0, progression: 0, sujet: (v.idee || {}).titre || "" }));
       afficherSerie(0);
       statut(serie.length + " vidéos prêtes à relire" + (d.echecs ? " (" + d.echecs + " scénario(s) n'ont pas pu être écrits : relancez la série pour en obtenir d'autres)" : "") + ". Relisez chaque onglet, puis « Générer toutes les vidéos de la série ».");
     } catch (e) { statut("Erreur réseau."); }
@@ -1604,7 +1606,7 @@
     return Object.assign({ scenes: v.scenes.map((s) => propre(s.type === "personnage" ? Object.assign({}, s, { forme: $("vm-forme").value }) : s)), style: $("vm-style").value, transition: $("vm-transition").value, illustrations: $("vm-illustrations").value, voix_off: voixOff(), client_id: $("vm-client").value, titre: v.titre, legende: v.legende, format: $("vm-format").value, nom: $("vm-nom").value, ville: $("vm-ville").value, couleur1: $("vm-couleur1").value, couleur2: $("vm-couleur2").value,
       images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), videos: extraitsPourRendu(),
       logo: ($("vm-logo").checked && logoClient && $("vm-client").value) ? { type: "client", client_id: $("vm-client").value } : null,
-      direction: $("vm-direction").value, rythme: $("vm-rythme").value, anim_texte: $("vm-anim-texte").value,
+      direction: $("vm-direction").value, rythme: $("vm-rythme").value, anim_texte: $("vm-anim-texte").value, focales: focalesDe(v),
       musique_id: $("vm-musique").value, bpm: $("vm-bpm").value, volume_musique: Number($("vm-volume-musique").value), volume_bruitages: Number($("vm-volume-bruitages").value), polices_charte: $("vm-polices").checked, sous_titres: $("vm-voix-active").checked && $("vm-soustitres").checked, couverture: Math.max(0, v.scenes.findIndex((s) => s._couverture)) }, extra || {});
   }
   // Génère la vidéo i (un seul rendu à la fois côté serveur : en cas d'occupation, on réessaie). Renvoie true si la vidéo est prête.
@@ -1638,7 +1640,21 @@
     } catch (e) { v.etat = "erreur"; v.erreur = "Erreur réseau."; return false; }
     finally { dessinerOnglets(); if (i === courant) montrerRendu(); sauver(); }
   }
+  // Les videos importees sont gardees 6 h sur le serveur et perdues a chaque mise a jour : on le verifie AVANT de generer (sinon la scene devient un simple mot)
+  async function extraitsEnPlace(indices) {
+    const numeros = new Set();
+    indices.forEach((i) => (serie[i].scenes || []).forEach((s) => { if (s.type === "video" && extraits[s.video - 1]) numeros.add(s.video); }));
+    const manquants = [];
+    for (const n of numeros) {
+      const e = extraits[n - 1];
+      try { const d = await (await fetch("/video-motion/extrait/" + e.id + "/existe")).json(); e.manquant = !d.existe; } catch (x) { e.manquant = false; }
+      if (e.manquant) manquants.push(n);
+    }
+    if (manquants.length) { dessinerExtraits(); statut("⚠ L'extrait vidéo " + manquants.map((n) => "n°" + n).join(", ") + " n'est plus sur le serveur (les vidéos importées sont perdues à chaque mise à jour) : retirez-le puis réimportez la vidéo avant de générer."); }
+    return !manquants.length;
+  }
   async function lancerRendu(indices) {
+    if (!(await extraitsEnPlace(indices))) return;
     $("vm-rendre").disabled = $("vm-rendre-tout").disabled = true;
     let reussies = 0;
     for (const i of indices) {
@@ -1669,7 +1685,7 @@
       CHAMPS_BROUILLON.forEach((id) => { const el = $(id); if (el) champs[id] = el.type === "checkbox" ? el.checked : el.value; });
       const brouillon = {
         quand: Date.now(), champs: champs, courant: courant,
-        serie: serie.map((v) => ({ titre: v.titre, legende: v.legende, sujet: v.sujet || "", scenes: v.scenes, id: v.etat === "rendu" ? v.id : "", etat: v.etat === "rendu" ? "rendu" : "pret",
+        serie: serie.map((v) => ({ titre: v.titre, legende: v.legende, sujet: v.sujet || "", focales: v.focales || [], scenes: v.scenes, id: v.etat === "rendu" ? v.id : "", etat: v.etat === "rendu" ? "rendu" : "pret",
                                    duree: v.duree || 0, chapitres: v.chapitres || [], couverture_prete: !!v.couverture_prete })),
         choix: choix.filter((c) => c.type === "google" || c.ambiance), extraits: extraits,
       };
