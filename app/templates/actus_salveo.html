@@ -22,6 +22,8 @@
   .as-images img,.as-galerie img{width:100%;height:100%;object-fit:contain}
   .as-images input:checked+span{border-color:var(--accent)}
   .as-images input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+  .as-zoom{position:fixed;z-index:1000;margin:0;padding:6px;background:var(--carte);border:1px solid var(--carte-bordure);border-radius:var(--rayon);box-shadow:0 12px 40px rgba(0,0,0,.35);pointer-events:none}
+  .as-zoom img{display:block;width:min(640px,calc(100vw - 40px));height:auto;max-height:min(70vh,640px);object-fit:contain}
   .as-alertes{background:var(--attention-clair);border:1px solid var(--attention);color:var(--texte);border-radius:var(--rayon-petit);padding:.6rem .9rem;margin:.6rem 0 0;font-size:.88rem}
   .as-alertes ul{margin:.3rem 0 0;padding-left:1.1rem}
   .as-date{background:var(--accent-clair);color:var(--texte);border-radius:var(--rayon-petit);padding:.8rem .9rem;margin-top:1rem;display:flex;flex-wrap:wrap;gap:.7rem;align-items:end}
@@ -71,7 +73,7 @@
     <label>Image</label>
     <div class="as-images">
       <label><input type="radio" name="image_url" value="" {% if not a.image_url %}checked{% endif %}><span>Sans image</span></label>
-      {% for i in n.images %}<label title="{{ i.alt }}"><input type="radio" name="image_url" value="{{ i.url }}" {% if i.url == a.image_url %}checked{% endif %}><span><img src="{{ i.url }}" alt="{{ i.alt or 'Image ' ~ loop.index ~ ' de la newsletter' }}" loading="lazy" referrerpolicy="no-referrer"></span></label>{% endfor %}
+      {% for i in n.images %}<label><input type="radio" name="image_url" value="{{ i.url }}" {% if i.url == a.image_url %}checked{% endif %}><span><img src="{{ i.url }}" alt="{{ i.alt or 'Image ' ~ loop.index ~ ' de la newsletter' }}" loading="lazy" referrerpolicy="no-referrer"></span></label>{% endfor %}
     </div>
     <div class="as-actions">
       <button type="button" class="bouton-secondaire" data-photo="import">📁 Importer une photo</button>
@@ -173,12 +175,46 @@
   });
   document.querySelectorAll("input[name=publier_le]").forEach(function (d) { d.addEventListener("input", function () { d.setCustomValidity(""); }); });
 
+  // --- Grand apercu d'une vignette au survol de la souris (ou au clavier). Rien sur un ecran tactile, ou un appui choisit la photo.
+  var zoom = null, zoomSur = null;
+  function fermerZoom() { if (zoom) zoom.remove(); zoom = zoomSur = null; }
+  function placerZoom() {
+    if (!zoom) return;
+    var r = zoomSur.getBoundingClientRect(), l = zoom.offsetWidth, h = zoom.offsetHeight, marge = 10;
+    var gauche = Math.max(marge, Math.min(r.left + r.width / 2 - l / 2, window.innerWidth - l - marge));
+    var haut = r.top - h - marge;                                                  // au-dessus de la vignette, sinon dessous, sinon au mieux
+    if (haut < marge) haut = r.bottom + marge;
+    if (haut + h > window.innerHeight - marge) haut = Math.max(marge, window.innerHeight - h - marge);
+    zoom.style.left = gauche + "px"; zoom.style.top = haut + "px";
+  }
+  function ouvrirZoom(cible) {
+    var vignetteImage = cible && cible.querySelector("img");
+    if (!vignetteImage || cible === zoomSur) return;
+    fermerZoom();
+    var image = el("img");
+    zoom = el("figure", "", "as-zoom"); zoomSur = cible;
+    image.alt = ""; image.referrerPolicy = "no-referrer";
+    image.onload = placerZoom;
+    image.onerror = function () { image.onerror = null; image.src = vignetteImage.src; };      // grande version indisponible : la miniature
+    image.src = vignetteImage.dataset.grand || vignetteImage.src;
+    zoom.appendChild(image); document.body.appendChild(zoom); placerZoom();
+  }
+  var CIBLES_ZOOM = ".as-images label, .as-galerie button";
+  if (window.matchMedia("(hover: hover)").matches) {
+    document.addEventListener("mouseover", function (e) { var c = e.target.closest(CIBLES_ZOOM); if (c) ouvrirZoom(c); });
+    document.addEventListener("mouseout", function (e) { if (zoomSur && !zoomSur.contains(e.relatedTarget)) fermerZoom(); });
+    document.addEventListener("focusin", function (e) { if (!e.target.matches(":focus-visible")) return; var c = e.target.closest(CIBLES_ZOOM); if (c) ouvrirZoom(c); });
+    document.addEventListener("focusout", fermerZoom);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") fermerZoom(); });
+    window.addEventListener("scroll", fermerZoom, true);
+  }
+
   // --- Photos : importees, prises sur la fiche Google ou creees par l'IA. Rien n'est envoye au site ici.
   var client = {{ (client.id if client else 0)|tojson }};
   function vignette(f, image, choisie) {
     var l = el("label"), i = el("input"), s = el("span"), m = el("img");
     i.type = "radio"; i.name = "image_url"; i.value = image.url; i.checked = choisie;
-    m.src = image.url; m.alt = l.title = image.alt; s.appendChild(m); l.appendChild(i); l.appendChild(s);
+    m.src = image.url; m.alt = image.alt; s.appendChild(m); l.appendChild(i); l.appendChild(s);
     f.querySelector(".as-images").appendChild(l);
   }
   document.querySelectorAll("form.as-article").forEach(function (f) {
@@ -222,8 +258,8 @@
         d.photos.forEach(function (p) {
           if (p.format === "VIDEO") return;
           var b = el("button"), m = el("img");
-          b.type = "button"; b.title = "Choisir cette photo";
-          m.src = p.miniature || p.url; m.alt = "Photo de la fiche Google"; m.loading = "lazy"; m.referrerPolicy = "no-referrer"; b.appendChild(m);
+          b.type = "button"; b.setAttribute("aria-label", "Choisir cette photo");
+          m.dataset.grand = p.url; m.src = p.miniature || p.url;m.alt = "Photo de la fiche Google"; m.loading = "lazy"; m.referrerPolicy = "no-referrer"; b.appendChild(m);
           b.addEventListener("click", function () { var q = new FormData(); q.append("url", p.url); q.append("secours", p.miniature || ""); envoyer("google", q, "Récupération de la photo…"); });
           zone.appendChild(b);
         });
