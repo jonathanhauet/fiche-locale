@@ -12,6 +12,7 @@ import time
 
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types as genai_types
 
 from . import claude_generation, montage_video
 
@@ -21,6 +22,7 @@ load_dotenv(os.path.join(os.path.dirname(DOSSIER_APP), ".env"))
 CLE_GEMINI = os.getenv("GEMINI_API_KEY")
 MODELE_MORCEAU = "lyria-3.5"                       # morceau complet, duree demandee dans la description
 MODELE_CLIP = "lyria-3-clip-preview"               # extrait de 30 secondes
+VERSION_API = "v1beta"                              # l'API « interactions » de Lyria n'existe qu'en v1beta : a preciser, la version par defaut du SDK change selon son numero
 PRIX_MORCEAU, PRIX_CLIP = 0.08, 0.04               # dollars par generation (page tarifs Gemini)
 
 DUREES = {"30": ("30 secondes", 30), "60": ("1 minute", 60), "120": ("2 minutes", 120)}
@@ -157,7 +159,7 @@ def generer(description: str, duree: str = DUREE_DEFAUT) -> bytes:
         raise ValueError("Décris la musique souhaitée (ou clique sur « Proposer une musique adaptée »).")
     duree = _borner(duree, DUREES, DUREE_DEFAUT)
     modele = MODELE_CLIP if duree == "30" else MODELE_MORCEAU
-    client = genai.Client(api_key=CLE_GEMINI)
+    client = genai.Client(api_key=CLE_GEMINI, http_options=genai_types.HttpOptions(api_version=VERSION_API))
     derniere = None
     for tentative in range(2):
         try:
