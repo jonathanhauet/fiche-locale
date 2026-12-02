@@ -693,7 +693,8 @@ def _animer_mot(ctx, image, calque, anim, mot, police_mot, taille_mot, encre, pe
         for j, lettre in enumerate(mot):
             avance_lettre = (t_ligne - (xm - x_ligne) / max(1.0, total) * 0.35 - 0.028 * j) / (duree * 0.8)
             if avance_lettre > 0 and lettre.strip():
-                calque_revele(image, image_texte(lettre, police_mot, taille_mot, encre), int(xm + f.getlength(mot[:j])) - 10, y, hauteur_ligne, ctx.courbe(avance_lettre))
+                lettre_img = image_texte(lettre, police_mot, taille_mot, encre)
+                calque_revele(image, lettre_img, int(xm + f.getlength(mot[:j])) - 10, y, max(hauteur_ligne, lettre_img.size[1]), ctx.courbe(avance_lettre))
         return
     if anim == "glissement":                         # la ligne entiere se devoile de gauche a droite, en glissant un peu
         visible = (x_ligne + total * ctx.courbe(t_ligne / (duree * 1.25))) - (xm - 10)
@@ -715,7 +716,7 @@ def _animer_mot(ctx, image, calque, anim, mot, police_mot, taille_mot, encre, pe
         else:
             coller(image, calque, xm - 10, y - 5)
         return
-    calque_revele(image, calque, xm - 10, y, hauteur_ligne, c)
+    calque_revele(image, calque, xm - 10, y, max(hauteur_ligne, calque.size[1]), c)          # le masque couvre TOUTE la lettre : les queues (g, p, q, y) ne sont jamais rognees
 
 
 def echelle_pour(ctx: Contexte, mesure, zone: float = None, minimum: float = 0.5) -> float:

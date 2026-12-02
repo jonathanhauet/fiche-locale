@@ -4419,6 +4419,31 @@ _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2700-\u27BF\uFE0F\u200D]")
 _CHAMPS_ECRAN = ("texte", "titre", "sous_texte", "accroche", "bouton", "libelle", "kicker", "legende")
 
 
+def ajouter_photos_oubliees(scenes: list, nb_photos: int, ambiance: list = None, nom: str = "") -> list:
+    """
+    Garde-fou : chaque photo choisie par l'utilisateur doit servir au moins une fois. Celles que l'IA a oubliees sont ajoutees avant l'appel a l'action : trois par
+    trois en « mosaique » (photos du client), une par une en « photo » (photos d'ambiance de banque d'images, qui ne servent jamais de realisation).
+    """
+    from . import motion_video
+
+    utilisees = set()
+    for s in scenes:
+        if s.get("photo"):
+            utilisees.add(s["photo"])
+        utilisees.update(s.get("photos") or [])
+    oubliees = [n for n in range(1, nb_photos + 1) if n not in utilisees]
+    if not oubliees:
+        return scenes
+    ambiance = set(ambiance or [])
+    propres = [n for n in oubliees if n not in ambiance]
+    ajoutees = [{"type": "photo", "photo": n, "duree": 3.0} for n in oubliees if n in ambiance]
+    while propres:
+        groupe, propres = (propres[:3], propres[3:]) if len(propres) not in (4,) else (propres[:2], propres[2:])
+        ajoutees.append({"type": "mosaique", "titre": "En images", "photos": groupe, "duree": 3.5} if len(groupe) >= 2 else {"type": "photo", "photo": groupe[0], "duree": 3.0})
+    place = next((i for i in range(len(scenes) - 1, -1, -1) if scenes[i]["type"] == "cta"), len(scenes))
+    return motion_video.nettoyer_scenario({"scenes": scenes[:place] + ajoutees + scenes[place:]})
+
+
 def adoucir_codes_ia(scenes: list) -> list:
     """
     Filet de securite contre les codes des videos generees, apres l'IA : pas de point d'exclamation ni d'emoji a l'ecran (la voix off garde un
@@ -4458,7 +4483,7 @@ def adoucir_codes_ia(scenes: list) -> list:
 
 def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: str = "", contenu_site: str = "", ton: str = "dynamique", duree_cible: int = 30,
                             nb_photos: int = 0, avec_logo: bool = False, modele: str = "libre", style: str = "", voix_off: bool = False, photos_ambiance: list = None,
-                            videos: list = None) -> dict:
+                            videos: list = None, vignettes: list = None) -> dict:
     """
     Scenario d'une video de motion design (sans tournage) pour un client, rendue par motion_video.py : accroche, revelation, 2 a 3 temps forts, chute.
     Renvoie {"titre", "legende", "scenes": [...]} ; les scenes sont nettoyees par motion_video.nettoyer_scenario. Les chiffres viennent
@@ -4492,9 +4517,13 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
            "dans l'ordre du texte, avec ses propres mots quand ils sont percutants.\n\n" if len(brief) > 1500 else "")
         + (f"Faits vérifiés que tu peux utiliser (seuls chiffres autorisés) :\n{faits}\n\n" if faits else "Aucun chiffre n'est fourni : n'utilise AUCUNE scène « chiffre » et n'invente aucun chiffre.\n\n")
         + (f"Extrait du site du client (pour comprendre son activité et son vocabulaire) :\n{(contenu_site or '')[:3500]}\n\n" if contenu_site else "")
-        + (f"Photos réelles du client disponibles : {nb_photos} (numérotées de 1 à {nb_photos} ; tu ne les vois pas, ne décris donc jamais ce qu'elles montrent). "
-           "Utilise-les avec des scènes « photo » et « mosaique » : jamais deux scènes photo de suite, au plus 3 scènes photo ou mosaïque en tout, "
-           "et répartis les numéros pour que chaque photo serve.\n" if nb_photos else "Aucune photo disponible : n'utilise ni scène photo ni scène mosaique.\n")
+        + ((f"Photos réelles du client choisies pour cette vidéo : {nb_photos} (numérotées de 1 à {nb_photos}, jointes à la fin de ce message : TU LES VOIS). "
+            "Place chaque photo dans la scène où elle illustre le mieux le propos, d'après ce qu'elle montre vraiment (le geste, le lieu, l'équipe, le véhicule, le produit) ; "
+            "ne décris jamais que ce que tu vois. Le client les a choisies : UTILISE CHACUNE AU MOINS UNE FOIS, avec des scènes « photo » (une photo), « mosaique » (trois photos) ou "
+            "« fenetre », jamais deux scènes photo de suite.\n" if vignettes else
+            f"Photos réelles du client disponibles : {nb_photos} (numérotées de 1 à {nb_photos} ; tu ne les vois pas, ne décris donc jamais ce qu'elles montrent). "
+            "Utilise-les avec des scènes « photo » et « mosaique » : jamais deux scènes photo de suite, et répartis les numéros pour que chaque photo serve.\n")
+           if nb_photos else "Aucune photo disponible : n'utilise ni scène photo ni scène mosaique.\n")
         + (f"Les photos numéro {', '.join(str(n) for n in ambiance)} sont des photos d'AMBIANCE de banque d'images : ce ne sont PAS des réalisations du client. Utilise-les seulement dans des scènes « photo » "
            "d'accroche ou de conclusion, avec un texte posé dessus ; jamais dans mosaique, avant_apres ni realisation, et ne les présente jamais comme le travail du client.\n" if ambiance else "")
         + (f"Extraits vidéo réels du client disponibles : {len(videos)} (numérotés de 1 à {len(videos)}, durées : "
@@ -4572,7 +4601,8 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
     reponse = client.messages.create(
         model=MODELE_CLAUDE, max_tokens=16000 if youtube else 4000, thinking={"type": "disabled"},
         output_config={"format": {"type": "json_schema", "schema": SCHEMA_SCENARIO_MOTION}},
-        messages=[{"role": "user", "content": prompt}],
+        messages=[{"role": "user", "content": prompt if not vignettes else [{"type": "text", "text": prompt}] + [
+            bloc for k, v in enumerate(vignettes, 1) for bloc in ({"type": "text", "text": f"Photo {k} :"}, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": v}})]}],
     )
     bloc = next((b.text for b in reponse.content if b.type == "text"), None)
     if not bloc:
@@ -4625,6 +4655,8 @@ def generer_scenario_motion(nom: str, ville: str = "", brief: str = "", faits: s
             scenes = [sc for sc in scenes if sc["type"] not in minimum or len(sc.get("photos", [])) >= minimum[sc["type"]]]
     if not scenes:
         raise RuntimeError("L'IA n'a renvoye aucune scene exploitable.")
+    if nb_photos and not structure:
+        scenes = ajouter_photos_oubliees(scenes, nb_photos, ambiance, nom)
     if youtube:                            # habillage YouTube : intro de marque au debut, ecran de fin de 20 s apres la conclusion
         marque = next((s for s in scenes if s["type"] == "marque"), {})
         scenes = [s for s in scenes if s["type"] not in ("intro", "fin_youtube")][:motion_video.MAX_SCENES - 2]

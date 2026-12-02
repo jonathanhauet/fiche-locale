@@ -1480,7 +1480,7 @@
     try {
       const r = await fetch("/video-motion/scenario", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ client_id: $("vm-client").value, nom: $("vm-nom").value, ville: $("vm-ville").value, brief: $("vm-brief").value, faits: $("vm-faits").value, ton: $("vm-ton").value, duree: $("vm-duree").value, nb_photos: choix.length, durees_videos: extraits.map((e) => dureeEcran(e)), photos_ambiance: photosAmbiance(), avec_logo: !!($("vm-logo").checked && logoClient), modele: modele, style: $("vm-style").value, voix_off: $("vm-voix-active").checked }),
+        body: JSON.stringify({ client_id: $("vm-client").value, nom: $("vm-nom").value, ville: $("vm-ville").value, brief: $("vm-brief").value, faits: $("vm-faits").value, ton: $("vm-ton").value, duree: $("vm-duree").value, nb_photos: choix.length, images: choix.map((c) => (c.type === "google" ? { type: "google", url: c.url } : { type: "import", id: c.id })), durees_videos: extraits.map((e) => dureeEcran(e)), photos_ambiance: photosAmbiance(), avec_logo: !!($("vm-logo").checked && logoClient), modele: modele, style: $("vm-style").value, voix_off: $("vm-voix-active").checked }),
       });
       const d = await r.json();
       if (!r.ok) { statut(d.erreur || "Échec de l'écriture du scénario."); return; }

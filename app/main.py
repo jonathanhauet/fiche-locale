@@ -10738,6 +10738,7 @@ async def video_motion_scenario(request: Request, db: Session = Depends(obtenir_
     if modele in claude_generation.MODELES_MOTION and nb_photos < claude_generation.MODELES_MOTION[modele]["photos_min"]:
         return JSONResponse({"erreur": "Choisissez d'abord " + ("2 photos : la 1re sera l'avant, la 2e l'après." if modele == "avant_apres" else "au moins 1 photo du chantier.")}, status_code=400)
     ambiance = _photos_ambiance(donnees, nb_photos)
+    vignettes = await run_in_threadpool(_vignettes_photos_choisies, donnees, nb_photos) if nb_photos and modele not in claude_generation.MODELES_MOTION else []       # l'IA regarde les photos
     if modele in claude_generation.MODELES_MOTION and ambiance:
         imposees = {1, 2} if modele == "avant_apres" else set(range(1, min(nb_photos, 3) + 1))
         if imposees & set(ambiance):
@@ -10747,10 +10748,35 @@ async def video_motion_scenario(request: Request, db: Session = Depends(obtenir_
             claude_generation.generer_scenario_motion, nom, str(donnees.get("ville") or ""), str(donnees.get("brief") or ""), str(donnees.get("faits") or ""),
             contenu_site, str(donnees.get("ton") or "dynamique"), donnees.get("duree") or 30, nb_photos, bool(donnees.get("avec_logo")), modele,
             **({"style": "google"} if donnees.get("style") == "google" else {}), **({"voix_off": True} if donnees.get("voix_off") else {}),
-            **({"photos_ambiance": ambiance} if ambiance else {}), **({"videos": _durees_extraits(donnees)} if _durees_extraits(donnees) else {}))
+            **({"photos_ambiance": ambiance} if ambiance else {}), **({"videos": _durees_extraits(donnees)} if _durees_extraits(donnees) else {}),
+            **({"vignettes": vignettes} if vignettes else {}))
     except Exception as erreur:
         return JSONResponse({"erreur": f"Impossible d'écrire le scénario : {erreur}"}, status_code=500)
     return JSONResponse(resultat)
+
+
+def _vignettes_photos_choisies(donnees: dict, nb_photos: int) -> list:
+    """Photos choisies dans la page (corps : images, comme pour le rendu) en petites vignettes JPEG base64, DANS L'ORDRE de leurs numeros, pour que l'IA les regarde. [] si illisibles."""
+    sources = []
+    for brut in (donnees.get("images") or [])[:12]:
+        if isinstance(brut, dict) and brut.get("type") == "google" and isinstance(brut.get("url"), str):
+            sources.append(("google", brut["url"]))
+        elif isinstance(brut, dict) and brut.get("type") == "import" and isinstance(brut.get("id"), str):
+            sources.append(("import", brut["id"]))
+    if len(sources) != nb_photos:                         # numerotation incertaine : mieux vaut ne rien montrer qu'un mauvais numero
+        return []
+    try:
+        images, _ = motion_video.charger_medias(sources, None, True)
+    except Exception:
+        return []
+    vignettes = []
+    for image in images:
+        petite = image.convert("RGB")
+        petite.thumbnail((512, 512))
+        tampon = io.BytesIO()
+        petite.save(tampon, "JPEG", quality=75)
+        vignettes.append(base64.b64encode(tampon.getvalue()).decode())
+    return vignettes
 
 
 def _texte_site_client(client) -> str:
