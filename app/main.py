@@ -5004,6 +5004,36 @@ def _references_ambiance(client, maximum: int = NB_MAX_REFERENCES_IMAGE) -> list
     return images
 
 
+def _references_fiche_google(db, client, maximum: int = 6) -> list:
+    """Photos recentes de la fiche Google, en JPEG, pour inspirer une image IA quand la bibliotheque d'ambiance est vide ([] si la fiche est illisible)."""
+    contexte = photos_posts.preparer(db, client)
+    if not contexte:
+        return []
+    try:
+        photos, _ = google_business.lister_photos_page(contexte["identifiants"], contexte["account_id"], contexte["location_id"], None, 60)
+    except Exception:
+        return []
+    images = []
+    for photo in photos_posts.candidates(photos, set())[:maximum]:
+        try:
+            images.append(_jpeg_normalise(requests.get(photo["url"], timeout=20).content, 1536))
+        except Exception:
+            continue
+    return images
+
+
+async def _image_ia_actu_salveo(db, client, article: str, description: str, s_inspirer: bool):
+    """Image IA d'une actu Salvéo (voir actus_salveo.py) : paysage, sans texte ni logo, dans l'ambiance des vraies photos de Salvéo si demande."""
+    references = []
+    if s_inspirer:
+        references = await run_in_threadpool(_references_ambiance, client) or await run_in_threadpool(_references_fiche_google, db, client)
+    donnees = {"prompt_image": description, "texte_post": article, "inclure_reference": bool(references), "options": {"personnes": "lieu_reference"} if references else {}}
+    charge, code = await _generer_image_ia_pour_client(db, client, donnees, "16:9", f"actu-salveo-{client.id}", references=references, agences=bool(references), securite="prudent")
+    if code == 200 and s_inspirer and not references:
+        charge["avertissement"] = ((charge.get("avertissement") or "") + " Aucune photo de Salvéo n'a pu être lue : l'image ne s'inspire que du texte.").strip()
+    return charge, code
+
+
 # --- Prompteur pour telephone -------------------------------------------------------------------------------------------------------------
 # Page web installable (« Ajouter a l'ecran d'accueil ») : camera selfie, texte en surimpression en haut de l'ecran, defilement qui suit la voix.
 # Le suivi de la voix passe par Whisper (petits extraits du meme micro, voir static/prompteur_suivi.js) : la reconnaissance vocale du navigateur,
@@ -8503,7 +8533,8 @@ async def lire_pubs_suivi(request: Request, db: Session = Depends(obtenir_sessio
 app.include_router(pdf_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 app.include_router(compression_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 # Actus Salvéo : brouillons tires de la newsletter Brevo, programmes seulement par Jonathan (voir actus_salveo.py)
-app.include_router(actus_salveo.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda client: couleur_marque_client(client)))
+app.include_router(actus_salveo.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda client: couleur_marque_client(client),
+    heberger=lambda octets, prefixe: _televerser_image_publication(octets, prefixe), creer_image=lambda *a: _image_ia_actu_salveo(*a)))
 app.include_router(pipette_routes.creer_routeur(templates, lambda request: rediriger_si_non_connecte(request)))
 app.include_router(audit_fiche_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 

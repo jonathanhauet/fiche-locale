@@ -21,14 +21,15 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
 import requests
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from PIL import Image
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from . import claude_generation, models, notifications, planificateur, seo_article, wordpress_publish
+from . import claude_generation, models, notifications, ovh_upload, planificateur, seo_article, wordpress_publish
 from .database import Base, SessionLocal, obtenir_session
 
 journal = logging.getLogger("actus_salveo")
@@ -40,8 +41,10 @@ JOURS_REPERAGE = 7                                # une campagne marquee plus an
 DELAI_BLOCAGE = timedelta(minutes=10)             # au-dela, une preparation ou un envoi est considere comme interrompu
 MAX_ACTUS = 2
 MAX_IMAGES = 25
+MAX_IMAGES_AJOUTEES = 40                          # par newsletter : importees, prises sur la fiche Google ou creees par l'IA
 MAX_SOURCE = 24000
 TAILLE_MAX_IMAGE = 12 * 1024 * 1024
+TAILLE_MAX_IMPORT = 20 * 1024 * 1024
 MARGE_PROGRAMMATION = timedelta(minutes=5)
 HOTES_IMAGES = re.compile(r"^([a-z0-9-]+\.)*(mailinblue\.com|sendinblue\.com|brevo\.com|sendibm\d*\.com|sendibt\d*\.com|salveo-forme-detente\.fr)$")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
@@ -64,7 +67,7 @@ class NewsletterSalveo(Base):
     statut = Column(String, default="en_cours")   # en_cours, lue, erreur
     message = Column(Text, default="")
     texte_source = Column(Text, default="")
-    images_json = Column(Text, default="[]")       # [{"url", "alt"}]
+    images_json = Column(Text, default="[]")       # [{"url", "alt"}] du mail, puis les photos ajoutees ({"url", "alt", "source"})
     ecartes_json = Column(Text, default="[]")      # [{"sujet", "raison"}]
     maj_le = Column(DateTime, default=datetime.utcnow)
 
@@ -155,6 +158,7 @@ class _LecteurMail(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.morceaux, self.images = [], []
         self._masque, self._profondeur, self._lien = "", 0, ""
+        self._texte_vu = False
 
     def handle_starttag(self, tag, attrs):
         a = {k: (v or "") for k, v in attrs}
@@ -190,6 +194,8 @@ class _LecteurMail(HTMLParser):
     def handle_data(self, texte):
         if not self._masque:
             self.morceaux.append(texte)
+            if len(re.sub(r"\W", "", texte)) > 2 and not PIED_DE_PAGE.search(texte):
+                self._texte_vu = True
 
     def _image(self, a):
         url = a.get("src", "").strip()
@@ -198,6 +204,8 @@ class _LecteurMail(HTMLParser):
             m = re.match(r"\s*(\d+)\s*(px)?\s*$", a.get(cle, ""))
             dimensions.append(int(m.group(1)) if m else 9999)
         repere = f"{url} {a.get('alt', '')}".lower()
+        if not self._texte_vu:                # image d'en-tete, avant tout texte : le logo de la newsletter, jamais une illustration
+            return
         petite = dimensions[0] < 120 or dimensions[1] < 60
         if petite or not image_autorisee(url) or re.search(r"logo|facebook|instagram|linkedin|youtube|social|\.gif(\?|$)", repere):
             return
@@ -217,6 +225,12 @@ def image_autorisee(url: str) -> bool:
         return False
 
 
+def image_ajoutee(url: str) -> bool:
+    """Photo ajoutee par Jonathan (importee, fiche Google, IA) : toujours rangee sur notre hebergement."""
+    base = ovh_upload.URL_PUBLIQUE_BASE
+    return bool(base) and str(url or "").startswith(base + "/")
+
+
 PIED_DE_PAGE = re.compile(r"d[ée]sinscri|d[ée]sabonner|unsubscribe|dans (le|votre) navigateur|version en ligne|\{\{|cet e-?mail a été envoyé", re.IGNORECASE)
 
 
@@ -232,12 +246,12 @@ def lire_mail(html: str) -> tuple:
 
 def telecharger_image(url: str) -> bytes:
     """Image du mail convertie en JPEG (1600 px de large au plus). ErreurActus si elle ne convient pas."""
-    if not image_autorisee(url):
-        raise ErreurActus("Cette image ne vient ni de Brevo ni du site de Salvéo : choisis-en une autre ou « Sans image ».")
+    if not (image_autorisee(url) or image_ajoutee(url)):
+        raise ErreurActus("Cette image n'est pas acceptée : choisis-en une autre ou « Sans image ».")
     try:
         with requests.get(url, timeout=25, stream=True, allow_redirects=False) as r:
             if r.status_code != 200:
-                raise ErreurActus("L'image n'est plus disponible chez Brevo : choisis-en une autre ou « Sans image ».")
+                raise ErreurActus("L'image n'est plus disponible : choisis-en une autre ou « Sans image ».")
             octets = b""
             for bloc in r.iter_content(65536):
                 octets += bloc
@@ -393,7 +407,8 @@ def preparer(newsletter_id: int, fabrique=None) -> None:
                 pages = []
             brut = rediger(n.sujet, texte, images, pages, _titres_deja(db, pages), n.envoyee_le)
             actus = nettoyer(brut, images, pages)
-            n.texte_source, n.images_json = texte, json.dumps(images, ensure_ascii=False)
+            ajoutees = [i for i in _json(n.images_json) if i.get("source")]            # « Refaire » ne perd pas les photos ajoutees
+            n.texte_source, n.images_json = texte, json.dumps(images + ajoutees, ensure_ascii=False)
             n.ecartes_json = json.dumps([{"sujet": str(e.get("sujet") or "")[:200], "raison": str(e.get("raison") or "")[:300]} for e in (brut.get("ecartes") or [])[:12]], ensure_ascii=False)
             for a in actus:
                 db.add(ActuSalveo(newsletter_id=n.id, **a))
@@ -617,7 +632,33 @@ def vues(db: Session, maintenant: datetime) -> list:
     return resultat
 
 
-def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, couleur_client=lambda c: "") -> APIRouter:
+def ajouter_image(db: Session, actu: ActuSalveo, url: str, alt: str, source: str) -> dict:
+    """Range une photo hebergee chez nous avec celles de la newsletter (proposee aux deux articles) et la choisit pour cet article."""
+    n = db.get(NewsletterSalveo, actu.newsletter_id, with_for_update=True, populate_existing=True)
+    image = {"url": url, "alt": alt[:120], "source": source}
+    toutes = _json(n.images_json)
+    if sum(1 for i in toutes if i.get("source")) >= MAX_IMAGES_AJOUTEES:
+        db.rollback()
+        raise ErreurActus(f"{MAX_IMAGES_AJOUTEES} photos ajoutées au maximum pour cette newsletter.")
+    n.images_json = json.dumps(toutes + [image], ensure_ascii=False)
+    db.refresh(actu)
+    if actu.statut == "brouillon":
+        actu.image_url, actu.maj_le = url, datetime.utcnow()
+    db.commit()
+    return image
+
+
+def photo_google_autorisee(url: str) -> bool:
+    """Photo d'une fiche Google : chez Google, en https, rien d'autre."""
+    try:
+        u = urlparse(url)
+        return u.scheme == "https" and not u.username and u.port in (None, 443) and bool(re.match(r"^lh\d\.googleusercontent\.com$", (u.hostname or "").lower()))
+    except ValueError:
+        return False
+
+
+def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, couleur_client=lambda c: "", heberger=None, creer_image=None) -> APIRouter:
+    """heberger(octets, prefixe) -> adresse publique ; creer_image(db, client, article, description, s_inspirer) -> (dictionnaire, code HTTP), asynchrone."""
     routeur = APIRouter(prefix="/actus-salveo")
 
     def retour(request: Request, message: str, erreur: bool = False, ancre: str = ""):
@@ -673,6 +714,74 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return retour(request, str(erreur), True)
         lancer(n.id)
         return retour(request, "Lecture de la newsletter en cours : les deux articles arrivent dans une minute environ.", ancre=f"n{n.id}")
+
+    def brouillon(request: Request, db: Session, actu_id: int) -> ActuSalveo:
+        if not utilisateur_connecte(request):
+            raise ErreurActus("Session expirée : recharge la page et reconnecte-toi.")
+        a = db.get(ActuSalveo, actu_id)
+        if not a or a.statut != "brouillon":
+            raise ErreurActus("Cet article n'est plus un brouillon : recharge la page.")
+        return a
+
+    def heberger_et_ajouter(db, a, octets, alt, source):
+        try:
+            url = heberger(octets, f"actu-salveo-{a.id}")
+        except ValueError as erreur:
+            raise ErreurActus("Cette image est illisible : utilise un fichier JPG, PNG ou WebP.") from erreur
+        except Exception as erreur:
+            journal.exception("Hebergement d'une photo d'actu Salveo")
+            raise ErreurActus("L'envoi de la photo a échoué : réessaie dans un instant.") from erreur
+        return ajouter_image(db, a, url, alt, source)
+
+    @routeur.post("/article/{actu_id}/photo/importer")
+    def photo_importer(actu_id: int, request: Request, fichier: UploadFile = File(...), db: Session = Depends(obtenir_session)):
+        try:
+            a = brouillon(request, db, actu_id)
+            octets = fichier.file.read(TAILLE_MAX_IMPORT + 1)
+            if len(octets) > TAILLE_MAX_IMPORT:
+                raise ErreurActus("Photo trop lourde (20 Mo maximum).")
+            return JSONResponse(heberger_et_ajouter(db, a, octets, "Photo importée", "import"))
+        except ErreurActus as erreur:
+            return JSONResponse({"erreur": str(erreur)}, status_code=400)
+
+    @routeur.post("/article/{actu_id}/photo/google")
+    def photo_google(actu_id: int, request: Request, url: str = Form(...), secours: str = Form(""), db: Session = Depends(obtenir_session)):
+        """Copie une photo de la fiche Google chez nous : l'adresse de Google peut changer avant la date de publication."""
+        try:
+            a = brouillon(request, db, actu_id)
+            octets = b""
+            for adresse in (url, secours):
+                if not photo_google_autorisee(adresse):
+                    continue
+                try:
+                    r = requests.get(adresse, timeout=25, allow_redirects=False)
+                except requests.RequestException:
+                    continue
+                if r.status_code == 200 and len(r.content) <= TAILLE_MAX_IMPORT:
+                    octets = r.content
+                    break
+            if not octets:
+                raise ErreurActus("Cette photo de la fiche Google n'a pas pu être lue : choisis-en une autre.")
+            return JSONResponse(heberger_et_ajouter(db, a, octets, "Photo de la fiche Google", "google"))
+        except ErreurActus as erreur:
+            return JSONResponse({"erreur": str(erreur)}, status_code=400)
+
+    @routeur.post("/article/{actu_id}/photo/ia")
+    async def photo_ia(actu_id: int, request: Request, titre: str = Form(""), texte: str = Form(""), description: str = Form(""),
+                       s_inspirer: str = Form(""), db: Session = Depends(obtenir_session)):
+        try:
+            a = brouillon(request, db, actu_id)
+            client = client_salveo(db)
+            if not client:
+                raise ErreurActus("La fiche client de Salvéo est introuvable.")
+            article = f"{' '.join((titre or a.titre).split())}\n\n{(texte or a.texte).strip()}"[:2500]
+            charge, code = await creer_image(db, client, article, " ".join(description.split())[:800], s_inspirer == "1")
+            if code != 200:
+                raise ErreurActus(str(charge.get("erreur") or "L'image n'a pas pu être créée : réessaie."))
+            image = await run_in_threadpool(ajouter_image, db, a, charge["url"], "Image créée par l'IA", "ia")
+            return JSONResponse({**image, "avertissement": charge.get("avertissement") or ""})
+        except ErreurActus as erreur:
+            return JSONResponse({"erreur": str(erreur)}, status_code=400)
 
     @routeur.post("/article/{actu_id}/{action}")
     def agir(actu_id: int, action: str, request: Request, titre: str = Form(""), texte: str = Form(""), image_url: str = Form(""),
