@@ -658,7 +658,7 @@ def photo_google_autorisee(url: str) -> bool:
 
 
 def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, couleur_client=lambda c: "", heberger=None, creer_image=None) -> APIRouter:
-    """heberger(octets, prefixe) -> adresse publique ; creer_image(db, client, article, description, s_inspirer) -> (dictionnaire, code HTTP), asynchrone."""
+    """heberger(octets, prefixe) -> adresse publique ; creer_image(db, client, article, description, s_inspirer, options) -> (dictionnaire, code HTTP), asynchrone."""
     routeur = APIRouter(prefix="/actus-salveo")
 
     def retour(request: Request, message: str, erreur: bool = False, ancre: str = ""):
@@ -768,18 +768,24 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
 
     @routeur.post("/article/{actu_id}/photo/ia")
     async def photo_ia(actu_id: int, request: Request, titre: str = Form(""), texte: str = Form(""), description: str = Form(""),
-                       s_inspirer: str = Form(""), db: Session = Depends(obtenir_session)):
+                       s_inspirer: str = Form(""), options: str = Form(""), db: Session = Depends(obtenir_session)):
+        """options : celles de la publication multi-reseaux (type, cadrage, decor, lumiere, personnes...), en JSON ; illisibles = aucune."""
+        try:
+            choix = json.loads(options or "{}")
+        except ValueError:
+            choix = {}
+        choix = choix if isinstance(choix, dict) else {}
         try:
             a = brouillon(request, db, actu_id)
             client = client_salveo(db)
             if not client:
                 raise ErreurActus("La fiche client de Salvéo est introuvable.")
             article = f"{' '.join((titre or a.titre).split())}\n\n{(texte or a.texte).strip()}"[:2500]
-            charge, code = await creer_image(db, client, article, " ".join(description.split())[:800], s_inspirer == "1")
+            charge, code = await creer_image(db, client, article, " ".join(description.split())[:800], s_inspirer == "1", choix)
             if code != 200:
                 raise ErreurActus(str(charge.get("erreur") or "L'image n'a pas pu être créée : réessaie."))
             image = await run_in_threadpool(ajouter_image, db, a, charge["url"], "Image créée par l'IA", "ia")
-            return JSONResponse({**image, "avertissement": charge.get("avertissement") or ""})
+            return JSONResponse({**image, "avertissement": charge.get("avertissement") or "", "prompt_genere": charge.get("prompt_genere") or "", "choix_aleatoires": charge.get("choix_aleatoires") or []})
         except ErreurActus as erreur:
             return JSONResponse({"erreur": str(erreur)}, status_code=400)
 

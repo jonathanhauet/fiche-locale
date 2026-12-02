@@ -5022,13 +5022,22 @@ def _references_fiche_google(db, client, maximum: int = 6) -> list:
     return images
 
 
-async def _image_ia_actu_salveo(db, client, article: str, description: str, s_inspirer: bool):
-    """Image IA d'une actu Salvéo (voir actus_salveo.py) : paysage, sans texte ni logo, dans l'ambiance des vraies photos de Salvéo si demande."""
-    references = []
+async def _image_ia_actu_salveo(db, client, article: str, description: str, s_inspirer: bool, options: dict = None):
+    """
+    Image IA d'une actu Salvéo (voir actus_salveo.py), au format paysage, avec les options de la publication multi-reseaux. s_inspirer : dans l'ambiance
+    des vraies photos de Salvéo ; les options « mots en francais », « couleurs de la marque » et « qui apparait » ne s'appliquent alors pas.
+    """
+    options, references = dict(options or {}), []
     if s_inspirer:
         references = await run_in_threadpool(_references_ambiance, client) or await run_in_threadpool(_references_fiche_google, db, client)
-    donnees = {"prompt_image": description, "texte_post": article, "inclure_reference": bool(references), "options": {"personnes": "lieu_reference"} if references else {}}
-    charge, code = await _generer_image_ia_pour_client(db, client, donnees, "16:9", f"actu-salveo-{client.id}", references=references, agences=bool(references), securite="prudent")
+    if references:
+        retenues = {**{cle: valeur for cle, valeur in options.items() if cle in CLES_OPTIONS_AMBIANCE}, "personnes": "lieu_reference"}
+    else:
+        retenues = options
+    donnees = {"prompt_image": description, "texte_post": article, "options": retenues,
+               "inclure_reference": bool(references) or options.get("personnes") in ("moi", "moi_client", "lieu_reference")}
+    charge, code = await _generer_image_ia_pour_client(db, client, donnees, "16:9", f"actu-salveo-{client.id}", references=references or None, agences=bool(references),
+                                                       securite=_securite_image(options))
     if code == 200 and s_inspirer and not references:
         charge["avertissement"] = ((charge.get("avertissement") or "") + " Aucune photo de Salvéo n'a pu être lue : l'image ne s'inspire que du texte.").strip()
     return charge, code

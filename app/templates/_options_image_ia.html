@@ -2,11 +2,13 @@
    « oia_masse » pour des posts en masse sur plusieurs fiches (alors sans « qui apparait », sans texte dans l'image et sans couleurs de marque).
    « oia_suffixe » (ex. "-12") permet d'avoir plusieurs panneaux sur la meme page (un par brouillon) : identifiants et noms de champs en portent alors le suffixe.
    Sans suffixe : window.genererImageIA(postId, bouton, zoneStatut[, prompt]) genere l'image ; window.optionsImageIA() renvoie les options cochees.
+   « oia_intro » remplace la phrase d'introduction, « oia_sans_bibliotheque » retire la case « S'inspirer des photos », « oia_prudent » coche le mode prudent.
+   Dans tous les cas : window.optionsImageIAParPanneau[suffixe]() renvoie les options cochees de ce panneau.
    Avec suffixe : window.imagesIAParPost[postId](bouton, zoneStatut[, prompt]) genere l'image avec les options de ce panneau-la. #}
 {% set sfx = oia_suffixe|default("") %}
 <details class="options-visuel" id="options-image-ia{{ sfx }}"{% if oia_ouvert %} open{% endif %}>
   <summary>🎨 Options de l'image IA (facultatif : sans rien cocher, l'IA choisit seule)</summary>
-  <p class="texte-discret">Ces choix s'appliquent à l'image créée avec le bouton « Générer l'image (IA) ». Format 4:3, celui d'un post Google. Par défaut, l'IA peut ajouter quelques mots ; elle ne montre un logo que si la charte graphique du client en contient un (elle en reçoit alors une copie à reproduire), sinon aucun logo. Vérifiez chaque image.</p>
+  <p class="texte-discret">{% if oia_intro %}{{ oia_intro }}{% else %}Ces choix s'appliquent à l'image créée avec le bouton « Générer l'image (IA) ». Format 4:3, celui d'un post Google. Par défaut, l'IA peut ajouter quelques mots ; elle ne montre un logo que si la charte graphique du client en contient un (elle en reçoit alors une copie à reproduire), sinon aucun logo. Vérifiez chaque image.{% endif %}</p>
   {% for groupe, choix_multiples in (("type", false), ("illustration", false), ("cadrage", true), ("decor", true), ("lumiere", true), ("personnes", false)) %}
   {% if groupe != "personnes" or (not oia_masse and client_oia.photos_reference) %}
   <fieldset class="groupe-options-visuel" data-groupe="{{ groupe }}" {% if groupe == "illustration" %}id="oia-groupe-illustration{{ sfx }}" hidden{% endif %}>
@@ -22,7 +24,7 @@
   {% endfor %}
   {% set dp_id = "dist" ~ sfx %}{% include "_distribution_personnes.html" %}
   <div class="groupe-options-visuel">
-    {% if not oia_masse and (client_oia.photos_ambiance or client_oia.photos_reference) %}
+    {% if not oia_masse and not oia_sans_bibliotheque and (client_oia.photos_ambiance or client_oia.photos_reference) %}
     <label class="etiquette-chip-case">
       <input type="checkbox" id="oia-bibliotheque{{ sfx }}">
       S'inspirer des photos de cette fiche ({{ client_oia.photos_ambiance|length + client_oia.photos_reference|length }} photos : l'IA en reprend l'ambiance et le style, sans reproduire les visages ; les options « mots en français » et « couleurs de la marque » sont alors ignorées)
@@ -46,7 +48,7 @@
     {% if not couleur_marque_client(client_oia) %}<p class="texte-discret">Couleur de marque non enregistrée : à définir dans le bloc « Identité visuelle » du composeur multi-réseaux.</p>{% endif %}
     {% endif %}
     <label class="etiquette-chip-case">
-      <input type="checkbox" id="oia-prudent{{ sfx }}">
+      <input type="checkbox" id="oia-prudent{{ sfx }}"{% if oia_prudent %} checked{% endif %}>
       Mode prudent : aucun texte ni logo dans l'image (l'IA contrôle chaque image et la refait si besoin)
     </label>
     <button type="button" id="oia-effacer{{ sfx }}" class="bouton-secondaire">Tout décocher</button>
@@ -114,6 +116,8 @@
     if (recharger) setTimeout(() => { window.location.hash = "post-" + postId; window.location.reload(); }, delai);
   }
 
+  window.optionsImageIAParPanneau = window.optionsImageIAParPanneau || {};
+  window.optionsImageIAParPanneau[sfx] = lireOptions;
   if (!sfx) {
     window.optionsImageIA = lireOptions;
     window.genererImageIA = genererImageIA;
