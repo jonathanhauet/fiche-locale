@@ -3095,22 +3095,25 @@ def image_a(ctx: Contexte, scenes: list, positions: list, t: float, flou: bool =
     habillage(ctx, image, t / max(0.1, positions[-1][1]), courante + 1, n, sur_accent)
     if ctx.sous_titres:
         dessiner_sous_titres(ctx, image, t)
-    return grain(ctx, image, t)
+    return grain(ctx, image, t, scenes[courante]["type"])
 
 
 _GRAINS = {}                    # (largeur, hauteur) -> quelques trames de grain, partagees par tous les rendus
 
 
-def grain(ctx: Contexte, image: Image.Image, t: float) -> Image.Image:
+TYPES_SANS_GRAIN = ("photo", "mosaique", "avant_apres", "realisation", "video", "fenetre")        # scenes montrant une photo ou un extrait : le grain y fait des points noirs (retour de Jonathan, 02/12/2026)
+
+
+def grain(ctx: Contexte, image: Image.Image, t: float, type_scene: str = "") -> Image.Image:
     """
-    Grain de film tres leger, qui change toutes les deux images : il casse l'aspect lisse « image de synthese » des aplats et des degrades. Rien sur le
-    style Google, qui imite une interface (des pixels propres).
+    Grain de film presque invisible, qui change toutes les deux images : il casse l'aspect lisse « image de synthese » des aplats et des degrades. Rien sur le
+    style Google, qui imite une interface (des pixels propres), ni sur les photos et les extraits video, qui gardent leur image intacte.
     """
-    if ctx.google:
+    if ctx.google or type_scene in TYPES_SANS_GRAIN:
         return image
     cle = (ctx.l, ctx.h)
     if cle not in _GRAINS:
-        _GRAINS[cle] = [Image.effect_noise((ctx.l // 2, ctx.h // 2), 16).resize((ctx.l, ctx.h), Image.NEAREST).convert("RGB") for _ in range(6)]
+        _GRAINS[cle] = [Image.effect_noise((ctx.l // 2, ctx.h // 2), 6).resize((ctx.l, ctx.h), Image.NEAREST).convert("RGB") for _ in range(6)]
     return ImageChops.soft_light(image.convert("RGB"), _GRAINS[cle][int(round(t * FPS / 2)) % 6])
 
 
