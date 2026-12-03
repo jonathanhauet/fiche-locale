@@ -14,9 +14,11 @@ import threading
 import time
 import unicodedata
 import uuid
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
+import requests
 from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
@@ -51,6 +53,40 @@ COLONNE_RDV_LIEN = ENTETES.index("Lien RDV / réservation")
 TYPES_RDV = ("APPOINTMENT", "ONLINE_APPOINTMENT", "DINING_RESERVATION")
 NB_LECTURES_PARALLELES = 6
 DUREE_CONSERVATION = 2 * 3600
+# Google limite le nombre de lectures par minute : au-dela il refuse (code 429) et les cases resteraient vides.
+ATTENTES_REPRISE = (5, 15, 35, 65)          # secondes avant chaque nouvel essai (les dernieres depassent la minute du quota)
+LECTURES_FICHE_PAR_MINUTE = 240             # lectures d'informations de fiche (nom, adresse...) en 60 secondes au plus
+ERREUR_PASSAGERE = re.compile(r"code (429|5\d\d)")
+NON_LU = "Non lu (voir colonne Erreur)"
+_verrou_rythme, _lectures_recentes = threading.Lock(), deque()
+
+
+def _attendre_son_tour() -> None:
+    """Laisse passer les lectures sans attendre tant que la limite par minute n'est pas atteinte (un petit export n'est pas ralenti)."""
+    while True:
+        with _verrou_rythme:
+            maintenant = time.monotonic()
+            while _lectures_recentes and maintenant - _lectures_recentes[0] >= 60:
+                _lectures_recentes.popleft()
+            if len(_lectures_recentes) < LECTURES_FICHE_PAR_MINUTE:
+                _lectures_recentes.append(maintenant)
+                return
+            attente = 60 - (maintenant - _lectures_recentes[0])
+        time.sleep(attente)
+
+
+def _lire(appel, *arguments, rythme: bool = False, **options):
+    """Appelle Google ; un refus passager (quota 429, panne 5xx, reseau) est retente apres une attente."""
+    for attente in (*ATTENTES_REPRISE, None):
+        if rythme:
+            _attendre_son_tour()
+        try:
+            return appel(*arguments, **options)
+        except Exception as erreur:
+            passagere = isinstance(erreur, (requests.ConnectionError, requests.Timeout)) or ERREUR_PASSAGERE.search(str(erreur))
+            if attente is None or not passagere:
+                raise
+            time.sleep(attente)
 
 
 def _forme_comparable(nom: str) -> str:
@@ -103,7 +139,7 @@ def _lire_google(travail: dict) -> list:
     manquants_photos = None
     total_infos = score_infos = None
     try:
-        infos = google_location.obtenir_infos_fiche(identifiants, travail["location_id"])
+        infos = _lire(google_location.obtenir_infos_fiche, identifiants, travail["location_id"], rythme=True)
         completude = google_location.score_completude(infos)
         manquants_champs = completude["manquants"]
         categorie_principale = ((infos.get("categories") or {}).get("primaryCategory") or {}).get("displayName", "")
@@ -122,7 +158,7 @@ def _lire_google(travail: dict) -> list:
         erreurs.append(f"Fiche : {erreur}")
 
     try:
-        nom_affiche, _ = google_location.obtenir_nom_affiche(identifiants, travail["location_id"])
+        nom_affiche, _ = _lire(google_location.obtenir_nom_affiche, identifiants, travail["location_id"], rythme=True)
         if nom_affiche:
             ligne[COLONNE_NOM_GOOGLE] = nom_affiche
     except Exception as erreur:
@@ -131,7 +167,7 @@ def _lire_google(travail: dict) -> list:
         ligne[COLONNE_NOM_DIFFERENT] = "Non" if _forme_comparable(ligne[COLONNE_NOM_GOOGLE]) == _forme_comparable(ligne[0]) else "Oui"
 
     try:
-        liens_rdv = [l.get("uri", "") for l in google_place_actions.lister_liens(identifiants, travail["location_id"])
+        liens_rdv = [l.get("uri", "") for l in _lire(google_place_actions.lister_liens, identifiants, travail["location_id"])
                      if l.get("placeActionType") in TYPES_RDV and l.get("uri")]
         ligne[COLONNE_RDV_PRESENT] = "Oui" if liens_rdv else "Non"
         ligne[COLONNE_RDV_LIEN] = " ; ".join(liens_rdv)
@@ -140,14 +176,14 @@ def _lire_google(travail: dict) -> list:
         erreurs.append(f"Liens RDV : {erreur}")
 
     try:
-        resume_avis = google_reviews.resume_rapide(identifiants, travail["account_id"], travail["location_id"])
+        resume_avis = _lire(google_reviews.resume_rapide, identifiants, travail["account_id"], travail["location_id"])
         ligne[COLONNE_NOTE] = resume_avis["note_moyenne"] if resume_avis["note_moyenne"] is not None else ""
         ligne[COLONNE_NB_AVIS] = resume_avis["total_avis"]
     except Exception as erreur:
         erreurs.append(f"Avis : {erreur}")
 
     try:
-        photos = google_business.lister_photos(identifiants, travail["account_id"], travail["location_id"])
+        photos = _lire(google_business.lister_photos, identifiants, travail["account_id"], travail["location_id"], strict=True)
         ligne[COLONNE_PHOTOS] = len(photos)
         manquants_photos = google_location.photos_manquantes(photos)
     except Exception as erreur:
@@ -161,6 +197,11 @@ def _lire_google(travail: dict) -> list:
         total = total_infos + len(google_location.CRITERES_PHOTOS)
         ligne[COLONNE_COMPLETUDE_TOTALE] = f"{total - len(manquants_champs or []) - len(manquants_photos)}/{total}"
 
+    # une case vide ne doit pas faire croire que la fiche n'a pas de nom : on dit que Google n'a pas pu etre lu
+    if erreurs:
+        for colonne, source in ((COLONNE_NOM_SAISI, "Fiche :"), (COLONNE_NOM_GOOGLE, "Nom affiché :")):
+            if not ligne[colonne] and any(e.startswith(source) for e in erreurs):
+                ligne[colonne] = NON_LU
     ligne[-1] = " ; ".join(erreurs)
     return ligne
 

@@ -145,11 +145,12 @@ def lister_photos_page(identifiants, account_id: str, location_id: str, page_tok
     return photos, donnees.get("nextPageToken") or None
 
 
-def lister_photos(identifiants, account_id: str, location_id: str):
+def lister_photos(identifiants, account_id: str, location_id: str, strict: bool = False):
     """
     Renvoie TOUTES les photos deja presentes sur une fiche (suit nextPageToken - une fiche active peut largement
     depasser une seule page) :
     [{"url": str, "miniature": str, "categorie": str, "nom_media": str, "date_publication": str}, ...]
+    strict : leve RuntimeError si Google refuse une page, au lieu de renvoyer une liste incomplete (qui ferait croire que des photos manquent).
     """
     url = f"https://mybusiness.googleapis.com/v4/accounts/{account_id}/locations/{location_id}/media"
     resultats = []
@@ -162,6 +163,8 @@ def lister_photos(identifiants, account_id: str, location_id: str):
 
         reponse = requests.get(url, headers={"Authorization": f"Bearer {identifiants.token}"}, params=params)
         if reponse.status_code != 200:
+            if strict:
+                raise RuntimeError(f"Lecture des photos impossible (code {reponse.status_code}).")
             break
         donnees = reponse.json()
 
