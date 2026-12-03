@@ -32,12 +32,13 @@ from . import geo_technique, geocodage, google_business, google_location, google
 
 MOTS_CLES_DEFAUT = "achat or,rachat or,vente or"
 # Un suivi par pays : chaque pays a ses reglages (lien secret, mot de passe, mots-cles dans sa langue, grille) et ses agences. Les agences d'un pays
-# « dedie » (IT) sont suivies dans son espace ; toutes les autres restent dans celui de la France (comportement d'origine).
+# « dedie » (IT, ES) sont suivies dans son espace ; toutes les autres restent dans celui de la France (comportement d'origine).
 PAYS_SUIVIS = {
     "FR": {"nom": "France", "mots": MOTS_CLES_DEFAUT, "langue": "fr", "hors": "hors France"},
     "IT": {"nom": "Italie", "mots": "compro oro,vendere oro,oro usato", "langue": "it", "hors": "hors Italie"},
+    "ES": {"nom": "Espagne", "mots": "compro oro,vender oro,compra oro", "langue": "es", "hors": "hors Espagne"},
 }
-PAYS_DEDIES = ("IT",)
+PAYS_DEDIES = ("IT", "ES")
 ANCIEN_MOTS_CLES_DEFAUT = "achat or,rachat or,vente or,goldunion"           # reglage d'origine, retire : voir nettoyer_ancienne_mesure
 TAILLES_GRILLE = (1, 3, 5)                    # 1 = un seul point, a l'adresse de l'agence
 ECARTS_KM = (1.0, 2.0, 5.0)
@@ -184,7 +185,7 @@ def clients_suivis(db, parametre, tous_pays: bool = False) -> list:
     if tous_pays or not candidats:                       # analyses transversales (baisse Google, publicites) : toutes les agences GoldUnion
         return candidats
     lus = pays_lus(db, [c.id for c in candidats])
-    # Une agence jamais relue n'a pas encore de pays : si une etiquette choisie dans un espace dedie (Italie) la designe, elle y va tout de suite
+    # Une agence jamais relue n'a pas encore de pays : si une etiquette choisie dans un espace dedie (Italie, Espagne) la designe, elle y va tout de suite
     # (sinon personne ne la relirait : l'espace France ne suit souvent que ses propres etiquettes) ; sa premiere relecture confirme ensuite son pays.
     for autre in db.query(models.ParametreSuiviGoldUnion).all():
         pays_autre, ids_autre = pays_espace(autre), set(ids_etiquettes(autre))
@@ -209,7 +210,7 @@ def pays_lus(db, ids: list) -> dict:
 
 
 def dans_espace(pays: str, pays_agence: str) -> bool:
-    """Une agence d'un pays dedie (IT) est suivie dans son espace ; toutes les autres (dont celles pas encore lues) dans celui de la France."""
+    """Une agence d'un pays dedie (IT, ES) est suivie dans son espace ; toutes les autres (dont celles pas encore lues) dans celui de la France."""
     if pays in PAYS_DEDIES:
         return pays_agence == pays
     return pays_agence not in PAYS_DEDIES

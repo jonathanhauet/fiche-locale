@@ -15,8 +15,8 @@
 {% endblock %}
 {% block corps %}
 <main class="gu-acces">
-  {% if langue_possible %}<div style="position: fixed; top: 1rem; right: 1rem;">{% if langue == "it" %}<a class="bouton-secondaire" style="text-decoration:none" href="/goldunion/{{ jeton }}?lang=fr" lang="fr">🇫🇷 Version française</a>
-  {% else %}<a class="bouton-secondaire" style="text-decoration:none" href="/goldunion/{{ jeton }}?lang=it" lang="it">🇮🇹 Versione italiana</a>{% endif %}</div>{% endif %}
+  {% if langue_espace %}<div style="position: fixed; top: 1rem; right: 1rem;">{% if langue == langue_espace %}<a class="bouton-secondaire" style="text-decoration:none" href="/goldunion/{{ jeton }}?lang=fr" lang="fr">🇫🇷 Version française</a>
+  {% else %}<a class="bouton-secondaire" style="text-decoration:none" href="/goldunion/{{ jeton }}?lang={{ langue_espace }}" lang="{{ langue_espace }}">{{ bouton_langue }}</a>{% endif %}</div>{% endif %}
   <form class="gu-acces-carte" method="post" action="/goldunion/{{ jeton }}/acces">
     <h1>🔒 Suivi des agences GoldUnion</h1>
     <p>Accès réservé. Saisissez le mot de passe qui vous a été communiqué.</p>

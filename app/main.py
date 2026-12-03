@@ -815,6 +815,9 @@ planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, seulement
 # Suivi GoldUnion Italie : meme principe, avant celui de la France (une seule mise a jour a la fois).
 planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, pays="IT"), "cron", hour=4, minute=45, timezone="Europe/Brussels", id="suivi_goldunion_fiches_it")
 planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, seulement_positions=True, pays="IT"), "cron", day=1, hour=5, minute=5, timezone="Europe/Brussels", id="suivi_goldunion_positions_it")
+# Suivi GoldUnion Espagne : meme principe, avant celui de l'Italie.
+planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, pays="ES"), "cron", hour=3, minute=45, timezone="Europe/Brussels", id="suivi_goldunion_fiches_es")
+planificateur.add_job(lambda: suivi_goldunion.rafraichir(SessionLocal, seulement_positions=True, pays="ES"), "cron", day=1, hour=4, minute=5, timezone="Europe/Brussels", id="suivi_goldunion_positions_es")
 # Baisse Google : statistiques des fiches et etat des fiches (gratuits) relus chaque lundi ; les releves payants (rangs, IA, annuaires) restent lances a la main.
 planificateur.add_job(lambda: baisse_google.releve_hebdomadaire(SessionLocal), "cron", day_of_week="mon", hour=7, minute=0, timezone="Europe/Brussels", id="suivi_baisse_google")
 # Outils PDF : les documents ouverts (dossier temporaire) sont effaces au bout de quelques heures.
@@ -8419,11 +8422,12 @@ def _adresse_visiteur(request: Request) -> str:
     return (request.headers.get("x-forwarded-for", "").split(",")[0].strip()) or (request.client.host if request.client else "?")
 
 
-LANGUES_GOLDUNION = {"IT": "it"}         # espaces dont la page des responsables peut s'afficher traduite (bouton en haut a droite)
+LANGUES_GOLDUNION = {"IT": "it", "ES": "es"}         # espaces dont la page des responsables peut s'afficher traduite (bouton en haut a droite)
+BOUTONS_LANGUE_GOLDUNION = {"IT": "🇮🇹 Versione italiana", "ES": "🇪🇸 Versión española"}
 
 
 def _langue_goldunion(request: Request, pays: str) -> str:
-    """« it » si la page de cet espace est demandee en italien (?lang=it, puis memorise dans un cookie), sinon « fr »."""
+    """Langue de l'espace (it, es) si la page est demandee dans cette langue (?lang=it, puis memorise dans un cookie), sinon « fr »."""
     langue = LANGUES_GOLDUNION.get(pays)
     if not langue:
         return "fr"
@@ -8437,14 +8441,14 @@ def _reponse_goldunion_traduite(request: Request, reponse, langue: str):
         texte = traduction_goldunion.traduire_page(reponse.body.decode("utf-8"), langue)
         reponse = HTMLResponse(texte, status_code=reponse.status_code, headers={k: v for k, v in reponse.headers.items() if k.lower() not in ("content-length", "content-type")})
     choix = request.query_params.get("lang")
-    if choix in ("fr", "it"):
+    if choix == "fr" or choix in LANGUES_GOLDUNION.values():
         reponse.set_cookie("gu_langue", choix, max_age=365 * 24 * 3600, path="/goldunion", samesite="lax", httponly=True)
     return reponse
 
 
 def _page_acces_goldunion(request: Request, jeton: str, erreur: str = "", code: int = 200, pays: str = "FR"):
     langue = _langue_goldunion(request, pays)
-    reponse = templates.TemplateResponse(request, "suivi_goldunion_acces.html", {"jeton": jeton, "erreur": erreur, "langue": langue, "langue_possible": pays in LANGUES_GOLDUNION},
+    reponse = templates.TemplateResponse(request, "suivi_goldunion_acces.html", {"jeton": jeton, "erreur": erreur, "langue": langue, "langue_espace": LANGUES_GOLDUNION.get(pays, ""), "bouton_langue": BOUTONS_LANGUE_GOLDUNION.get(pays, "")},
                                          status_code=code, headers=ENTETES_PAGE_PRIVEE)
     return _reponse_goldunion_traduite(request, reponse, langue)
 
@@ -8699,7 +8703,7 @@ def page_publique_goldunion(jeton: str, request: Request, db: Session = Depends(
     libelles_statut = dict(suivi_goldunion.STATUTS_FICHE)
     options_groupes = {g: [(code, libelles_statut[code], nb_par_statut[code]) for code in codes if nb_par_statut[code]] for g, codes in suivi_goldunion.GROUPES_STATUT.items()}
     reponse = templates.TemplateResponse(request, "suivi_goldunion_public.html", {
-        "langue": langue, "langue_possible": suivi_goldunion.pays_espace(parametre) in LANGUES_GOLDUNION,
+        "langue": langue, "langue_espace": LANGUES_GOLDUNION.get(suivi_goldunion.pays_espace(parametre), ""), "bouton_langue": BOUTONS_LANGUE_GOLDUNION.get(suivi_goldunion.pays_espace(parametre), ""),
         "entrees": entrees, "synthese": suivi_goldunion.synthese(entrees), "mots": mots, "avec_mot_de_passe": suivi_goldunion.mot_de_passe_actif(parametre) and not utilisateur_connecte(request), "options_fiche": options_groupes["fiche"], "options_ouverture": options_groupes["ouverture"], "options_anciennete": options_anciennete, "mois_recente": n_mois, "options_reponses": options_reponses,
         "avis_page": suivi_goldunion.avis_pour_page(entrees), "nb_sans_detail_avis": sum(1 for e in entrees if e["donnees"].get("adresse") and (e["donnees"].get("avis") or {}).get("liste") is None), "paliers": suivi_goldunion.repartition_paliers(entrees), "jeton": jeton, "parametre": parametre,
         "libelle_date_ouverture": suivi_goldunion.libelle_date_ouverture,

@@ -1,6 +1,6 @@
 """
-Version italienne de la page des responsables GoldUnion (espace Italie) : la page est rendue en francais puis traduite a l'envoi, morceau par morceau,
-avec le dictionnaire ci-dessous (aucun appel a une IA, aucun cout, toujours la meme traduction).
+Versions italienne et espagnole de la page des responsables GoldUnion (espaces Italie et Espagne) : la page est rendue en francais puis traduite a l'envoi,
+morceau par morceau, avec un dictionnaire par langue : l'italien ci-dessous, l'espagnol dans traduction_goldunion_es, memes cles (aucun appel a une IA, aucun cout, toujours la meme traduction).
 
 On ne traduit que ce qui s'affiche : le texte entre les balises, quelques attributs (title, placeholder, aria-label, alt, value des boutons) et, dans les
 scripts, les chaines qui contiennent une phrase (jamais un identifiant seul comme "avis", qui sert de code). Les morceaux les plus longs passent en premier
@@ -9,11 +9,14 @@ et un mot n'est remplace qu'entier (pas au milieu d'un autre mot ni d'un nom de 
 
 import re
 
+from .traduction_goldunion_es import CODE_JS_ES, MOTIFS_ES, TRADUCTIONS_ES
+
 # Phrases et mots : francais -> italien. Les morceaux correspondent au decoupage de la page (le texte coupe par les valeurs inserees).
 TRADUCTIONS_IT = {
     # ---------------------------------------------------------------- en-tete, onglets, tuiles
     "Suivi des agences GoldUnion": "Monitoraggio delle agenzie GoldUnion",
     "Italie": "Italia",
+    "Espagne": "Spagna",
     "État de la fiche Google de chaque agence, coordonnées, horaires, fermetures prévues, page agence du site, avis et positionnement sur Google.":
         "Stato della scheda Google di ogni agenzia, recapiti, orari, chiusure previste, pagina dell'agenzia sul sito, recensioni e posizionamento su Google.",
     "Fiches et avis relus le": "Schede e recensioni aggiornate il",
@@ -363,35 +366,43 @@ def _motif(dictionnaire: dict) -> re.Pattern:
                                else rf"{re.escape(c)}(?!{_LETTRE})" if re.match(r"\w", c[-1]) else re.escape(c) for c in cles))
 
 
-_MOTIF_IT = _motif(TRADUCTIONS_IT)
 # Dans les scripts : seulement les phrases (plusieurs mots, accent ou ponctuation), jamais un mot simple comme "avis" ou "note", qui peut etre du code
 # (une valeur comparee, un nom de classe, un attribut data-vue="avis" dans un morceau de HTML).
-# Dans le code, l'italien prend l'apostrophe typographique (’) : elle ne ferme jamais une chaine '...' du script. Une phrase ecrite avec \' dans une
+# Dans le code, la traduction prend l'apostrophe typographique (’) : elle ne ferme jamais une chaine '...' du script. Une phrase ecrite avec \' dans une
 # chaine entre apostrophes (« n\'ont pas ») est aussi reconnue.
-_PHRASES_IT = {fr: it.replace("'", "’") for fr, it in TRADUCTIONS_IT.items() if not re.fullmatch(r"[A-Za-z]+", fr)}
-_PHRASES_IT.update({fr.replace("'", "\\'"): it for fr, it in list(_PHRASES_IT.items()) if "'" in fr})
-_MOTIF_PHRASES_IT = _motif(_PHRASES_IT)
+def _preparer(traductions: dict, code_js: list, motifs: list) -> dict:
+    phrases = {fr: t.replace("'", "’") for fr, t in traductions.items() if not re.fullmatch(r"[A-Za-z]+", fr)}
+    phrases.update({fr.replace("'", "\\'"): t for fr, t in list(phrases.items()) if "'" in fr})
+    return {"traductions": traductions, "motif": _motif(traductions), "phrases": phrases, "motif_phrases": _motif(phrases), "code_js": code_js, "motifs": motifs}
+
+
+LANGUES = {"it": _preparer(TRADUCTIONS_IT, CODE_JS_IT, MOTIFS_IT), "es": _preparer(TRADUCTIONS_ES, CODE_JS_ES, MOTIFS_ES)}
+# Noms des pays dans les donnees de l'onglet Evolution ("ES": "Espagne") : un mot simple, donc hors des phrases ci-dessus.
+_MOTIF_NOM_PAYS = re.compile(r'("(?:IT|ES)":\s*")(Italie|Espagne)(")')
 
 
 def traduire_texte(texte: str, langue: str = "it") -> str:
     """Traduit un morceau de texte affiche (en un seul passage : une traduction n'est jamais retraduite)."""
-    if langue != "it" or not texte or not texte.strip():
+    if langue not in LANGUES or not texte or not texte.strip():
         return texte
+    regles = LANGUES[langue]
     texte = texte.replace("&#39;", "'").replace("&#x27;", "'")             # apostrophes des valeurs inserees par le serveur (sans danger dans du texte)
     texte = re.sub(r"[ \t]*\n\s*", " ", texte)                              # une phrase du gabarit ecrite sur plusieurs lignes (meme rendu dans la page)
-    for motif, remplacement in MOTIFS_IT:
+    for motif, remplacement in regles["motifs"]:
         texte = motif.sub(remplacement, texte)
-    return _MOTIF_IT.sub(lambda m: TRADUCTIONS_IT[m.group(0)], texte)
+    return regles["motif"].sub(lambda m: regles["traductions"][m.group(0)], texte)
 
 
-def _traduire_script(code: str) -> str:
+def _traduire_script(code: str, langue: str = "it") -> str:
     """
-    Script de la page : d'abord les morceaux de code exacts (pluriels), puis les phrases (voir _PHRASES_IT) partout dans le code, chaines imbriquees comprises
+    Script de la page : d'abord les morceaux de code exacts (pluriels), puis les phrases (voir _preparer) partout dans le code, chaines imbriquees comprises
     (une phrase francaise avec espace ou accent n'est jamais un identifiant ; les mots simples comme "avis" ne sont pas touches).
     """
-    for francais, italien in CODE_JS_IT:
-        code = code.replace(francais, italien.replace("'", "’"))
-    return _MOTIF_PHRASES_IT.sub(lambda x: _PHRASES_IT[x.group(0)], code)
+    regles = LANGUES[langue]
+    for francais, traduit in regles["code_js"]:
+        code = code.replace(francais, traduit.replace("'", "’"))
+    code = _MOTIF_NOM_PAYS.sub(lambda x: x.group(1) + regles["traductions"][x.group(2)] + x.group(3), code)
+    return regles["motif_phrases"].sub(lambda x: regles["phrases"][x.group(0)], code)
 
 
 _ATTRIBUTS = re.compile(r'(\s(?:title|placeholder|aria-label|alt)=")([^"]*)(")')
@@ -399,7 +410,7 @@ _ATTRIBUTS = re.compile(r'(\s(?:title|placeholder|aria-label|alt)=")([^"]*)(")')
 
 def traduire_page(html: str, langue: str = "it") -> str:
     """Page HTML complete -> meme page dans la langue demandee (texte, attributs visibles, chaines des scripts). Le style et le code restent intacts."""
-    if langue != "it":
+    if langue not in LANGUES:
         return html
     morceaux = re.split(r"(?is)(<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<[^>]+>)", html)
     sortie = []
@@ -410,13 +421,13 @@ def traduire_page(html: str, langue: str = "it") -> str:
         if bas.startswith("<script"):
             ouverture = morceau.index(">") + 1
             fin = morceau.lower().rindex("</script>")
-            sortie.append(morceau[:ouverture] + _traduire_script(morceau[ouverture:fin]) + morceau[fin:])
+            sortie.append(morceau[:ouverture] + _traduire_script(morceau[ouverture:fin], langue) + morceau[fin:])
         elif bas.startswith("<style"):
             sortie.append(morceau)
         elif morceau.startswith("<"):
             if morceau.lower().startswith("<html"):
-                morceau = re.sub(r'\slang="fr"', ' lang="it"', morceau)
-            sortie.append(_ATTRIBUTS.sub(lambda m: m.group(1) + traduire_texte(m.group(2)).replace('"', "&quot;") + m.group(3), morceau))
+                morceau = re.sub(r'\slang="fr"', f' lang="{langue}"', morceau)
+            sortie.append(_ATTRIBUTS.sub(lambda m: m.group(1) + traduire_texte(m.group(2), langue).replace('"', "&quot;") + m.group(3), morceau))
         else:
-            sortie.append(traduire_texte(morceau))
+            sortie.append(traduire_texte(morceau, langue))
     return "".join(sortie)

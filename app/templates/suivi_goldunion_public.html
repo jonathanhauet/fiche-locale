@@ -152,8 +152,8 @@
 {% endmacro %}
 <div class="gu" id="gu-racine" data-vue="visibilite">
   <div class="gu-entete-actions">
-    {% if langue_possible %}{% if langue == "it" %}<a class="bouton-secondaire gu-langue" href="/goldunion/{{ jeton }}?lang=fr" lang="fr" hreflang="fr">🇫🇷 Version française</a>
-    {% else %}<a class="bouton-secondaire gu-langue" href="/goldunion/{{ jeton }}?lang=it" lang="it" hreflang="it">🇮🇹 Versione italiana</a>{% endif %}{% endif %}
+    {% if langue_espace %}{% if langue == langue_espace %}<a class="bouton-secondaire gu-langue" href="/goldunion/{{ jeton }}?lang=fr" lang="fr" hreflang="fr">🇫🇷 Version française</a>
+    {% else %}<a class="bouton-secondaire gu-langue" href="/goldunion/{{ jeton }}?lang={{ langue_espace }}" lang="{{ langue_espace }}" hreflang="{{ langue_espace }}">{{ bouton_langue }}</a>{% endif %}{% endif %}
     {% if avec_mot_de_passe %}<form method="post" action="/goldunion/{{ jeton }}/quitter"><button type="submit" class="bouton-secondaire">🔒 Se déconnecter</button></form>{% endif %}
   </div>
   <h1>Suivi des agences GoldUnion{% if pays and pays != "FR" %} — {{ nom_pays }}{% endif %}</h1>
