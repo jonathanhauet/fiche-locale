@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% set page_actuelle = "studio_stories" %}
+{% block titre %}Stories Instagram — Fiche Locale{% endblock %}
+{% block contenu %}
+<h1>Stories Instagram</h1>
+<p class="texte-discret">Choisis un client : tu lui choisis un look, l'IA prépare ses stories, tu relis et tu programmes. Il les voit à l'avance sur sa page de suivi.</p>
+
+<div class="st-outils">
+  {% if espaces %}
+  <label>Groupe
+    <select onchange="location.href = '/studio-stories' + (this.value ? '?etiquette_id=' + this.value : '')">
+      <option value="">Tous mes clients</option>
+      {% for e in espaces %}<option value="{{ e.id }}" {% if espace and espace.id == e.id %}selected{% endif %}>{{ e.nom }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label>Rechercher <input type="search" id="st-recherche" placeholder="Nom du client"></label>
+</div>
+
+<ul class="st-liste">
+  {% for l in lignes %}
+  <li data-nom="{{ l.client.nom|lower }}">
+    <div class="st-nom"><strong>{{ l.client.nom }}</strong>
+      <span class="texte-discret">{% if l.look %}Look : {{ l.look }}{% else %}Look à choisir{% endif %}{% if l.prochaine %} · prochaine : {{ l.prochaine }}{% endif %}</span>
+    </div>
+    <div class="st-etats">
+      {% if l.pauses %}<span class="etiquette-avertissement">{{ l.pauses }} en pause</span>{% endif %}
+      {% if l.echecs %}<span class="etiquette-avertissement">{{ l.echecs }} en échec</span>{% endif %}
+      {% if l.programmees %}<span class="texte-discret">{{ l.programmees }} programmée{{ "s" if l.programmees > 1 }}</span>{% endif %}
+      {% if l.brouillons %}<span class="texte-discret">{{ l.brouillons }} à relire</span>{% endif %}
+      {% if l.actif and not l.instagram %}<span class="etiquette-avertissement">Instagram non connecté</span>{% elif not l.instagram %}<span class="texte-discret">Instagram non connecté</span>{% endif %}
+    </div>
+    <a class="bouton-secondaire" href="/studio-stories/{{ l.client.id }}">Ouvrir</a>
+  </li>
+  {% else %}
+  <li><span class="texte-vide">Aucun client dans ce groupe.</span></li>
+  {% endfor %}
+</ul>
+
+<style>
+  .st-outils{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:flex-end;margin:.8rem 0}
+  .st-outils label{display:flex;flex-direction:column;gap:.2rem}
+  .st-liste{list-style:none;padding:0;margin:0}
+  .st-liste li{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.7rem 0;border-bottom:1px solid var(--carte-bordure)}
+  .st-nom{flex:1 1 18rem;display:flex;flex-direction:column}
+  .st-etats{flex:1 1 14rem;display:flex;flex-wrap:wrap;gap:.35rem .8rem;align-items:center}
+</style>
+<script>
+document.getElementById("st-recherche").addEventListener("input", function () {
+  const mot = this.value.trim().toLowerCase();
+  document.querySelectorAll(".st-liste li[data-nom]").forEach((li) => { li.hidden = mot && !li.dataset.nom.includes(mot); });
+});
+</script>
+{% endblock %}

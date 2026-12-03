@@ -172,3 +172,12 @@ def publier_photo(token_instagram: str, instagram_id: str, image_url: str, capti
     _attendre_conteneur_pret(instagram_id, conteneur_id, token_instagram)
 
     return _media_publish(token_instagram, instagram_id, conteneur_id, "du conteneur Instagram")
+
+
+def publier_story(token_instagram: str, instagram_id: str, image_url: str) -> dict:
+    """
+    Publie une image (JPEG 1080x1920, accessible publiquement) en story. L'API ne permet ni lien, ni sondage, ni programmation cote Instagram :
+    c'est la plateforme qui declenche la publication a l'heure prevue (voir stories.publier_stories_dues).
+    """
+    conteneur_id = _creer_conteneur(instagram_id, {"media_type": "STORIES", "image_url": image_url, "access_token": token_instagram}, "de la story Instagram")
+    return _publier_conteneur(token_instagram, instagram_id, conteneur_id)

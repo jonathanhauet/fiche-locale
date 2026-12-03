@@ -239,6 +239,16 @@
   .vide-programme { color: var(--texte-discret); margin: 0.2rem 0 1.2rem; }
   .carte-non-connectes { border: 1px dashed var(--carte-bordure); border-radius: var(--rayon); padding: 0.8rem 1rem; margin: 1.2rem 0; background: rgba(127, 127, 127, 0.06); }
   .carte-non-connectes p { margin: 0 0 0.6rem; line-height: 1.5; }
+  .grille-stories { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+  .story-client { background: var(--carte); border: 1px solid var(--carte-bordure); border-radius: var(--rayon); padding: 0.6rem; scroll-margin-top: 1rem; }
+  .story-client { min-width: 0; }
+  .story-client .zone-demande button { white-space: normal; max-width: 100%; line-height: 1.3; }
+  .story-client .ouvrir-demande { width: 100%; }
+  .story-client img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: rgba(127, 127, 127, 0.14); }
+  .story-quand { margin: 0.55rem 0 0.35rem; font-weight: 700; font-size: 0.92rem; line-height: 1.35; }
+  .story-pause { margin: 0 0 0.4rem; padding: 0.35rem 0.55rem; border-radius: 8px; background: #fff3cd; color: #5c4300; font-size: 0.82rem; line-height: 1.4; }
+  .annonce-stories { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; margin: 0 0 1.2rem; padding: 0.8rem 1rem; border: 1px solid var(--accent, #4f46e5); border-radius: var(--rayon); background: var(--carte); color: inherit; text-decoration: none; font-weight: 600; }
+  @media (max-width: 460px) { .grille-stories { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; } .story-client { padding: 0.4rem; } }
 </style>
 {% endblock %}
 {% block corps %}
@@ -311,8 +321,8 @@
 
   <nav class="onglets" role="tablist" aria-label="Vos canaux">
     {% for o in onglets %}
-    <button type="button" class="onglet {{ '' if o.actif else 'onglet-inactif' }}" role="tab" data-onglet="{{ o.code }}" aria-selected="{{ 'true' if loop.first else 'false' }}" title="{{ o.nom }}{% if o.code not in ('tout', 'methode', 'bilans') %} : {{ ('option activée' if o.code == 'geo' else 'géré avec Jonathan') if o.actif else ('option non activée' if o.code == 'geo' else 'pas encore connecté') }}{% endif %}">
-      {% if o.code == "methode" %}<span aria-hidden="true">💬</span>{% elif o.code == "bilans" %}<span aria-hidden="true">📊</span>{% elif o.lettre %}<span class="badge-reseau badge-reseau-{{ o.code }} {{ '' if o.actif else 'badge-reseau-inactif' }}">{{ o.lettre }}</span>{% endif %}
+    <button type="button" class="onglet {{ '' if o.actif else 'onglet-inactif' }}" role="tab" data-onglet="{{ o.code }}" aria-selected="{{ 'true' if loop.first else 'false' }}" title="{{ o.nom }}{% if o.code not in ('tout', 'methode', 'bilans', 'stories') %} : {{ ('option activée' if o.code == 'geo' else 'géré avec Jonathan') if o.actif else ('option non activée' if o.code == 'geo' else 'pas encore connecté') }}{% endif %}">
+      {% if o.code == "stories" %}<span aria-hidden="true">📱</span>{% elif o.code == "methode" %}<span aria-hidden="true">💬</span>{% elif o.code == "bilans" %}<span aria-hidden="true">📊</span>{% elif o.lettre %}<span class="badge-reseau badge-reseau-{{ o.code }} {{ '' if o.actif else 'badge-reseau-inactif' }}">{{ o.lettre }}</span>{% endif %}
       <span class="onglet-nom">{{ o.nom }}</span>{% if o.nb %}<span class="onglet-nb">{{ o.nb }}</span>{% endif %}
     </button>
     {% endfor %}
@@ -419,6 +429,10 @@
     </section>
     {% endif %}
 
+    {% if stories %}
+    <a class="annonce-stories" href="#canal-stories"><span>📱 {{ stories|length }} stor{{ "ies Instagram arrivent" if stories|length > 1 else "y Instagram arrive" }}</span><span>Les voir ›</span></a>
+    {% endif %}
+
     <h2 class="titre-agenda">Vos prochaines publications</h2>
     {% if publications %}
     {% set ns = namespace(groupe="") %}
@@ -466,6 +480,37 @@
     {% endif %}
   </section>
   {% endfor %}
+
+  {% if stories %}
+  <section class="canal panneau" id="canal-stories" data-panneau="stories">
+    <div class="canal-entete">
+      <h2>Vos stories Instagram</h2>
+      <span class="statut-canal statut-actif">{{ stories|length }} à venir</span>
+    </div>
+    <p class="explication-canal">Voici les stories qui seront publiées sur votre compte Instagram, avec leur date. Rien à faire si tout vous convient. Un détail à changer ?
+      Demandez une modification : la story est aussitôt mise en pause, et ne partira qu'une fois corrigée.</p>
+    <div class="grille-stories">
+      {% for s in stories %}
+      <article class="story-client" id="story-{{ s.id }}">
+        <a href="{{ s.image }}" target="_blank" rel="noopener" title="Voir en grand"><img src="{{ s.image }}" alt="Story : {{ s.texte }}" loading="lazy" referrerpolicy="no-referrer"></a>
+        <p class="story-quand">{{ s.jour|capitalize }}<br>à {{ s.heure }}</p>
+        {% if s.pause %}<p class="story-pause">En pause : elle ne partira pas avant correction.</p>{% endif %}
+        <div class="zone-demande" data-reseau="story" data-post="{{ s.id }}" data-merci="Merci, la story est mise en pause. Je la corrige et reviens vers vous.">
+          <button type="button" class="bouton-secondaire bouton-mini ouvrir-demande">✏️ Demander une modification</button>
+          <div class="formulaire-demande" hidden>
+            <textarea maxlength="1000" placeholder="Que souhaitez-vous modifier ? (texte, photo, date...)"></textarea>
+            <div class="actions">
+              <button type="button" class="bouton bouton-mini envoyer-demande">Envoyer la demande</button>
+              <button type="button" class="bouton-secondaire bouton-mini annuler-demande">Annuler</button>
+            </div>
+          </div>
+          <p class="message-demande" hidden></p>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
 
   {% if bilans %}
   <section class="canal panneau" id="canal-bilans" data-panneau="bilans">
@@ -677,7 +722,7 @@
         const r = await envoyer("/modification", { reseau: zone.dataset.reseau, post_id: zone.dataset.post, message: texte });
         if (!r.ok) { message.textContent = r.donnees.erreur || "Impossible d'envoyer la demande."; return; }
         formulaire.hidden = true; champ.value = "";
-        message.textContent = "Merci, votre demande est bien envoyée. Je reviens vers vous rapidement.";
+        message.textContent = zone.dataset.merci || "Merci, votre demande est bien envoyée. Je reviens vers vous rapidement.";
         ouvrir.hidden = false; ouvrir.textContent = "✏️ Faire une autre demande";
       } catch (e) {
         message.textContent = "Erreur réseau, réessayez dans un instant.";

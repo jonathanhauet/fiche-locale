@@ -1,0 +1,329 @@
+{% extends "base.html" %}
+{% set page_actuelle = "studio_stories" %}
+{% block titre %}Stories — {{ nom }}{% endblock %}
+{% block contenu %}
+<p><a href="/studio-stories">‹ Tous les clients</a></p>
+<h1>Stories de {{ nom }}</h1>
+<p class="texte-discret">
+  <a href="/clients/{{ client.id }}">Fiche du client</a>
+  {% if client.token_page_client %} · <a href="/p/{{ client.token_page_client }}#canal-stories" target="_blank" rel="noopener">Sa page de suivi</a>{% endif %}
+</p>
+
+{% if not instagram %}
+<div class="st-alerte"><strong>Instagram n'est pas connecté pour ce client.</strong> Tu peux déjà préparer et lui montrer les stories, mais aucune ne partira tant que le compte n'est pas connecté (depuis sa <a href="/clients/{{ client.id }}">fiche</a>).</div>
+{% endif %}
+{% if not client.token_page_client %}
+<div class="st-alerte"><strong>Sa page de suivi n'est pas activée.</strong> Active-la sur sa <a href="/clients/{{ client.id }}#page-client">fiche</a> pour qu'il voie les stories à l'avance.</div>
+{% endif %}
+
+<section class="st-etape" id="look">
+  <h2><span class="st-num">1</span> Le look {% if verrouille %}<span class="st-verrou">🔒 {{ styles[reglage.style][0] }} · {{ palettes.get(reglage.palette, "") }}</span>{% endif %}</h2>
+
+  {% if verrouille %}
+  <p class="texte-discret">Toutes les stories de ce client utilisent ce look.</p>
+  {% if exemples %}
+  <div class="st-rangee st-petite">
+    {% for n in range(3) %}<img loading="lazy" alt="Exemple de story" src="/studio-stories/{{ client.id }}/apercu.jpg?style={{ reglage.style }}&palette={{ reglage.palette }}&couleur={{ (reglage.couleur or '')|urlencode }}&n={{ n }}" onerror="this.hidden=true">{% endfor %}
+  </div>
+  {% endif %}
+  <button type="button" class="bouton-secondaire" id="st-changer">Changer de look</button>
+  {% endif %}
+
+  <div id="st-choix" {% if verrouille %}hidden{% endif %}>
+    <p class="texte-discret">Les propositions sont faites avec ses photos, son logo et un de ses avis. Compare, puis clique sur « Garder ce look » : il sera conservé pour toutes ses stories.</p>
+    <p>
+      <button type="button" class="bouton" id="st-proposer">{{ "✨ Refaire les exemples (autres textes et photos)" if exemples else "✨ Voir les propositions" }}</button>
+      <span class="texte-discret st-etat" id="st-etat-propositions"></span>
+    </p>
+    {% if exemples %}
+    <div class="st-reglages">
+      <div class="st-palettes" role="group" aria-label="Couleurs">
+        <span class="texte-discret">Couleurs :</span>
+        {% for code, libelle in palettes.items() %}<button type="button" class="st-puce" data-palette="{{ code }}" aria-pressed="{{ 'true' if code == ((reglage.palette if reglage else '') or 'marque') else 'false' }}">{{ libelle }}</button>{% endfor %}
+      </div>
+      <label class="st-couleur">Couleur de la marque <input type="color" id="st-couleur" value="{{ couleur_actuelle }}"></label>
+    </div>
+    {% for code, infos in styles.items() %}
+    <div class="st-look" data-style="{{ code }}">
+      <h3>{{ infos[0] }} <small class="texte-discret">{{ infos[1] }}</small></h3>
+      <div class="st-rangee">{% for n in range(3) %}<img data-n="{{ n }}" alt="Proposition {{ infos[0] }}" loading="lazy" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">{% endfor %}</div>
+      <button type="button" class="bouton st-garder">🔒 Garder ce look</button>
+    </div>
+    {% endfor %}
+    {% endif %}
+    <div class="st-fichiers">
+      <label class="bouton-secondaire">Envoyer son logo<input type="file" accept="image/*" id="st-logo" hidden></label>
+      <span class="texte-discret">PNG sur fond transparent de préférence. Sans envoi, le logo de sa fiche est utilisé.</span>
+    </div>
+  </div>
+</section>
+
+<section class="st-etape" id="preparer">
+  <h2><span class="st-num">2</span> Préparer les prochaines stories</h2>
+  {% if verrouille %}
+  <div class="st-formulaire">
+    <label>Pendant <select id="st-semaines"><option value="1">1 semaine</option><option value="2" selected>2 semaines</option><option value="4">4 semaines</option></select></label>
+    <label>Combien <select id="st-par-semaine"><option value="2">2 par semaine (mardi, vendredi)</option><option value="3" selected>3 par semaine (lundi, mercredi, vendredi)</option></select></label>
+    <label>Heure <input type="time" id="st-heure" value="12:00"></label>
+    <button type="button" class="bouton" id="st-preparer">✨ Préparer</button>
+  </div>
+  <p class="texte-discret">Textes d'après les informations du client, citations d'avis mot pour mot, vraies photos. Rien n'est visible par le client tant que tu n'as pas programmé.
+    <label class="st-lien">Ajouter des photos<input type="file" accept="image/*" id="st-photos-ajout" multiple hidden></label></p>
+  <p class="texte-discret st-etat" id="st-etat-preparer"></p>
+  {% else %}
+  <p class="texte-discret">Choisis d'abord le look.</p>
+  {% endif %}
+</section>
+
+<section class="st-etape" id="stories">
+  <h2><span class="st-num">3</span> Relire et programmer</h2>
+  {% if a_programmer %}
+  <p><button type="button" class="bouton" id="st-tout">Programmer les {{ a_programmer }} stories à relire</button> <span class="texte-discret">Le client les verra aussitôt sur sa page de suivi.</span></p>
+  {% endif %}
+  <p class="texte-discret st-etat" id="st-etat-tout"></p>
+  {% if not stories %}<p class="texte-vide">Aucune story pour le moment.</p>{% endif %}
+  <div class="st-grille">
+    {% for s in stories %}
+    <article class="st-story st-{{ s.etat|lower }}" id="story-{{ s.id }}" data-id="{{ s.id }}">
+      <a href="/studio-stories/story/{{ s.id }}/image.jpg?v={{ version(s) }}" target="_blank" rel="noopener" title="Voir en grand">
+        <img src="/studio-stories/story/{{ s.id }}/image.jpg?v={{ version(s) }}" alt="Story du {{ date_lisible(s.publier_le) }}" loading="lazy"></a>
+      <p class="st-quand">{{ date_lisible(s.publier_le)|capitalize }}</p>
+      <p><span class="st-badge">{{ etats[s.etat] }}</span> <span class="texte-discret">{{ rubriques.get(s.rubrique, "") }}</span></p>
+      {% if s.demande %}<p class="st-demande"><strong>Le client demande :</strong> {{ s.demande }}</p>{% endif %}
+      {% if s.erreur %}<p class="st-demande">{{ s.erreur }}</p>{% endif %}
+      <p class="st-message" hidden></p>
+      <div class="st-actions">
+        {% if s.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if s.etat == "BROUILLON" else "Reprogrammer" }}</button>{% endif %}
+        {% if s.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
+        {% if s.etat != "EN_COURS" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer">Supprimer</button>{% endif %}
+      </div>
+      {% if s.etat not in ("PUBLIEE", "EN_COURS") %}
+      <details class="st-editer">
+        <summary>✏️ Modifier</summary>
+        <form data-rubrique="{{ s.rubrique }}">
+          <label>Surtitre <input name="surtitre" maxlength="{{ limites.surtitre }}" value="{{ s.surtitre }}"></label>
+          {% if s.rubrique == "avis" %}
+          <label>Citation (mots exacts de l'avis) <textarea name="texte" rows="4" maxlength="{{ limites.citation }}">{{ s.texte }}</textarea></label>
+          {% if textes_avis.get(s.id) %}<details><summary class="texte-discret">Lire l'avis entier</summary><p class="texte-discret">{{ textes_avis[s.id] }}</p></details>{% endif %}
+          <label>Signature <input name="auteur" maxlength="{{ limites.auteur }}" value="{{ s.auteur }}"></label>
+          {% else %}
+          <label>Titre <input name="titre" maxlength="{{ limites.titre }}" value="{{ s.titre }}"></label>
+          <label>Texte <textarea name="texte" rows="3" maxlength="{{ limites.texte }}">{{ s.texte }}</textarea></label>
+          {% endif %}
+          <label>Date et heure <input type="datetime-local" name="quand" value="{{ s.publier_le.strftime('%Y-%m-%dT%H:%M') }}"></label>
+          <input type="hidden" name="photo_url">
+          <button type="button" class="bouton-secondaire bouton-mini" data-action="photos">🖼️ Changer la photo</button>
+          <div class="st-photos" hidden></div>
+          <button type="submit" class="bouton bouton-mini">Enregistrer</button>
+        </form>
+      </details>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<style>
+  .st-alerte{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.7rem .9rem;margin:.6rem 0;line-height:1.45}
+  .st-alerte a{color:#5c4300;text-decoration:underline}
+  .st-etape{margin:1.6rem 0;padding-top:1rem;border-top:1px solid var(--carte-bordure)}
+  .st-num{display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--accent,#4f46e5);color:#fff;font-size:.95rem;margin-right:.3rem}
+  .st-verrou{font-size:.9rem;font-weight:600;color:var(--texte-discret);margin-left:.5rem}
+  .st-rangee{display:grid;grid-template-columns:repeat(3,minmax(0,230px));gap:.7rem;margin:.5rem 0}
+  .st-rangee.st-petite{grid-template-columns:repeat(3,minmax(0,150px))}
+  .st-rangee img{width:100%;aspect-ratio:9/16;border-radius:10px;background:rgba(127,127,127,.18);display:block}
+  .st-look{margin:1rem 0 1.4rem}
+  .st-look h3{margin:0}
+  .st-reglages{display:flex;flex-wrap:wrap;gap:.6rem 1.4rem;align-items:center;margin:.6rem 0}
+  .st-palettes{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+  .st-puce{border:1px solid var(--carte-bordure);background:var(--carte);color:var(--texte);border-radius:99px;padding:.35rem .8rem;font:inherit;font-size:.86rem;cursor:pointer}
+  .st-puce[aria-pressed="true"]{background:var(--accent,#4f46e5);border-color:var(--accent,#4f46e5);color:#fff}
+  .st-couleur{display:inline-flex;align-items:center;gap:.4rem}
+  .st-couleur input{width:3rem;height:2rem;padding:0}
+  .st-fichiers{display:flex;flex-wrap:wrap;gap:.5rem .9rem;align-items:center;margin-top:.8rem}
+  .st-fichiers label,.st-lien{cursor:pointer}
+  .st-lien{text-decoration:underline}
+  .st-formulaire{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:flex-end}
+  .st-formulaire label{display:flex;flex-direction:column;gap:.2rem}
+  .st-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:1rem;align-items:start}
+  .st-story{border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);padding:.6rem;scroll-margin-top:1rem}
+  .st-story img{width:100%;aspect-ratio:9/16;display:block;border-radius:8px;background:rgba(127,127,127,.18)}
+  .st-story p{margin:.4rem 0}
+  .st-quand{font-weight:700}
+  .st-badge{display:inline-block;padding:.1rem .55rem;border-radius:99px;font-size:.78rem;font-weight:700;background:#e5e7eb;color:#1f2937}
+  .st-programmee .st-badge{background:#d1fae5;color:#065f46}
+  .st-en_pause{border-color:#d97706}
+  .st-en_pause .st-badge{background:#fde68a;color:#713f12}
+  .st-echec .st-badge{background:#fee2e2;color:#991b1b}
+  .st-demande{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.45rem .6rem;font-size:.88rem;white-space:pre-line}
+  .st-message{color:#991b1b;background:#fee2e2;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
+  .st-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+  .st-editer{margin-top:.5rem}
+  .st-editer summary{cursor:pointer}
+  .st-editer form{display:flex;flex-direction:column;gap:.5rem;margin-top:.5rem}
+  .st-editer label{display:flex;flex-direction:column;gap:.2rem;font-size:.86rem}
+  .st-editer input,.st-editer textarea{width:100%}
+  .st-compteur{font-size:.76rem;color:var(--texte-discret);align-self:flex-end}
+  .st-photos{display:grid;grid-template-columns:repeat(3,1fr);gap:.3rem;max-height:16rem;overflow:auto}
+  .st-photos button{padding:0;border:3px solid transparent;border-radius:8px;background:none;cursor:pointer;aspect-ratio:1}
+  .st-photos button[aria-pressed="true"]{border-color:var(--accent,#4f46e5)}
+  .st-photos img{width:100%;height:100%;object-fit:cover;aspect-ratio:1;border-radius:5px}
+  @media (max-width:640px){.st-rangee,.st-rangee.st-petite{grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}}
+</style>
+<script>
+(function () {
+  const base = "/studio-stories/{{ client.id }}";
+  const tous = (s, racine) => Array.from((racine || document).querySelectorAll(s));
+
+  async function envoyer(chemin, corps) {
+    const options = { method: "POST" };
+    if (corps instanceof FormData) options.body = corps;
+    else { options.headers = { "Content-Type": "application/json" }; options.body = JSON.stringify(corps || {}); }
+    const reponse = await fetch(chemin, options);
+    let donnees = {};
+    try { donnees = await reponse.json(); } catch (e) { /* reponse illisible */ }
+    if (!reponse.ok) throw new Error(donnees.erreur || "Action impossible (erreur " + reponse.status + ").");
+    return donnees;
+  }
+  function recharger(ancre) {
+    if (ancre) history.replaceState(null, "", "#" + ancre);
+    location.reload();
+  }
+  async function pendant(bouton, texte, zone, action) {
+    const avant = bouton.textContent;
+    bouton.disabled = true; bouton.textContent = texte;
+    if (zone) zone.textContent = "";
+    try { await action(); }
+    catch (e) {
+      if (zone) { zone.textContent = e.message; zone.hidden = false; }
+      bouton.disabled = false; bouton.textContent = avant;
+    }
+  }
+
+  // ---------- 1. le look
+  const choix = document.getElementById("st-choix");
+  const changer = document.getElementById("st-changer");
+  if (changer) changer.addEventListener("click", () => { choix.hidden = false; changer.hidden = true; apercus(); });
+  const couleur = document.getElementById("st-couleur");
+  let palette = ({{ ((reglage.palette if reglage else "") or "marque")|tojson }});
+  let couleurChoisie = ({{ ((reglage.couleur if reglage else "") or "")|tojson }});
+  function apercus() {
+    if (!choix || choix.hidden) return;
+    tous(".st-look").forEach((bloc) => tous("img[data-n]", bloc).forEach((img) => {
+      img.src = base + "/apercu.jpg?" + new URLSearchParams({ style: bloc.dataset.style, palette: palette, couleur: couleurChoisie, n: img.dataset.n });
+    }));
+  }
+  tous(".st-puce").forEach((p) => p.addEventListener("click", () => {
+    palette = p.dataset.palette;
+    tous(".st-puce").forEach((q) => q.setAttribute("aria-pressed", q === p ? "true" : "false"));
+    apercus();
+  }));
+  if (couleur) couleur.addEventListener("change", () => { couleurChoisie = couleur.value; apercus(); });
+  tous(".st-garder").forEach((bouton) => bouton.addEventListener("click", () => pendant(bouton, "Enregistrement…", document.getElementById("st-etat-propositions"), async () => {
+    await envoyer(base + "/look", { style: bouton.closest(".st-look").dataset.style, palette: palette, couleur: couleurChoisie });
+    recharger("look");
+  })));
+  const proposer = document.getElementById("st-proposer");
+  if (proposer) proposer.addEventListener("click", () => pendant(proposer, "L'IA prépare les exemples… (30 secondes environ)", document.getElementById("st-etat-propositions"), async () => {
+    await envoyer(base + "/propositions");
+    recharger("look");
+  }));
+  const logo = document.getElementById("st-logo");
+  if (logo) logo.addEventListener("change", async () => {
+    const zone = document.getElementById("st-etat-propositions");
+    zone.textContent = "Envoi du logo…";
+    const donnees = new FormData(); donnees.append("fichier", logo.files[0]);
+    try { await envoyer(base + "/logo", donnees); recharger("look"); } catch (e) { zone.textContent = e.message; }
+  });
+  apercus();
+
+  // ---------- 2. preparer
+  const preparer = document.getElementById("st-preparer");
+  if (preparer) preparer.addEventListener("click", () => pendant(preparer, "L'IA prépare les stories… (jusqu'à 1 minute)", document.getElementById("st-etat-preparer"), async () => {
+    await envoyer(base + "/preparer", {
+      semaines: +document.getElementById("st-semaines").value, par_semaine: +document.getElementById("st-par-semaine").value, heure: document.getElementById("st-heure").value });
+    recharger("stories");
+  }));
+  const ajout = document.getElementById("st-photos-ajout");
+  if (ajout) ajout.addEventListener("change", async () => {
+    const zone = document.getElementById("st-etat-preparer");
+    let n = 0;
+    for (const fichier of ajout.files) {
+      zone.textContent = "Envoi de la photo " + (n + 1) + " sur " + ajout.files.length + "…";
+      const donnees = new FormData(); donnees.append("fichier", fichier);
+      try { await envoyer(base + "/photo", donnees); n += 1; } catch (e) { zone.textContent = e.message; return; }
+    }
+    zone.textContent = n + " photo(s) ajoutée(s) : elles passent en premier.";
+    ajout.value = "";
+    photosLues = null;
+  });
+
+  // ---------- 3. relire et programmer
+  const tout = document.getElementById("st-tout");
+  if (tout) tout.addEventListener("click", () => pendant(tout, "Programmation en cours…", document.getElementById("st-etat-tout"), async () => {
+    const r = await envoyer(base + "/programmer-tout");
+    if (!r.ok) throw new Error(r.nombre + " programmée(s). " + r.echecs.join(" / "));
+    recharger("stories");
+  }));
+
+  let photosLues = null;
+  tous(".st-story").forEach((carte) => {
+    const id = carte.dataset.id, message = carte.querySelector(".st-message");
+    tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
+      const action = bouton.dataset.action;
+      if (action === "photos") return choisirPhoto(carte, bouton);
+      if (action === "supprimer" && !confirm("Supprimer cette story ?")) return;
+      pendant(bouton, "…", message, async () => {
+        await envoyer("/studio-stories/story/" + id + "/" + action);
+        recharger(action === "supprimer" ? "stories" : "story-" + id);
+      });
+    }));
+    const formulaire = carte.querySelector("form");
+    if (!formulaire) return;
+    tous("input[maxlength], textarea[maxlength]", formulaire).forEach((champ) => {
+      const compteur = document.createElement("span");
+      compteur.className = "st-compteur";
+      const compter = () => { compteur.textContent = champ.value.length + " / " + champ.maxLength; };
+      champ.insertAdjacentElement("afterend", compteur);
+      champ.addEventListener("input", compter); compter();
+    });
+    formulaire.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const corps = {};
+      new FormData(formulaire).forEach((valeur, cle) => { corps[cle] = valeur; });
+      pendant(formulaire.querySelector("[type=submit]"), "Enregistrement…", message, async () => {
+        await envoyer("/studio-stories/story/" + id, corps);
+        recharger("story-" + id);
+      });
+    });
+  });
+
+  async function choisirPhoto(carte, bouton) {
+    const zone = carte.querySelector(".st-photos"), champ = carte.querySelector("[name=photo_url]");
+    if (!zone.hidden) { zone.hidden = true; return; }
+    zone.hidden = false;
+    if (zone.childElementCount) return;
+    zone.textContent = "Lecture des photos…";
+    try {
+      if (!photosLues) {
+        const reponse = await fetch(base + "/photos");
+        photosLues = (await reponse.json()).photos || [];
+      }
+      zone.textContent = photosLues.length ? "" : "Aucune photo : ajoutes-en à l'étape 2.";
+      photosLues.forEach((p) => {
+        const b = document.createElement("button"), img = document.createElement("img");
+        b.type = "button"; b.title = p.source; b.setAttribute("aria-pressed", "false");
+        img.src = p.miniature; img.alt = p.source; img.loading = "lazy"; img.referrerPolicy = "no-referrer";
+        b.appendChild(img);
+        b.addEventListener("click", () => {
+          champ.value = p.url;
+          tous("button", zone).forEach((q) => q.setAttribute("aria-pressed", q === b ? "true" : "false"));
+          bouton.textContent = "🖼️ Photo choisie : clique sur Enregistrer";
+        });
+        zone.appendChild(b);
+      });
+    } catch (e) { zone.textContent = "Lecture des photos impossible."; }
+  }
+})();
+</script>
+{% endblock %}

@@ -134,6 +134,7 @@ from . import (
     compression_media,
     actus_salveo,
     atelier_fiches,
+    stories,
     compression_routes,
     audit_fiche,
     audit_fiche_routes,
@@ -791,6 +792,8 @@ planificateur.add_job(
     timezone="Europe/Brussels",
     id="reporting_sheet_mensuel",
 )
+# Stories Instagram programmees (voir stories.py) : verifiees toutes les 5 minutes, jamais les brouillons ni les stories en pause.
+planificateur.add_job(lambda: stories.publier_stories_dues(SessionLocal), "interval", minutes=5, id="publication_stories")
 # Suivi des articles WordPress (voir performance_articles.suivi_quotidien) : une fois par jour, au calme.
 planificateur.add_job(
     lambda: performance_articles.suivi_quotidien(SessionLocal, _question_visee_article),
@@ -4368,6 +4371,12 @@ def page_publique_client(token: str, request: Request, db: Session = Depends(obt
     ]
     if bilans:                                         # l'onglet n'apparait que lorsqu'un bilan est disponible
         onglets.insert(len(onglets) - 2, {"code": "bilans", "nom": "Mes bilans", "lettre": "", "nb": 0, "actif": True})
+    stories_a_venir = [
+        {**s, "jour": f"{JOURS_FR[s['quand'].weekday()]} {s['quand'].day} {MOIS_FR[s['quand'].month - 1]}", "heure": f"{s['quand']:%H:%M}"}
+        for s in stories.stories_page_client(db, client)
+    ]
+    if stories_a_venir:                                # l'onglet n'apparait que lorsque des stories attendent
+        onglets.insert(len(onglets) - 2, {"code": "stories", "nom": "Stories", "lettre": "", "nb": len(stories_a_venir), "actif": True})
     prochaine = publications[0] if publications else None
     canaux = [
         {"code": sec["code"], "nom": sec["nom"], "lettre": lettres[sec["code"]], "actif": sec["connecte"]}
@@ -4378,7 +4387,7 @@ def page_publique_client(token: str, request: Request, db: Session = Depends(obt
         request, "page_publique_client.html",
         {"nom": nom_affiche_carrousel(client), "prenom": " ".join((client.prenom or "").split())[:40], "bilans": bilans, "lien_avis": _lien_avis_google_client(db, client), "avis_recents": _avis_page_client(db, client), "sections": sections, "geo_actif": geo_actif, "token": token, "onglets": onglets, "publications": publications, "prochaine": prochaine,
          "nb_publications": len(publications), "logo": _logo_page_client(db, client), "canaux": canaux,
-         "exemple_questions": _questions_exemple_page_client(db, client),
+         "exemple_questions": _questions_exemple_page_client(db, client), "stories": stories_a_venir,
          "nb_actifs": len(canaux) - len(manquants), "nb_canaux": len(canaux), "premier_manquant": manquants[0]["code"] if manquants else ""},
         headers=entetes,
     )
@@ -4413,6 +4422,19 @@ async def page_publique_demande_modification(token: str, request: Request, db: S
         post_id = int(corps.get("post_id"))
     except (TypeError, ValueError):
         return JSONResponse({"erreur": "Publication introuvable."}, status_code=400)
+    if reseau == "story":
+        if _limite_demandes_atteinte(token):
+            return JSONResponse({"erreur": "Trop de demandes en peu de temps, réessayez plus tard."}, status_code=429)
+        story = stories.demander_modification(db, client, post_id, message)
+        if not story:
+            return JSONResponse({"erreur": "Cette story n'est plus programmée."}, status_code=404)
+        quand = stories.date_lisible(story.publier_le)
+        db.add(models.DemandeClient(client_id=client.id, type="modification", reseau="story",
+                                    extrait=" ".join(x for x in (story.titre, story.texte) if x)[:160], date_post=quand, message=message))
+        db.commit()
+        notifications.notifier("Story à modifier (mise en pause)", f"{client.nom}, {quand} : {message[:140]}",
+                               url=f"https://web-production-bf59a.up.railway.app/studio-stories/{client.id}")
+        return JSONResponse({"ok": True})
     post = next((p for p in _publications_a_venir_page_client(db, client) if p["code_reseau"] == reseau and p["id"] == post_id), None)
     if not post:
         return JSONResponse({"erreur": "Cette publication n'est plus programmée."}, status_code=404)
@@ -8552,6 +8574,10 @@ app.include_router(actus_salveo.creer_routeur(templates, lambda request: utilisa
 # Atelier fiches : ce qui manque aux fiches Google, textes proposes par l'IA, envoyes seulement au clic de Jonathan (voir atelier_fiches.py)
 app.include_router(atelier_fiches.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id)))
+# Studio Stories : stories Instagram preparees, validees sur la page de suivi puis publiees a l'heure (voir stories.py)
+app.include_router(stories.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
+    lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: couleur_marque_client(client),
+    lambda client: couleurs_secondaires_client(client), lambda client: nom_affiche_carrousel(client)))
 app.include_router(pipette_routes.creer_routeur(templates, lambda request: rediriger_si_non_connecte(request)))
 app.include_router(audit_fiche_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 
