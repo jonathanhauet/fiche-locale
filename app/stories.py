@@ -344,37 +344,51 @@ def rediger(nom: str, contexte: str, creneaux: list, avis: list, deja_traites: l
 
 # ------------------------------------------------------------------ photos
 
-def photos_disponibles(db: Session, client, reglage=None) -> list:
-    """Vraies photos du client, les plus sures d'abord : ajoutees ici, recues par WhatsApp, fiche Google, puis images des derniers posts."""
+def photos_disponibles(db: Session, client, reglage=None, toutes: bool = False, soucis: list = None) -> list:
+    """Vraies photos du client, les plus sures d'abord : ajoutees ici, recues par WhatsApp, fiche Google, puis images des derniers posts.
+    toutes : pour le choix a la main, sans rien ecarter d'autre que les videos, le logo et la photo de profil (le choix automatique,
+    lui, se limite aux photos recentes et assez grandes). soucis recoit ce qui n'a pas pu etre lu."""
     reglage = reglage or reglage_de(db, client.id)
     trouvees, vues = [], set()
 
     def ajouter(url, source, rang, miniature="", **plus):
         cle = photos_posts.cle_photo(url)
-        if cle and cle not in vues and url.startswith("http"):
+        if cle and cle not in vues and url.startswith("http") and not cle.endswith((".mp4", ".mov")):
             vues.add(cle)
             trouvees.append({"url": url, "miniature": miniature or url, "source": source, "date_publication": rang, **plus})
 
     for url in reversed(_liste_json(reglage.photos_json if reglage else "")):
         ajouter(url, "Ajoutée ici", "z3")
-    for p in db.query(models.PhotoWhatsAppRecue).filter_by(client_id=client.id).order_by(models.PhotoWhatsAppRecue.id.desc()).limit(20):
+    for p in db.query(models.PhotoWhatsAppRecue).filter_by(client_id=client.id).order_by(models.PhotoWhatsAppRecue.id.desc()).limit(300 if toutes else 20):
         ajouter(p.image_url, "WhatsApp", "z2")
     prepare = photos_posts.preparer(db, client)
     if prepare:
         try:
             jeton = None
-            for _ in range(2):
+            for _ in range(10 if toutes else 2):
                 page, jeton = google_business.lister_photos_page(prepare["identifiants"], prepare["account_id"], prepare["location_id"], jeton, 100)
-                for p in photos_posts.candidates(page, set()):
+                if toutes:
+                    retenues = sorted((p for p in page if p.get("format") != "VIDEO" and p.get("categorie") not in photos_posts.CATEGORIES_EXCLUES),
+                                      key=lambda p: p.get("date_publication") or "", reverse=True)
+                else:
+                    retenues = photos_posts.candidates(page, set())
+                for p in retenues:
                     ajouter(p["url"], "Fiche Google", p.get("date_publication") or "1", p.get("miniature"), largeur=p.get("largeur"))
                 if not jeton:
                     break
         except Exception as erreur:
             journal.info("Photos de la fiche illisibles pour %s : %s", client.nom, erreur)
+            if soucis is not None:
+                soucis.append("Les photos de la fiche Google n'ont pas pu être toutes lues : réessaie dans un instant.")
+    elif soucis is not None:
+        soucis.append("Fiche Google non reliée ou compte à reconnecter : ses photos ne sont pas proposées.")
+    if toutes:        # importees pour la fiche mais pas encore en ligne chez Google (celles en ligne sont deja dans la liste ci-dessus)
+        for p in db.query(models.PhotoFiche).filter(models.PhotoFiche.client_id == client.id, models.PhotoFiche.statut != "PUBLIE_LIVE").order_by(models.PhotoFiche.id.desc()).limit(300):
+            ajouter(p.url_image or "", "Importée pour la fiche", "0")
     urls = []
-    for post in db.query(models.Post).filter(models.Post.client_id == client.id, models.Post.statut != "SUPPRIME").order_by(models.Post.id.desc()).limit(40):
+    for post in db.query(models.Post).filter(models.Post.client_id == client.id, models.Post.statut != "SUPPRIME").order_by(models.Post.id.desc()).limit(300 if toutes else 40):
         urls.append(post.image_url or "")
-    for post in db.query(models.PostInstagramProgramme).filter_by(client_id=client.id).order_by(models.PostInstagramProgramme.id.desc()).limit(20):
+    for post in db.query(models.PostInstagramProgramme).filter_by(client_id=client.id).order_by(models.PostInstagramProgramme.id.desc()).limit(150 if toutes else 20):
         urls += meta_publish.urls_depuis_champ(post.image_url) if post.image_url else []
     for url in urls:
         if url:
@@ -886,7 +900,9 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         client, erreur = client_ou_erreur(request, db, client_id)
         if erreur:
             return erreur
-        return {"photos": [{k: p[k] for k in ("url", "miniature", "source")} for p in photos_disponibles(db, client)[:80]]}
+        soucis = []
+        trouvees = photos_disponibles(db, client, toutes=True, soucis=soucis)
+        return {"photos": [{k: p[k] for k in ("url", "miniature", "source")} for p in trouvees], "avertissement": " ".join(soucis)}
 
     # ---------- preparer les stories
 
