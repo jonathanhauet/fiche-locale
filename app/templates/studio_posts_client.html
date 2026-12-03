@@ -1,0 +1,376 @@
+{% extends "base.html" %}
+{% set page_actuelle = "studio_posts" %}
+{% block titre %}Publications — {{ nom }}{% endblock %}
+{% block contenu %}
+<p><a href="/studio-posts">‹ Tous les clients</a></p>
+<h1>Publications de {{ nom }}</h1>
+<p class="texte-discret">
+  <a href="/clients/{{ client.id }}">Fiche du client</a>
+  {% if client.token_page_client %} · <a href="/p/{{ client.token_page_client }}" target="_blank" rel="noopener">Sa page de suivi</a>{% endif %}
+  · <a href="/publication-multi?client_id={{ client.id }}">Une seule publication (vidéo, carrousel…)</a>
+</p>
+
+{% for r, nom_reseau in noms.items() %}{% if not connectes[r] %}
+<div class="sp-alerte"><strong>{{ nom_reseau }} n'est pas connecté pour ce client.</strong> Tu peux préparer, mais rien ne se programme sur {{ nom_reseau }} tant que le compte n'est pas connecté (depuis sa <a href="/clients/{{ client.id }}">fiche</a>).</div>
+{% endif %}{% endfor %}
+
+<section class="sp-etape" id="preparer">
+  <h2><span class="sp-num">1</span> Préparer une période</h2>
+  {% if jusquau %}<p class="texte-discret">Déjà des publications jusqu'au {{ jusquau }} : la nouvelle période commence après.</p>{% endif %}
+  <div class="sp-formulaire">
+    <label>À partir du <input type="date" id="sp-depart" value="{{ depart }}"></label>
+    <label>Pendant <select id="sp-duree">
+      <option value="7">1 semaine</option><option value="14">2 semaines</option><option value="mois1" selected>1 mois</option>
+      <option value="42">6 semaines</option><option value="mois2">2 mois</option><option value="mois3">3 mois</option>
+    </select></label>
+    <label>Heure <input type="time" id="sp-heure" value="12:00"></label>
+  </div>
+  <fieldset class="sp-choix"><legend>Quels jours ?</legend>
+    {% for jour in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}<label class="sp-jour"><input type="checkbox" name="sp-jour" value="{{ loop.index0 }}" {% if loop.index0 in (1, 4) %}checked{% endif %}><span>{{ jour }}</span></label>{% endfor %}
+  </fieldset>
+  <fieldset class="sp-choix"><legend>Sur quels réseaux ?</legend>
+    {% for r, nom_reseau in noms.items() %}<label class="sp-jour"><input type="checkbox" name="sp-reseau" value="{{ r }}" {% if connectes[r] or not (connectes.instagram or connectes.facebook) %}checked{% endif %}><span>{{ nom_reseau }}</span></label>{% endfor %}
+  </fieldset>
+  <div class="sp-formulaire">
+    <label>Texte <select id="sp-adapter"><option value="">Le même sur les deux réseaux</option><option value="1">Adapté à chaque réseau</option></select></label>
+    <label>Images <select id="sp-images"><option value="photos">Photos du client</option><option value="ia">Images créées par l'IA</option><option value="aucune">Sans image, je les choisis après</option></select></label>
+    <label class="sp-case" id="sp-sans-personne-ligne" hidden><input type="checkbox" id="sp-sans-personne"> Sans personne sur les images</label>
+  </div>
+  <label class="sp-large">Sujets ou événements de la période (facultatif)
+    <textarea id="sp-consignes" rows="2" maxlength="2000" placeholder="Ex. : fêtes de fin d'année, nouvelle excursion, fermeture du 24 au 26…"></textarea></label>
+  <p><button type="button" class="bouton" id="sp-preparer">✨ Préparer</button>
+    <label class="sp-lien">Ajouter des photos<input type="file" accept="image/*" id="sp-photos-ajout" multiple hidden></label></p>
+  <p class="sp-info" id="sp-etat-preparer"></p>
+</section>
+
+<section class="sp-etape" id="publications">
+  <h2><span class="sp-num">2</span> Relire et programmer</h2>
+  <p class="texte-discret">Tout s'enregistre dès que tu quittes un champ. Rien n'est visible par le client ni publié tant que tu n'as pas programmé.</p>
+  {% if a_programmer %}<p><button type="button" class="bouton" id="sp-tout">Programmer les {{ a_programmer }} publications à relire</button></p>{% endif %}
+  {% if nb_serie > 1 %}<p><button type="button" class="bouton-secondaire" id="sp-tout-supprimer" data-nb="{{ nb_serie }}">🗑️ Tout supprimer ({{ nb_serie }})</button></p>{% endif %}
+  <p class="sp-info" id="sp-etat-tout"></p>
+  {% if not cartes %}<p class="texte-vide">Aucune publication à venir.</p>{% endif %}
+  <div class="sp-grille">
+    {% for c in cartes %}
+    {% if c.autre %}
+    <article class="sp-carte sp-autre{{ ' sp-en_pause' if c.etat == 'EN_PAUSE' }}" data-autre='{{ c.ids|tojson }}'>
+      <div class="sp-visuel">{% if c.image %}<img src="{{ c.image }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<span>{{ "🎬 Vidéo" if c.video else "Sans image" }}</span>{% endif %}</div>
+      <p class="sp-quand">{{ date_lisible(c.publier_le)|capitalize }}</p>
+      <p><span class="sp-badge">{{ "Échec" if c.etat == "ECHEC" else "En pause" if c.etat == "EN_PAUSE" else "Programmée" }}</span>
+        <span class="texte-discret">{% for r in c.ids %}{{ noms[r] }}{{ " et " if not loop.last }}{% endfor %}{% if c.nb_images > 1 %} · {{ c.nb_images }} images{% endif %}</span></p>
+      <p class="sp-extrait">{{ c.texte }}</p>
+      <p class="sp-message" hidden></p>
+      <div class="sp-actions">
+        {% for r, i in c.ids.items() %}<a class="bouton-secondaire bouton-mini" href="/publication-multi/{{ r }}/{{ i }}/modifier">Modifier ({{ noms[r] }})</a>{% endfor %}
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer-autre">Supprimer</button>
+      </div>
+    </article>
+    {% else %}
+    {% set p = c.pub %}
+    <article class="sp-carte sp-{{ c.etat|lower }}" id="pub-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ c.etat }}">
+      <div class="sp-visuel">{% if p.photo_url or p.image_url %}<img src="/studio-posts/post/{{ p.id }}/image.jpg?v={{ c.version }}" alt="Image du {{ date_lisible(c.publier_le) }}" loading="lazy">{% else %}<span>Sans image</span>{% endif %}</div>
+      <p class="sp-quand">{{ date_lisible(c.publier_le)|capitalize }}</p>
+      <p><span class="sp-badge">{{ etats[c.etat] }}</span> <span class="texte-discret">{{ p.sujet }}</span></p>
+      {% if p.demande %}<p class="sp-demande"><strong>Le client demande :</strong> {{ p.demande }}</p>{% endif %}
+      {% if c.erreur %}<p class="sp-message">{{ c.erreur }}</p>{% endif %}
+      {% if c.mots and c.etat != "PUBLIEE" %}<p class="sp-demande">Mot à vérifier : « {{ c.mots|join(" », « ") }} ».</p>{% endif %}
+      <p class="sp-message" data-role="message" hidden></p>
+      {% if c.etat == "PUBLIEE" %}
+      <p class="sp-extrait">{{ p.texte }}</p>
+      {% else %}
+      <label class="sp-champ">{{ "Texte Instagram" if p.texte_facebook else "Texte" }} <textarea name="texte" rows="8" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
+      {% if p.texte_facebook %}<label class="sp-champ">Texte Facebook <textarea name="texte_facebook" rows="6" maxlength="{{ max_texte }}">{{ p.texte_facebook }}</textarea></label>{% endif %}
+      <label class="sp-champ">Date et heure <input type="datetime-local" name="quand" value="{{ c.publier_le.strftime('%Y-%m-%dT%H:%M') }}"></label>
+      <p class="sp-reseaux">{% for r, nom_reseau in noms.items() %}<label><input type="checkbox" name="reseaux" value="{{ r }}" {% if r in c.reseaux %}checked{% endif %}> {{ nom_reseau }}</label>{% endfor %}</p>
+      <p class="sp-info" data-role="enregistre"></p>
+      <div class="sp-actions">
+        {% if c.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if c.etat == "BROUILLON" else "Reprogrammer" }}</button>{% endif %}
+        {% if c.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="photos">🖼️ Changer la photo</button>
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="image-ia">✨ Image IA</button>
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer">Supprimer</button>
+      </div>
+      <div class="sp-photos" hidden></div>
+      {% endif %}
+    </article>
+    {% endif %}
+    {% endfor %}
+  </div>
+</section>
+
+<style>
+  .sp-alerte{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.7rem .9rem;margin:.6rem 0;line-height:1.45}
+  .sp-alerte a{color:#5c4300;text-decoration:underline}
+  .sp-etape{margin:1.6rem 0;padding-top:1rem;border-top:1px solid var(--carte-bordure)}
+  .sp-num{display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--accent,#4f46e5);color:#fff;font-size:.95rem;margin-right:.3rem}
+  .sp-formulaire{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:flex-end;margin:.6rem 0}
+  .sp-formulaire label,.sp-large,.sp-champ{display:flex;flex-direction:column;gap:.2rem}
+  .sp-formulaire label.sp-case{flex-direction:row;align-items:center;gap:.4rem}
+  .sp-formulaire label[hidden]{display:none}
+  .sp-large{max-width:40rem;margin:.6rem 0}
+  .sp-large textarea,.sp-champ textarea,.sp-champ input{width:100%}
+  .sp-choix{border:0;padding:0;margin:.6rem 0;display:flex;flex-wrap:wrap;gap:.4rem}
+  .sp-choix legend{padding:0;margin-bottom:.3rem}
+  .sp-jour{cursor:pointer}
+  .sp-jour input{position:absolute;opacity:0;width:1px;height:1px}
+  .sp-jour span{display:inline-block;padding:.35rem .8rem;border:1px solid var(--carte-bordure);border-radius:99px;background:var(--carte);color:var(--texte)}
+  .sp-jour input:checked+span{background:var(--accent,#4f46e5);border-color:var(--accent,#4f46e5);color:#fff}
+  .sp-jour input:focus-visible+span{outline:2px solid var(--accent,#4f46e5);outline-offset:2px}
+  .sp-lien{cursor:pointer;text-decoration:underline;margin-left:.8rem}
+  .sp-info{font-size:.86rem;color:var(--texte-discret);margin:.3rem 0;min-height:1em}
+  .sp-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:1rem;align-items:start}
+  .sp-carte{border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);padding:.6rem;scroll-margin-top:1rem;min-width:0}
+  .sp-carte p{margin:.4rem 0}
+  .sp-visuel{aspect-ratio:1;border-radius:8px;overflow:hidden;background:rgba(127,127,127,.18);display:flex;align-items:center;justify-content:center;color:var(--texte-discret)}
+  .sp-visuel img{width:100%;height:100%;object-fit:contain;display:block}
+  .sp-quand{font-weight:700}
+  .sp-badge{display:inline-block;padding:.1rem .55rem;border-radius:99px;font-size:.78rem;font-weight:700;background:#e5e7eb;color:#1f2937}
+  .sp-programmee .sp-badge,.sp-autre .sp-badge{background:#d1fae5;color:#065f46}
+  .sp-carte.sp-en_pause{border-color:#d97706}
+  .sp-carte.sp-en_pause .sp-badge{background:#fde68a;color:#713f12}
+  .sp-echec .sp-badge{background:#fee2e2;color:#991b1b}
+  .sp-demande{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.45rem .6rem;font-size:.88rem;white-space:pre-line}
+  .sp-message{color:#991b1b;background:#fee2e2;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
+  .sp-champ{font-size:.86rem;margin:.5rem 0}
+  .sp-extrait{white-space:pre-line;font-size:.88rem;max-height:12rem;overflow:auto}
+  .sp-reseaux{display:flex;gap:1.2rem}
+  .sp-reseaux label,.sp-formulaire label.sp-case{display:flex;flex-direction:row;align-items:center;gap:.4rem;margin:0;cursor:pointer}
+  .sp-reseaux input,.sp-case input{width:auto;margin:0}
+  .sp-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+  .sp-photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));gap:.3rem;max-height:28rem;overflow:auto;margin-top:.5rem}
+  .sp-photos[hidden]{display:none}
+  .sp-photos p{grid-column:1/-1;margin:.4rem 0 .1rem;font-size:.85rem;font-weight:600}
+  .sp-photos button{padding:0;border:0;border-radius:8px;background:none;cursor:pointer;aspect-ratio:1}
+  .sp-photos img{width:100%;height:100%;object-fit:cover;aspect-ratio:1;border-radius:5px}
+</style>
+<script>
+(function () {
+  const base = "/studio-posts/{{ client.id }}";
+  const MAX_PAR_APPEL = {{ max_par_appel }}, MAX_PUBLICATIONS = 60;
+  const tous = (s, racine) => Array.from((racine || document).querySelectorAll(s));
+  const el = (id) => document.getElementById(id);
+
+  async function envoyer(chemin, corps) {
+    const options = { method: "POST" };
+    if (corps instanceof FormData) options.body = corps;
+    else { options.headers = { "Content-Type": "application/json" }; options.body = JSON.stringify(corps || {}); }
+    const reponse = await fetch(chemin, options);
+    let donnees = {};
+    try { donnees = await reponse.json(); } catch (e) { /* reponse illisible */ }
+    if (!reponse.ok) {
+      const erreur = new Error(donnees.erreur || "Action impossible (erreur " + reponse.status + ").");
+      erreur.mot = donnees.mot;
+      throw erreur;
+    }
+    return donnees;
+  }
+  function recharger(ancre) {
+    if (ancre) history.replaceState(null, "", "#" + ancre);
+    location.reload();
+  }
+  // messages a montrer apres le rechargement de la page
+  const garder = (messages) => sessionStorage.setItem("sp-messages-{{ client.id }}", JSON.stringify(messages));
+  try {
+    Object.entries(JSON.parse(sessionStorage.getItem("sp-messages-{{ client.id }}") || "{}")).forEach(([id, texte]) => {
+      const zone = id === "preparer" ? el("sp-etat-preparer") : id === "tout" ? el("sp-etat-tout") : document.querySelector("#pub-" + id + " [data-role=message]");
+      if (zone) { zone.textContent = texte; zone.hidden = false; }
+    });
+  } catch (e) { /* rien a montrer */ }
+  sessionStorage.removeItem("sp-messages-{{ client.id }}");
+
+  // ---------- 1. preparer
+  function datesChoisies() {
+    const depart = el("sp-depart").value, duree = el("sp-duree").value, heure = el("sp-heure").value || "12:00";
+    if (!depart) return [];
+    const jour = new Date(depart + "T12:00:00"), fin = new Date(jour);
+    if (duree.startsWith("mois")) fin.setMonth(fin.getMonth() + +duree.slice(4));
+    else fin.setDate(fin.getDate() + +duree);
+    const coches = new Set(tous("[name=sp-jour]:checked").map((c) => +c.value)), dates = [], deux = (n) => String(n).padStart(2, "0");
+    for (; jour < fin; jour.setDate(jour.getDate() + 1)) {
+      if (coches.has((jour.getDay() + 6) % 7)) dates.push(jour.getFullYear() + "-" + deux(jour.getMonth() + 1) + "-" + deux(jour.getDate()) + "T" + heure);
+    }
+    return dates;
+  }
+  const preparer = el("sp-preparer");
+  function compter() {
+    const n = datesChoisies().length;
+    preparer.disabled = !n || n > MAX_PUBLICATIONS;
+    preparer.textContent = !n ? "Choisis au moins un jour" : n > MAX_PUBLICATIONS ? n + " publications : " + MAX_PUBLICATIONS + " au plus à la fois" : "✨ Préparer " + n + " publication" + (n > 1 ? "s" : "");
+    el("sp-sans-personne-ligne").hidden = el("sp-images").value !== "ia";
+  }
+  ["sp-depart", "sp-duree", "sp-heure", "sp-images"].forEach((id) => el(id).addEventListener("change", compter));
+  tous("[name=sp-jour]").forEach((c) => c.addEventListener("change", compter));
+  compter();
+
+  preparer.addEventListener("click", async () => {
+    const dates = datesChoisies(), zone = el("sp-etat-preparer");
+    const reglages = { reseaux: tous("[name=sp-reseau]:checked").map((c) => c.value), adapter: !!el("sp-adapter").value,
+                       images: el("sp-images").value, consignes: el("sp-consignes").value };
+    const sansPersonne = el("sp-sans-personne").checked;
+    preparer.disabled = true;
+    const ids = [];
+    let souci = "";
+    try {
+      for (let i = 0; i < dates.length; i += MAX_PAR_APPEL) {
+        zone.textContent = "L'IA écrit les publications… " + i + " sur " + dates.length + " (garde cette page ouverte)";
+        const r = await envoyer(base + "/preparer", { ...reglages, dates: dates.slice(i, i + MAX_PAR_APPEL) });
+        ids.push(...r.ids);
+      }
+      if (reglages.images === "ia") {
+        let faites = 0;
+        for (const id of ids) {
+          zone.textContent = "Création des images… " + faites + " sur " + ids.length + " (garde cette page ouverte)";
+          try { await envoyer("/studio-posts/post/" + id + "/image-ia", { sans_personne: sansPersonne }); faites += 1; }
+          catch (e) { souci = "Images créées : " + faites + " sur " + ids.length + ". " + e.message; break; }
+        }
+      }
+    } catch (e) {
+      if (!ids.length) { zone.textContent = e.message; compter(); return; }
+      souci = ids.length + " publications préparées sur " + dates.length + ". " + e.message;
+    }
+    garder(souci ? { preparer: souci } : {});
+    recharger("publications");
+  });
+
+  const ajout = el("sp-photos-ajout");
+  let photosLues = null;
+  ajout.addEventListener("change", async () => {
+    const zone = el("sp-etat-preparer");
+    let n = 0;
+    for (const fichier of ajout.files) {
+      zone.textContent = "Envoi de la photo " + (n + 1) + " sur " + ajout.files.length + "…";
+      const donnees = new FormData(); donnees.append("fichier", fichier);
+      try { await envoyer("/studio-stories/{{ client.id }}/photo", donnees); n += 1; } catch (e) { zone.textContent = e.message; return; }
+    }
+    zone.textContent = n + " photo(s) ajoutée(s) : elles passent en premier.";
+    ajout.value = "";
+    photosLues = null;
+    tous(".sp-photos").forEach((z) => { z.textContent = ""; z.hidden = true; });
+  });
+
+  // ---------- 2. relire et programmer
+  const enCours = {};                                   // enregistrement en route pour chaque carte : on l'attend avant de programmer
+  function enregistrer(carte, corps) {
+    const id = carte.dataset.id, info = carte.querySelector("[data-role=enregistre]"), message = carte.querySelector("[data-role=message]");
+    enCours[id] = (enCours[id] || Promise.resolve()).then(async () => {
+      info.textContent = "Enregistrement…";
+      try {
+        const r = await envoyer("/studio-posts/post/" + id, corps);
+        info.textContent = "Enregistré ✓" + (r.mots && r.mots.length ? " · mot à vérifier : « " + r.mots.join(" », « ") + " »" : "");
+        message.hidden = true;
+        return true;
+      } catch (e) {
+        info.textContent = "";
+        message.textContent = "Non enregistré : " + e.message; message.hidden = false;
+        return false;
+      }
+    });
+    return enCours[id];
+  }
+
+  async function programmer(carte, forcer) {
+    if (enCours[carte.dataset.id] && !(await enCours[carte.dataset.id])) throw new Error("Corrige d'abord ce qui n'est pas enregistré.");
+    await envoyer("/studio-posts/post/" + carte.dataset.id + "/programmer", { forcer: !!forcer });
+  }
+
+  const tout = el("sp-tout");
+  if (tout) tout.addEventListener("click", async () => {
+    const cartes = tous(".sp-carte[data-etat=BROUILLON]"), zone = el("sp-etat-tout"), messages = {};
+    tout.disabled = true;
+    let faites = 0;
+    for (const carte of cartes) {
+      zone.textContent = "Programmation… " + faites + " sur " + cartes.length;
+      try { await programmer(carte); faites += 1; }
+      catch (e) { messages[carte.dataset.id] = "Non programmée : " + e.message + (e.mot ? " Programme-la avec son bouton si le mot convient." : ""); }
+    }
+    const echecs = Object.keys(messages).length;
+    if (echecs) messages.tout = faites + " programmée(s), " + echecs + " à vérifier (message sur chaque publication concernée).";
+    garder(messages);
+    recharger("publications");
+  });
+
+  const toutSupprimer = el("sp-tout-supprimer");
+  if (toutSupprimer) toutSupprimer.addEventListener("click", async () => {
+    if (!confirm("Supprimer les " + toutSupprimer.dataset.nb + " publications préparées ici (brouillons et programmées) ? C'est définitif. Celles déjà parties restent sur les réseaux.")) return;
+    toutSupprimer.disabled = true;
+    try { await envoyer(base + "/tout-supprimer"); recharger("publications"); }
+    catch (e) { el("sp-etat-tout").textContent = e.message; toutSupprimer.disabled = false; }
+  });
+
+  tous(".sp-carte.sp-autre").forEach((carte) => {
+    const bouton = carte.querySelector("[data-action=supprimer-autre]"), message = carte.querySelector(".sp-message");
+    bouton.addEventListener("click", async () => {
+      if (!confirm("Supprimer cette publication programmée ?")) return;
+      bouton.disabled = true;
+      try { await envoyer(base + "/autre/supprimer", { ids: JSON.parse(carte.dataset.autre) }); recharger("publications"); }
+      catch (e) { message.textContent = e.message; message.hidden = false; bouton.disabled = false; }
+    });
+  });
+
+  tous(".sp-carte[data-id]").forEach((carte) => {
+    const id = carte.dataset.id, message = carte.querySelector("[data-role=message]");
+    tous("textarea, input[name=quand], input[name=reseaux]", carte).forEach((champ) => champ.addEventListener("change", () => {
+      const corps = champ.name === "reseaux" ? { reseaux: tous("[name=reseaux]:checked", carte).map((c) => c.value) } : { [champ.name]: champ.value };
+      enregistrer(carte, corps);
+    }));
+    tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
+      const action = bouton.dataset.action, avant = bouton.textContent;
+      if (action === "photos") return choisirPhoto(carte);
+      if (action === "supprimer" && !confirm("Supprimer cette publication ?")) return;
+      bouton.disabled = true; bouton.textContent = action === "image-ia" ? "Création de l'image…" : "…";
+      message.hidden = true;
+      try {
+        if (action === "programmer") {
+          try { await programmer(carte); }
+          catch (e) {
+            if (!e.mot || !confirm(e.message + " Programmer quand même ?")) throw e;
+            await programmer(carte, true);
+          }
+        } else {
+          if (enCours[id]) await enCours[id];
+          const r = await envoyer("/studio-posts/post/" + id + "/" + action);
+          if (r.avertissement) garder({ [id]: r.avertissement });
+        }
+        recharger(action === "supprimer" ? "publications" : "pub-" + id);
+      } catch (e) {
+        message.textContent = e.message; message.hidden = false;
+        bouton.disabled = false; bouton.textContent = avant;
+      }
+    }));
+  });
+
+  async function choisirPhoto(carte) {
+    const zone = carte.querySelector(".sp-photos");
+    if (!zone.hidden) { zone.hidden = true; return; }
+    zone.hidden = false;
+    if (zone.childElementCount) return;
+    zone.textContent = "Lecture des photos…";
+    try {
+      let lues = photosLues;
+      if (!lues) {
+        lues = await (await fetch("/studio-stories/{{ client.id }}/photos")).json();
+        if (!lues.avertissement) photosLues = lues;       // lecture incomplète : on réessaiera à la prochaine ouverture
+      }
+      const photos = lues.photos || [];
+      const titre = (texte) => { const p = document.createElement("p"); p.textContent = texte; zone.appendChild(p); };
+      zone.textContent = "";
+      if (lues.avertissement) titre("⚠️ " + lues.avertissement);
+      if (!photos.length) titre("Aucune photo : ajoutes-en à l'étape 1.");
+      let source = "";
+      photos.forEach((p) => {
+        if (p.source !== source) { source = p.source; titre(source + " (" + photos.filter((q) => q.source === source).length + ")"); }
+        const b = document.createElement("button"), img = document.createElement("img");
+        b.type = "button"; b.title = p.source;
+        img.src = p.miniature; img.alt = p.source; img.loading = "lazy"; img.referrerPolicy = "no-referrer";
+        b.appendChild(img);
+        b.addEventListener("click", async () => {
+          zone.hidden = true;
+          if (await enregistrer(carte, { photo_url: p.url })) recharger("pub-" + carte.dataset.id);
+        });
+        zone.appendChild(b);
+      });
+    } catch (e) { zone.textContent = "Lecture des photos impossible."; }
+  }
+})();
+</script>
+{% endblock %}

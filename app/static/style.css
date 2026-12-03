@@ -2001,6 +2001,7 @@ button.etiquette-avertissement:hover { filter: brightness(0.95); text-decoration
 .etiquette-a_publier, .etiquette-en_attente { background: var(--accent-clair); color: var(--accent); border-color: transparent; }
 .etiquette-publie_live, .etiquette-live, .etiquette-envoye, .etiquette-publie { background: var(--succes-clair); color: var(--succes); border-color: transparent; }
 .etiquette-publie_rejected, .etiquette-rejected, .etiquette-echec_publication, .etiquette-echec { background: var(--danger-clair); color: var(--danger); border-color: transparent; }
+.etiquette-en_pause { background: var(--attention-clair); color: var(--attention); border-color: transparent; }
 .etiquette-brouillon, .etiquette-ignore, .etiquette-supprime { opacity: 0.75; }
 
 /* Resume multi-reseaux : le titre (2e colonne) passe a la ligne au lieu

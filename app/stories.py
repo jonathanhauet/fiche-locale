@@ -126,7 +126,7 @@ def maintenant_local() -> datetime:
 
 
 def date_lisible(quand: datetime) -> str:
-    return f"{JOURS[quand.weekday()]} {quand.day} {MOIS[quand.month - 1]} à {quand:%H:%M}"
+    return f"{JOURS[quand.weekday()]} {'1er' if quand.day == 1 else quand.day} {MOIS[quand.month - 1]} à {quand:%H:%M}"
 
 
 def reglage_de(db: Session, client_id: int, creer: bool = False):

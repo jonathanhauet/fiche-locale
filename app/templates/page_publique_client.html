@@ -274,8 +274,9 @@
     </div>
     {% elif p.video %}<p class="texte-discret">🎬 Vidéo</p>{% endif %}
     <p class="texte-publication">{{ p.texte }}</p>
+    {% if p.pause %}<p class="story-pause">En pause : elle ne partira pas avant correction.</p>{% endif %}
     {% if p.code_reseau != "youtube" %}
-    <div class="zone-demande" data-reseau="{{ p.code_reseau }}" data-post="{{ p.id }}">
+    <div class="zone-demande" data-reseau="{{ p.code_reseau }}" data-post="{{ p.id }}"{% if p.suivie %} data-merci="Merci : cette publication est mise en pause, elle ne partira qu'une fois corrigée."{% endif %}>
       <button type="button" class="bouton-secondaire bouton-mini ouvrir-demande">✏️ Demander une modification</button>
       <div class="formulaire-demande" hidden>
         <textarea maxlength="1000" placeholder="Que souhaitez-vous modifier ? (texte, image, date...)"></textarea>

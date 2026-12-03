@@ -135,6 +135,7 @@ from . import (
     actus_salveo,
     atelier_fiches,
     stories,
+    publications_serie,
     compression_routes,
     audit_fiche,
     audit_fiche_routes,
@@ -1467,7 +1468,7 @@ STATUTS_POST_GOOGLE_RESUME = {
     "PUBLIE_REJECTED": "Rejeté",
     "ECHEC_PUBLICATION": "Échec",
 }
-LIBELLES_ETAT_RESEAU_RESUME = {"PUBLIE": "Publié", "EN_ATTENTE": "Programmé", "ECHEC": "Échec"}
+LIBELLES_ETAT_RESEAU_RESUME = {"PUBLIE": "Publié", "EN_ATTENTE": "Programmé", "EN_PAUSE": "En pause", "ECHEC": "Échec"}
 
 
 def _extrait_court(texte: str, longueur: int = 60) -> str:
@@ -1807,7 +1808,7 @@ def _publications_multi_reseaux(
                 "date": post.publier_le.date(),
                 "heure": post.publier_le.strftime("%H:%M"),
                 "id": post.id,
-                "a_venir": post.etat == "EN_ATTENTE",
+                "a_venir": post.etat in ("EN_ATTENTE", "EN_PAUSE"),
                 "statut_brut": post.etat,
                 "statut_libelle": LIBELLES_ETAT_RESEAU_RESUME.get(post.etat, post.etat),
                 "erreur": (post.erreur or "") if post.etat == "ECHEC" else "",
@@ -4223,6 +4224,7 @@ def _publications_a_venir_page_client(db: Session, client) -> list:
     lignes = [l for l in _publications_multi_reseaux(db, client, limite=500, avec_externes=False) if l["a_venir"]]
     lignes.sort(key=lambda l: (l["date"], l.get("heure") or "00:00"))
     aujourdhui = datetime.now(ZoneInfo("Europe/Brussels")).date()
+    suivis = publications_serie.identifiants_suivis(db, client.id)          # une demande de modification met celles-ci en pause
     publications = []
     for l in lignes:
         jour = f"{JOURS_FR[l['date'].weekday()]} {l['date'].day} {MOIS_FR[l['date'].month - 1]} {l['date'].year}"
@@ -4232,6 +4234,7 @@ def _publications_a_venir_page_client(db: Session, client) -> list:
             "jour_court": f"{JOURS_FR[l['date'].weekday()][:3]}. {l['date'].day} {MOIS_COURTS_FR[l['date'].month - 1]}",
             "groupe": _groupe_temporel(l["date"], aujourdhui),
             "lettre": LETTRES_PAGE_CLIENT.get(l["reseau"], "?"), "nom_reseau": NOMS_COURTS_PAGE_CLIENT.get(l["reseau"], l["reseau"].capitalize()),
+            "pause": l.get("statut_brut") == "EN_PAUSE", "suivie": (l["reseau"], l["id"]) in suivis,
         })
     return publications
 
@@ -4380,7 +4383,7 @@ def page_publique_client(token: str, request: Request, db: Session = Depends(obt
     ]
     if stories_a_venir:                                # l'onglet n'apparait que lorsque des stories attendent
         onglets.insert(len(onglets) - 2, {"code": "stories", "nom": "Stories", "lettre": "", "nb": len(stories_a_venir), "actif": True})
-    prochaine = publications[0] if publications else None
+    prochaine = next((p for p in publications if not p["pause"]), None)
     canaux = [
         {"code": sec["code"], "nom": sec["nom"], "lettre": lettres[sec["code"]], "actif": sec["connecte"]}
         for sec in sections if sec["code"] in lettres
@@ -4448,11 +4451,12 @@ async def page_publique_demande_modification(token: str, request: Request, db: S
         date_post=f"{post['jour']}" + (f" à {post['heure']}" if post["heure"] else ""), message=message,
     ))
     db.commit()
+    en_pause = publications_serie.demander_modification(db, client, reseau, post_id, message) is not None
     notifications.notifier(
-        "Demande de modification", f"{client.nom} ({reseau}, {post['jour']}) : {message[:140]}",
-        url=f"https://web-production-bf59a.up.railway.app/clients/{client.id}#page-client",
+        "Publication à modifier (mise en pause)" if en_pause else "Demande de modification", f"{client.nom} ({reseau}, {post['jour']}) : {message[:140]}",
+        url=f"https://web-production-bf59a.up.railway.app/studio-posts/{client.id}" if en_pause else f"https://web-production-bf59a.up.railway.app/clients/{client.id}#page-client",
     )
-    return JSONResponse({"ok": True})
+    return JSONResponse({"ok": True, **({"pause": True} if en_pause else {})})
 
 
 @app.post("/p/{token}/interet")
@@ -8581,6 +8585,9 @@ app.include_router(atelier_fiches.creer_routeur(templates, lambda request: utili
 app.include_router(stories.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: couleur_marque_client(client),
     lambda client: couleurs_secondaires_client(client), lambda client: nom_affiche_carrousel(client)))
+app.include_router(publications_serie.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
+    lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: nom_affiche_carrousel(client),
+    lambda *args: _generer_image_ia_pour_client(*args)))
 app.include_router(pipette_routes.creer_routeur(templates, lambda request: rediriger_si_non_connecte(request)))
 app.include_router(audit_fiche_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 
@@ -16537,7 +16544,7 @@ def _post_programme_modifiable(db: Session, reseau: str, post_id: int):
     """Renvoie (post, client) d'un post programme en attente ou en echec (reprogrammable), sinon (None, None)."""
     modele = MODELES_POSTS_PROGRAMMES.get(reseau)
     post = db.get(modele, post_id) if modele else None
-    if not post or post.etat not in ("EN_ATTENTE", "ECHEC"):
+    if not post or post.etat not in ("EN_ATTENTE", "EN_PAUSE", "ECHEC"):
         return None, None
     if reseau == "linkedin":
         client = db.query(models.Client).filter_by(compte_linkedin_id=post.compte_linkedin_id).first()
@@ -16768,7 +16775,7 @@ def publication_multi_annuler_facebook(post_id: int, request: Request, retour: s
         return redirection
 
     post = db.get(models.PostMetaProgramme, post_id)
-    if post and post.etat == "EN_ATTENTE":
+    if post and post.etat in ("EN_ATTENTE", "EN_PAUSE"):
         client_id = post.client_id
         db.delete(post)
         db.commit()
@@ -16784,7 +16791,7 @@ def publication_multi_annuler_instagram(post_id: int, request: Request, retour: 
         return redirection
 
     post = db.get(models.PostInstagramProgramme, post_id)
-    if post and post.etat == "EN_ATTENTE":
+    if post and post.etat in ("EN_ATTENTE", "EN_PAUSE"):
         client_id = post.client_id
         db.delete(post)
         db.commit()

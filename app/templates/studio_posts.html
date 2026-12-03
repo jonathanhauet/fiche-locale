@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% set page_actuelle = "studio_posts" %}
+{% block titre %}Programmer une période — Fiche Locale{% endblock %}
+{% block contenu %}
+<h1>Programmer une période</h1>
+<p class="texte-discret">Un mois de publications Instagram et Facebook d'un coup : choisis un client, l'IA prépare, tu relis tout sur une page et tu programmes.</p>
+
+<div class="sp-outils">
+  {% if espaces %}
+  <label>Groupe
+    <select onchange="location.href = '/studio-posts' + (this.value ? '?etiquette_id=' + this.value : '')">
+      <option value="">Tous mes clients</option>
+      {% for e in espaces %}<option value="{{ e.id }}" {% if espace and espace.id == e.id %}selected{% endif %}>{{ e.nom }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label>Rechercher <input type="search" id="sp-recherche" placeholder="Nom du client"></label>
+</div>
+
+<ul class="sp-liste">
+  {% for l in lignes %}
+  <li data-nom="{{ l.client.nom|lower }}">
+    <div class="sp-nom"><strong>{{ l.client.nom }}</strong>
+      <span class="texte-discret">{{ l.reseaux|join(" et ") if l.reseaux else "Ni Instagram ni Facebook connectés" }}{% if l.jusquau %} · programmé jusqu'au {{ l.jusquau }}{% endif %}</span>
+    </div>
+    <div class="sp-etats">
+      {% if l.pauses %}<span class="etiquette-avertissement">{{ l.pauses }} en pause</span>{% endif %}
+      {% if l.programmees %}<span class="texte-discret">{{ l.programmees }} en attente</span>{% endif %}
+      {% if l.brouillons %}<span class="texte-discret">{{ l.brouillons }} à relire</span>{% endif %}
+    </div>
+    <a class="bouton-secondaire" href="/studio-posts/{{ l.client.id }}">Ouvrir</a>
+  </li>
+  {% else %}
+  <li><span class="texte-vide">Aucun client dans ce groupe.</span></li>
+  {% endfor %}
+</ul>
+
+<style>
+  .sp-outils{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:flex-end;margin:.8rem 0}
+  .sp-outils label{display:flex;flex-direction:column;gap:.2rem}
+  .sp-liste{list-style:none;padding:0;margin:0}
+  .sp-liste li{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.7rem 0;border-bottom:1px solid var(--carte-bordure)}
+  .sp-nom{flex:1 1 18rem;display:flex;flex-direction:column}
+  .sp-etats{flex:1 1 14rem;display:flex;flex-wrap:wrap;gap:.35rem .8rem;align-items:center}
+</style>
+<script>
+document.getElementById("sp-recherche").addEventListener("input", function () {
+  const mot = this.value.trim().toLowerCase();
+  document.querySelectorAll(".sp-liste li[data-nom]").forEach((li) => { li.hidden = mot && !li.dataset.nom.includes(mot); });
+});
+</script>
+{% endblock %}
