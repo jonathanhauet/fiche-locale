@@ -2500,7 +2500,18 @@ OPTIONS_VISUEL = {
     "illustration": [
         ("plat", "Plat (vectoriel)", "a clean flat vector illustration: simple geometric shapes, limited color palette, subtle shadows"),
         ("isometrique", "Isométrique", "an isometric illustration of a small cutaway scene: clean lines, soft flat colors, tidy details"),
-        ("bd", "BD (ligne claire)", "a comic-book (bande dessinee) illustration in the franco-belgian clear-line style: confident ink outlines, flat colors, expressive characters with natural proportions"),
+        ("bd", "BD ligne claire (façon Tintin)", "a comic-book (bande dessinee) illustration in the franco-belgian clear-line style: confident ink outlines, flat colors, expressive characters with natural proportions"),
+        # Autres traits de BD : la reference entre parentheses n'est que pour l'ecran ; la consigne decrit le dessin sans nommer d'auteur ni de serie
+        # (jamais de personnage existant sur l'image d'un client).
+        ("bd_gros_nez", "BD gros nez (façon Astérix)", "a classic franco-belgian humour comic: round lively brush outlines with thick and thin strokes, big round noses, short sturdy characters with large hands and feet, very dynamic poses, rich warm flat colors and detailed cheerful backgrounds"),
+        ("bd_gaston", "BD nerveuse et gaffeuse (façon Gaston Lagaffe)", "a franco-belgian gag comic of the Marcinelle school: nervous springy brush line, slouching lanky characters with big noses, exaggerated movement with motion lines, cluttered funny backgrounds, bright flat colors"),
+        ("bd_jeunesse", "BD jeunesse rigolote (façon Titeuf)", "a modern children's humour comic: very large heads on small bodies, huge round eyes, wild tufts of hair, simple bouncy black outlines, very expressive grimaces, bright saturated flat colors, minimal backgrounds"),
+        ("bd_absurde", "BD d'humour en noir et blanc (façon Goossens)", "a black and white franco-belgian adult humour comic: meticulous ink drawing with fine hatching and soft grey washes, realistic detailed settings, caricatured characters with large noses, small eyes and deadpan serious faces, no color at all"),
+        ("bd_realiste", "BD réaliste d'aventure (façon Largo Winch)", "a realistic franco-belgian adventure comic: accurate anatomy and proportions, precise ink line with solid black shadows, detailed realistic settings, cinematic framing and natural muted colors"),
+        ("bd_comics", "Comics américain (façon super-héros Marvel)", "an American superhero-style comic book: bold heavy inking, strong contrast and deep shadows, dramatic low-angle perspective, athletic characters, saturated colors with halftone dots; ordinary working clothes, no superhero costume"),
+        ("bd_manga", "Manga (façon Dragon Ball)", "a Japanese manga adventure style: clean sharp line, large expressive eyes, spiky stylised hair, speed lines, simple cel shading and lively colors"),
+        ("bd_noir_blanc", "Roman graphique épuré (façon Persepolis)", "a minimalist graphic-novel style in pure black and white: large solid black areas, simple smooth outlines, very simplified faces, no grey and no color, elegant composition"),
+        ("bd_sempe", "Dessin poétique à l'aquarelle (façon Sempé)", "a delicate French press cartoon: fine trembling pen line, light watercolor washes, small characters in a large airy detailed setting, gentle and quiet humour, plenty of white space"),
         ("humour", "Humour (dessin d'humour)", "a humorous cartoon drawing in the spirit of a witty web comic: simplified characters with big expressive faces, thick hand-drawn outlines, bright flat colors, a light comedic situation; no speech bubbles containing text"),
         ("schema", "Schéma dessiné à la main", "a hand-drawn explanatory diagram, like a sketch on a whiteboard or paper: simple line drawings linked by arrows and brackets, marker strokes; unlabeled shapes, icons and arrows only"),
         ("croquis", "Croquis au crayon", "a loose pencil sketch with visible construction lines and hatching on off-white paper, unfinished sketchbook look, a single accent color"),
@@ -2696,6 +2707,8 @@ def prompt_image_avec_options(
     lignes = []
     if choix["type"] == "illustration" and choix.get("illustration"):
         lignes.append(f"- Visual type: {_index_options('illustration')[choix['illustration']][1]}. It must look like a drawing, never a photograph.")
+        if choix["illustration"].startswith("bd"):
+            lignes.append("- Drawing style: repeat these traits (line, proportions, colors) faithfully in the prompt you write. Invent original characters: never an existing comic character, and name no artist or series.")
     elif choix["type"]:
         lignes.append(f"- Visual type: {_index_options('type')[choix['type']][1]}.")
     for groupe, cle in (("cadrage", "cadrages"), ("decor", "decors"), ("lumiere", "lumieres")):
