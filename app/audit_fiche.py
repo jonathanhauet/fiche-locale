@@ -614,7 +614,8 @@ def collecter_positions(fiche: dict, mots_cles: list, taille_grille: int, outils
 
     def un(mot):
         try:
-            return outils["grille"](fiche["titre"], mot, fiche["latitude"], fiche["longitude"], taille_grille)
+            identifiant = {"place_id": fiche["place_id"]} if fiche.get("place_id") else {}
+            return outils["grille"](fiche["titre"], mot, fiche["latitude"], fiche["longitude"], taille_grille, **identifiant)
         except Exception as erreur:
             erreurs.append(str(erreur)[:160])
             return None
@@ -650,7 +651,7 @@ def outils_reels() -> dict:
     return {
         "controler_site": geo_technique.controler_site, "pagespeed": pagespeed, "autorite": audit_backlinks.analyser_autorite, "lire_html": lire_html,
         "texte_visible": suivi_goldunion._texte_visible, "controle_nap": baisse_google.controle_nap, "verifier_annuaires": verifier_annuaires, "lire_page": baisse_google.lire_page,
-        "grille": lambda nom, mot, lat, lng, taille: audit_prospect.grille_positions_prospect(nom, mot, lat, lng, taille_grille=taille),
+        "grille": lambda nom, mot, lat, lng, taille, place_id="": audit_prospect.grille_positions_prospect(nom, mot, lat, lng, taille_grille=taille, place_id=place_id),
         "interroger_ia": interroger_ia, "analyser_reponse": ia_visibilite.analyser_reponse, "synthese_ia": synthese_ia, "mentions": geo_citable.chercher_mentions,
     }
 

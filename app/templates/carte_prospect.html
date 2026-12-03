@@ -102,7 +102,7 @@
     etat("Création de la carte… environ une minute, reste sur la page.");
     try {
       const reponse = await fetch("/carte-prospect/creer", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ titre: fiche.titre, latitude: fiche.latitude, longitude: fiche.longitude, mot_cle: $("cp-mot").value, rayon_km: $("cp-rayon").value }) });
+        body: JSON.stringify({ titre: fiche.titre, place_id: fiche.place_id, latitude: fiche.latitude, longitude: fiche.longitude, mot_cle: $("cp-mot").value, rayon_km: $("cp-rayon").value }) });
       const resultat = await reponse.json();
       if (!reponse.ok) throw new Error(resultat.erreur || "Erreur inconnue.");
       $("cp-image").src = resultat.image;

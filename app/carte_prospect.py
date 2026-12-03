@@ -115,11 +115,11 @@ def lire_demande(corps) -> dict:
         raise ValueError("Cette fiche n'a pas d'adresse localisable : choisis-en une autre.")
     if not (-85 <= latitude <= 85 and -180 <= longitude <= 180):
         raise ValueError("Cette fiche n'a pas d'adresse localisable : choisis-en une autre.")
-    return {"nom": nom, "mot_cle": mot, "latitude": latitude, "longitude": longitude, "rayon_km": rayon if rayon in RAYONS_KM else 2}
+    return {"nom": nom, "place_id": str(corps.get("place_id") or "")[:200], "mot_cle": mot, "latitude": latitude, "longitude": longitude, "rayon_km": rayon if rayon in RAYONS_KM else 2}
 
 
 def creer_carte(demande: dict) -> dict:
-    releve = audit_prospect.grille_positions_prospect(demande["nom"], demande["mot_cle"], demande["latitude"], demande["longitude"], taille_grille=3, rayon_km=demande["rayon_km"])
+    releve = audit_prospect.grille_positions_prospect(demande["nom"], demande["mot_cle"], demande["latitude"], demande["longitude"], taille_grille=3, rayon_km=demande["rayon_km"], place_id=demande["place_id"])
     try:
         octets = composer_image(demande["nom"], releve)
     except Exception:

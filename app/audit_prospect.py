@@ -148,7 +148,7 @@ def rechercher_fiche_publique(nom_entreprise: str, ville: str) -> dict:
 
 def grille_positions_prospect(
     nom_entreprise: str, mot_cle: str, latitude: float, longitude: float,
-    taille_grille: int = TAILLE_GRILLE_DEFAUT, rayon_km: float = RAYON_KM_DEFAUT,
+    taille_grille: int = TAILLE_GRILLE_DEFAUT, rayon_km: float = RAYON_KM_DEFAUT, place_id: str = "",
 ) -> dict:
     """
     Releve de positions pour un mot-cle donne, sans passer par les tables
@@ -161,11 +161,11 @@ def grille_positions_prospect(
     concurrents_par_nom = {}
 
     for lat, lng in points_coords:
-        position, nom_correspondance, classement = verifier_position(mot_cle, lat, lng, nom_entreprise)
+        position, nom_correspondance, classement = verifier_position(mot_cle, lat, lng, nom_entreprise, place_id=place_id, stricte=True)
         points.append({"latitude": lat, "longitude": lng, "position": position})
         for item in classement:
             nom = item.get("nom", "")
-            if not nom or _score_correspondance(nom, nom_entreprise, rank_tracking._mots(mot_cle)) >= rank_tracking.SEUIL_CORRESPONDANCE:
+            if not nom or rank_tracking.score_meme_fiche(nom, nom_entreprise, mot_cle, item.get("place_id") or "", place_id) > 0:
                 continue  # c'est l'entreprise elle-meme, pas un concurrent
             entree = concurrents_par_nom.setdefault(nom, {"nom": nom, "positions": [], "note": None, "nombre_avis": None})
             entree["positions"].append(item.get("position") or 9999)

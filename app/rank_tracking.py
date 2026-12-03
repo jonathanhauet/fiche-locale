@@ -13,6 +13,7 @@ import difflib
 import math
 import os
 import re
+import unicodedata
 
 import requests
 from dotenv import load_dotenv
@@ -88,13 +89,56 @@ def _score_correspondance(nom_resultat: str, nom_entreprise: str, mots_mot_cle: 
     return difflib.SequenceMatcher(None, a, b).ratio() * 0.5
 
 
-def verifier_position(mot_cle: str, latitude: float, longitude: float, nom_entreprise: str, profondeur: int = 10, langue: str = "fr", appareil: str = "desktop"):
+MOTS_VIDES = {"a", "au", "aux", "d", "de", "des", "du", "en", "et", "l", "la", "le", "les", "sur"}
+
+
+def _mots_sans_accents(texte: str) -> list:
+    sans_accents = "".join(c for c in unicodedata.normalize("NFKD", texte or "") if not unicodedata.combining(c))
+    return re.findall(r"[a-z0-9]+", sans_accents.lower())
+
+
+def score_meme_fiche(nom_resultat: str, nom_entreprise: str, mot_cle: str, place_id_resultat: str = "", place_id: str = "") -> float:
+    """
+    Reconnaissance stricte d'une entreprise parmi les resultats (0 = ce n'est pas elle). Avec l'identifiant Google de la fiche
+    choisie, lui seul fait foi. Sans identifiant, il faut plus de la moitie des mots propres a son nom (ceux de la recherche ne
+    comptent pas) : « Vitrier Express » n'est pas « Serrurier Vitrier Obert Toulouse ».
+    """
+    if place_id and place_id_resultat:
+        return 1.0 if place_id_resultat == place_id else 0.0
+    resultat, entreprise = "".join(_mots_sans_accents(nom_resultat)), "".join(_mots_sans_accents(nom_entreprise))
+    if not resultat or not entreprise:
+        return 0.0
+    if resultat == entreprise:
+        return 1.0
+    if place_id:
+        return 0.0
+    exclus = set(_mots_sans_accents(mot_cle)) | MOTS_VIDES
+    mots_resultat = set(_mots_sans_accents(nom_resultat))
+    meilleur = 0.0
+    tete = re.split(r"\s[-–|]\s", nom_entreprise)[0]             # « Nico Serrurerie - Ath » : la fiche Google dit souvent « Nico Serrurerie »
+    for nom in {nom_entreprise, tete}:
+        propres = set(_mots_sans_accents(nom)) - exclus
+        if not propres:
+            continue
+        colle = "".join(_mots_sans_accents(nom))
+        part = len(propres & mots_resultat) / len(propres)
+        if len(colle) >= 5 and colle in resultat:
+            meilleur = max(meilleur, 0.95)
+        elif part > 0.5:
+            meilleur = max(meilleur, 0.5 + 0.4 * part)
+    return meilleur
+
+
+def verifier_position(mot_cle: str, latitude: float, longitude: float, nom_entreprise: str, profondeur: int = 10, langue: str = "fr", appareil: str = "desktop",
+                      place_id: str = "", stricte: bool = False):
     """
     Interroge DataForSEO pour un point donne. Renvoie (position, nom_correspondance, classement) :
     - position est None si l'entreprise n'apparait pas dans les resultats renvoyes
       (donc hors classement visible a cet endroit) ;
     - classement est le top 10 des resultats a ce point (independant du fait que
       l'entreprise y figure ou non), sous la forme [{"position": int, "nom": str}, ...].
+    place_id ou stricte=True : reconnaissance stricte (voir score_meme_fiche) ; sinon, comparaison large des noms
+    (suivi GoldUnion, inchange pour que ses chiffres restent comparables d'un mois a l'autre).
     """
     if not identifiants_configures():
         raise RuntimeError("DATAFORSEO_LOGIN / DATAFORSEO_PASSWORD manquants dans plateforme_web/.env.")
@@ -144,7 +188,10 @@ def verifier_position(mot_cle: str, latitude: float, longitude: float, nom_entre
     meilleur_item = None
     meilleur_score = 0.0
     for item in resultats_classes:
-        score = _score_correspondance(item.get("title", ""), nom_entreprise, mots_mot_cle)
+        if place_id or stricte:
+            score = score_meme_fiche(item.get("title", ""), nom_entreprise, mot_cle, item.get("place_id") or "", place_id)
+        else:
+            score = _score_correspondance(item.get("title", ""), nom_entreprise, mots_mot_cle)
         if score > meilleur_score:
             meilleur_score = score
             meilleur_item = item

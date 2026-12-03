@@ -54,6 +54,7 @@
   <input type="hidden" name="fiche_telephone" id="champ-fiche-telephone">
   <input type="hidden" name="fiche_categorie" id="champ-fiche-categorie">
   <input type="hidden" name="fiche_site_web" id="champ-fiche-site-web">
+  <input type="hidden" name="fiche_place_id" id="champ-fiche-place-id">
   <input type="hidden" name="fiche_latitude" id="champ-fiche-latitude">
   <input type="hidden" name="fiche_longitude" id="champ-fiche-longitude">
   <input type="hidden" name="fiche_total_photos" id="champ-fiche-total-photos">
@@ -104,6 +105,7 @@
     telephone: document.getElementById("champ-fiche-telephone"),
     categorie: document.getElementById("champ-fiche-categorie"),
     siteWeb: document.getElementById("champ-fiche-site-web"),
+    placeId: document.getElementById("champ-fiche-place-id"),
     latitude: document.getElementById("champ-fiche-latitude"),
     longitude: document.getElementById("champ-fiche-longitude"),
     totalPhotos: document.getElementById("champ-fiche-total-photos"),
@@ -131,6 +133,7 @@
     champsCaches.telephone.value = candidat.telephone || "";
     champsCaches.categorie.value = candidat.categorie || "";
     champsCaches.siteWeb.value = candidat.site_web || "";
+    champsCaches.placeId.value = candidat.place_id || "";
     champsCaches.latitude.value = candidat.latitude ?? "";
     champsCaches.longitude.value = candidat.longitude ?? "";
     champsCaches.totalPhotos.value = candidat.total_photos ?? "";

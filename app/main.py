@@ -7367,7 +7367,7 @@ def verifier_point_grille(
     client = point.releve.client
     try:
         position, nom_correspondance, classement = rank_tracking.verifier_position(
-            point.releve.mot_cle_texte, point.latitude, point.longitude, client.nom
+            point.releve.mot_cle_texte, point.latitude, point.longitude, client.nom, stricte=True
         )
     except Exception as erreur:
         return JSONResponse({"erreur": str(erreur)}, status_code=500)
@@ -9346,6 +9346,7 @@ async def generer_audit_prospect(request: Request, db: Session = Depends(obtenir
             "telephone": formulaire.get("fiche_telephone") or "",
             "categorie": formulaire.get("fiche_categorie") or "",
             "site_web": formulaire.get("fiche_site_web") or "",
+            "place_id": formulaire.get("fiche_place_id") or "",
             "latitude": float(formulaire["fiche_latitude"]),
             "longitude": float(formulaire["fiche_longitude"]),
             "total_photos": int(formulaire["fiche_total_photos"]) if formulaire.get("fiche_total_photos") else 0,
@@ -9377,7 +9378,7 @@ async def generer_audit_prospect(request: Request, db: Session = Depends(obtenir
     try:
         for mot_cle in mots_cles:
             releves.append(audit_prospect.grille_positions_prospect(
-                nom_entreprise, mot_cle, latitude, longitude, taille_grille=taille_grille,
+                nom_entreprise, mot_cle, latitude, longitude, taille_grille=taille_grille, place_id=fiche.get("place_id") or "",
             ))
     except Exception as erreur:
         return templates.TemplateResponse(request, "prospection.html", {"erreur": str(erreur)}, status_code=400)
