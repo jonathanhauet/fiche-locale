@@ -139,6 +139,7 @@ from . import (
     compression_routes,
     audit_fiche,
     audit_fiche_routes,
+    carte_prospect,
     pipette_routes,
     suivi_ads,
     suivi_assorh,
@@ -8589,6 +8590,7 @@ app.include_router(publications_serie.creer_routeur(templates, lambda request: u
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: nom_affiche_carrousel(client),
     lambda *args: _generer_image_ia_pour_client(*args)))
 app.include_router(pipette_routes.creer_routeur(templates, lambda request: rediriger_si_non_connecte(request)))
+app.include_router(carte_prospect.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 app.include_router(audit_fiche_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 
 # --- PagesJaunes GoldUnion : declaration des fiches revendiquees par les agences, logo et photos (voir pagesjaunes_goldunion.py) ---------------

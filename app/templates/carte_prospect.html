@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% set page_actuelle = "carte_prospect" %}
+{% block titre %}Juste la carte (prospect) — Fiche Locale{% endblock %}
+{% block contenu %}
+<h1>Juste la carte</h1>
+<p class="texte-discret">Une image à envoyer à un prospect : où son entreprise apparaît sur Google Maps autour de chez lui. Pas d'audit complet.</p>
+
+<div class="cp">
+  <section class="cp-etape">
+    <h2><span>1</span> L'entreprise</h2>
+    <div class="cp-champs">
+      <label>Nom <input type="text" id="cp-nom" value="{{ nom }}" placeholder="Ex : Serrurerie Dupont"></label>
+      <label>Ville <input type="text" id="cp-ville" value="{{ ville }}" placeholder="Ex : Toulouse"></label>
+      <button type="button" class="bouton-secondaire" id="cp-rechercher">🔍 Rechercher la fiche</button>
+    </div>
+    <ul id="cp-resultats" hidden></ul>
+    <p id="cp-choisie" hidden></p>
+  </section>
+
+  <section class="cp-etape">
+    <h2><span>2</span> La recherche à tester</h2>
+    <div class="cp-champs">
+      <label>Ce que tape un client sur Google <input type="text" id="cp-mot" maxlength="80" placeholder="Ex : serrurier toulouse"></label>
+      <label>Zone autour de l'adresse
+        <select id="cp-rayon">{% for r in rayons %}<option value="{{ r }}" {% if r == 2 %}selected{% endif %}>{{ r }} km</option>{% endfor %}</select>
+      </label>
+    </div>
+    <button type="button" id="cp-creer" disabled>🗺️ Créer la carte</button>
+    <p class="texte-discret">Chaque carte lance 9 recherches payantes (DataForSEO) et prend environ une minute.</p>
+  </section>
+
+  <p id="cp-etat" role="status" hidden></p>
+
+  <section class="cp-etape" id="cp-resultat" hidden>
+    <h2><span>3</span> L'image à envoyer</h2>
+    <p class="texte-discret">Elle n'est pas conservée : télécharge-la ou copie-la avant de quitter la page.</p>
+    <p class="cp-actions"><a class="bouton-secondaire" id="cp-telecharger">⬇️ Télécharger l'image</a> <button type="button" class="bouton-secondaire" id="cp-copier">📋 Copier l'image</button></p>
+    <img id="cp-image" alt="Carte des positions sur Google Maps">
+  </section>
+</div>
+
+<style>
+  .cp{max-width:760px}
+  .cp-etape{margin:1.2rem 0}
+  .cp-etape h2{display:flex;align-items:center;gap:.5rem;font-size:1.05rem}
+  .cp-etape h2 span{display:inline-flex;align-items:center;justify-content:center;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--accent);color:#fff;font-size:.9rem}
+  .cp-champs{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:flex-end;margin-bottom:.7rem}
+  .cp-champs label{display:flex;flex-direction:column;gap:.2rem;flex:1 1 14rem}
+  #cp-resultats{list-style:none;padding:0;margin:.4rem 0;display:flex;flex-direction:column;gap:.35rem}
+  #cp-resultats button{width:100%;text-align:left;background:var(--carte);color:var(--texte);border:1px solid var(--carte-bordure)}
+  #cp-resultats small{display:block;color:var(--texte-discret)}
+  .cp-actions{display:flex;flex-wrap:wrap;gap:.6rem}
+  #cp-image{display:block;width:100%;max-width:540px;height:auto;border:1px solid var(--carte-bordure);border-radius:12px}
+</style>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let fiche = null;
+  const etat = (texte) => { $("cp-etat").textContent = texte; $("cp-etat").hidden = !texte; };
+  const pret = () => { $("cp-creer").disabled = !(fiche && $("cp-mot").value.trim().length >= 2); };
+
+  function oublier() { fiche = null; $("cp-choisie").hidden = true; pret(); }
+  $("cp-nom").addEventListener("input", oublier);
+  $("cp-ville").addEventListener("input", oublier);
+  $("cp-mot").addEventListener("input", pret);
+
+  function choisir(candidat) {
+    fiche = candidat;
+    $("cp-resultats").hidden = true;
+    $("cp-choisie").textContent = "✓ " + [candidat.titre, candidat.adresse].filter(Boolean).join(" — ");
+    $("cp-choisie").hidden = false;
+    pret();
+  }
+
+  $("cp-rechercher").addEventListener("click", async () => {
+    const nom = $("cp-nom").value.trim(), ville = $("cp-ville").value.trim();
+    if (!nom || !ville) { etat("Écris le nom de l'entreprise et la ville."); return; }
+    oublier(); etat("Recherche de la fiche…"); $("cp-rechercher").disabled = true; $("cp-resultats").replaceChildren();
+    try {
+      const reponse = await fetch("/prospection/rechercher", { method: "POST", body: new URLSearchParams({ nom_entreprise: nom, ville: ville }) });
+      const resultat = await reponse.json();
+      if (!reponse.ok) throw new Error(resultat.erreur || "Erreur inconnue.");
+      const candidats = (resultat.candidats || []).filter((c) => c.latitude != null && c.longitude != null);
+      candidats.forEach((candidat) => {
+        const ligne = document.createElement("li"), bouton = document.createElement("button"), detail = document.createElement("small");
+        bouton.type = "button";
+        bouton.textContent = candidat.titre;
+        detail.textContent = [candidat.categorie, candidat.adresse].filter(Boolean).join(" — ");
+        bouton.append(detail);
+        bouton.addEventListener("click", () => choisir(candidat));
+        ligne.append(bouton);
+        $("cp-resultats").append(ligne);
+      });
+      $("cp-resultats").hidden = !candidats.length;
+      etat(candidats.length ? "" : "Aucune fiche trouvée : vérifie le nom et la ville.");
+    } catch (erreur) { etat(erreur.message); }
+    $("cp-rechercher").disabled = false;
+  });
+
+  $("cp-creer").addEventListener("click", async () => {
+    $("cp-creer").disabled = true; $("cp-resultat").hidden = true;
+    etat("Création de la carte… environ une minute, reste sur la page.");
+    try {
+      const reponse = await fetch("/carte-prospect/creer", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ titre: fiche.titre, latitude: fiche.latitude, longitude: fiche.longitude, mot_cle: $("cp-mot").value, rayon_km: $("cp-rayon").value }) });
+      const resultat = await reponse.json();
+      if (!reponse.ok) throw new Error(resultat.erreur || "Erreur inconnue.");
+      $("cp-image").src = resultat.image;
+      $("cp-telecharger").href = resultat.image;
+      $("cp-telecharger").download = resultat.fichier;
+      $("cp-copier").textContent = "📋 Copier l'image";
+      $("cp-resultat").hidden = false;
+      etat("");
+      $("cp-resultat").scrollIntoView({ behavior: "smooth" });
+    } catch (erreur) { etat(erreur.message); }
+    pret();
+  });
+
+  $("cp-copier").addEventListener("click", async () => {
+    try {
+      const image = await (await fetch($("cp-image").src)).blob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
+      $("cp-copier").textContent = "✓ Copiée : colle-la dans ton message";
+    } catch (erreur) { $("cp-copier").textContent = "Copie impossible : utilise Télécharger"; }
+  });
+})();
+</script>
+{% endblock %}

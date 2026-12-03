@@ -86,7 +86,7 @@ def _coller_emoji_tendance(image: Image.Image, draw: ImageDraw.ImageDraw, cx: fl
     image.paste(emoji, (int(cx - TAILLE_EMOJI / 2), int(cy - TAILLE_EMOJI / 2)), emoji)
 
 
-def _generer_icone_marqueur(position) -> Image.Image:
+def _generer_icone_marqueur(position, tous_les_numeros: bool = False) -> Image.Image:
     niveau = _niveau(position)
     image = Image.new("RGBA", (_TAILLE_ICONE, _TAILLE_ICONE), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
@@ -99,7 +99,7 @@ def _generer_icone_marqueur(position) -> Image.Image:
         fill=COULEUR_PAR_NIVEAU[niveau], outline="white", width=3,
     )
 
-    if position is not None and position <= 10:
+    if position is not None and (position <= 10 or tous_les_numeros):
         police = ImageFont.load_default(size=int(DIAMETRE_MARQUEUR * 0.42))
         texte = str(position)
         boite = draw.textbbox((0, 0), texte, font=police)
@@ -130,7 +130,7 @@ def _ajouter_mention(image: Image.Image) -> Image.Image:
     return image
 
 
-def generer_image_carte(points: list, taille_px: int = TAILLE_PX) -> bytes:
+def generer_image_carte(points: list, taille_px: int = TAILLE_PX, tous_les_numeros: bool = False) -> bytes:
     """
     points : voir audit_prospect.grille_positions_prospect()["points"] -
     [{"latitude", "longitude", "position"}, ...]. Renvoie les octets PNG
@@ -145,7 +145,7 @@ def generer_image_carte(points: list, taille_px: int = TAILLE_PX) -> bytes:
     for point in points:
         if point.get("latitude") is None or point.get("longitude") is None:
             continue
-        icone = _generer_icone_marqueur(point.get("position"))
+        icone = _generer_icone_marqueur(point.get("position"), tous_les_numeros)
         carte.add_marker(_MarqueurImage(
             (point["longitude"], point["latitude"]), icone, int(_CENTRE_ICONE), int(_CENTRE_ICONE),
         ))
