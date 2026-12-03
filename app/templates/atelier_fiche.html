@@ -9,113 +9,204 @@
 <p class="message-erreur">{{ erreur }}</p>
 {% else %}
 <p class="texte-discret">{{ categorie }}{% if ville %} · {{ ville }}{% endif %} · <a href="/clients/{{ client.id }}/fiche">Voir toute la fiche</a></p>
+
+<ol class="at-etapes">
+  <li><strong>Demande des propositions</strong> avec les boutons ✨.</li>
+  <li><strong>Relis et corrige</strong>, et garde cochés les textes à publier.</li>
+  <li><strong>Envoie sur Google</strong> avec le bouton en bas de page. Rien ne part avant.</li>
+</ol>
+
 {% if base_vide %}
-<div class="bandeau-avertissement">La base de connaissances de ce client est vide : les textes resteraient très généraux. <a href="/clients/{{ client.id }}">Importe d'abord son site</a>, ou écris les informations utiles ci-dessous.</div>
+<div class="bandeau-avertissement">La base de connaissances de ce client est vide : les propositions resteraient très générales. <a href="/clients/{{ client.id }}">Importe d'abord son site</a>, ou écris les informations utiles ci-dessous.</div>
 {% endif %}
 
-<label>Précisions pour l'IA (facultatif : ce qu'elle doit savoir, ou tes réponses à ses questions)
+<label>Ce que l'IA doit savoir (facultatif : zone d'intervention, spécialités, tes réponses à ses questions)
   <textarea id="at-precisions" rows="3" placeholder="Ex. : intervention dans un rayon de 30 km, spécialisé en réparation après choc, véhicule de prêt..."></textarea>
 </label>
-<p><button type="button" id="at-proposer" class="bouton">✨ Proposer avec l'IA</button></p>
-<p id="at-message" class="texte-discret" role="status"></p>
-<div id="at-questions" class="bandeau-info" hidden><strong>L'IA a des questions</strong> (réponds dans « Précisions », puis relance) :<ul></ul></div>
+<p><button type="button" id="at-proposer" class="bouton">✨ Proposer tous les textes manquants</button></p>
+<p id="at-message" class="at-message" role="status"></p>
+<div id="at-questions" class="bandeau-info" hidden><strong>L'IA a des questions</strong> (réponds dans « Ce que l'IA doit savoir », puis relance) :<ul></ul></div>
 
-<section class="at-bloc" data-cle="" data-max="{{ max_description }}">
-  <h2>Description de l'établissement</h2>
-  <p class="at-actuel"><span class="texte-discret">Sur la fiche ({{ description|length }} car.) :</span> {{ description or "aucune" }}</p>
-  <textarea rows="7" aria-label="Nouvelle description" placeholder="Nouvelle description"></textarea>
-  <div class="at-pied"><label class="etiquette-chip-case"><input type="checkbox" class="at-envoyer"> Envoyer ce texte</label><span class="at-compteur texte-discret"></span><span class="at-alerte"></span></div>
+<h2>Description de l'établissement</h2>
+<section class="at-bloc at-existant" data-cle="" data-max="{{ max_description }}">
+  <p class="at-actuel">{% if description %}<span class="at-badge at-ok">Sur la fiche · {{ description|length }} caractères</span><br>{{ description }}{% else %}<span class="at-badge at-manque">Pas de description</span>{% endif %}</p>
+  <div class="at-saisie" hidden>
+    <p class="at-libelle">Nouvelle description <span class="at-compteur"></span></p>
+    <textarea rows="7" aria-label="Nouvelle description"></textarea>
+    <div class="at-pied"><label class="etiquette-chip-case"><input type="checkbox" class="at-envoyer"> Envoyer ce texte</label></div>
+  </div>
+  <p class="at-alerte" role="status"></p>
+  <div class="at-actions">
+    <button type="button" class="bouton-secondaire at-ia">✨ {{ "Proposer un autre texte" if description else "Proposer la description" }}</button>
+    <button type="button" class="bouton-lien at-ecrire">Écrire moi-même</button>
+  </div>
 </section>
 
-<h2>Services</h2>
-{% if not services %}<p class="texte-vide">Aucun service sur cette fiche. Ajoute-les depuis <a href="/clients/{{ client.id }}/fiche">la fiche</a>, puis reviens ici pour leurs textes.</p>{% endif %}
+<h2>Services déjà sur la fiche ({{ services|length }})</h2>
+{% if not services %}<p class="texte-vide">Aucun service pour l'instant : ajoutes-en dans « Nouveaux services » ci-dessous.</p>{% endif %}
 {% if nb_sans_nom %}<p class="texte-discret">{{ nb_sans_nom }} service(s) dont Google n'a pas donné le nom ne sont pas affichés ; ils restent inchangés sur la fiche.</p>{% endif %}
 {% for s in services %}
-<section class="at-bloc at-service" data-cle="{{ s.cle }}" data-max="{{ max_service }}">
+<section class="at-bloc at-existant at-service" data-cle="{{ s.cle }}" data-max="{{ max_service }}">
   <h3>{{ s.nom }}</h3>
-  <p class="at-actuel"><span class="texte-discret">Sur la fiche :</span> {{ s.texte or "aucun texte" }}</p>
-  <textarea rows="3" aria-label="Nouveau texte pour {{ s.nom }}" placeholder="Nouveau texte"></textarea>
-  <div class="at-pied"><label class="etiquette-chip-case"><input type="checkbox" class="at-envoyer"> Envoyer ce texte</label><span class="at-compteur texte-discret"></span><span class="at-alerte"></span></div>
+  <p class="at-actuel">{% if s.texte %}<span class="at-badge at-ok">A déjà une description</span><br>{{ s.texte }}{% else %}<span class="at-badge at-manque">Sans description</span>{% endif %}</p>
+  <div class="at-saisie" hidden>
+    <p class="at-libelle">Nouvelle description <span class="at-compteur"></span></p>
+    <textarea rows="3" aria-label="Nouveau texte pour {{ s.nom }}"></textarea>
+    <div class="at-pied"><label class="etiquette-chip-case"><input type="checkbox" class="at-envoyer"> Envoyer ce texte</label></div>
+  </div>
+  <p class="at-alerte" role="status"></p>
+  <div class="at-actions">
+    <button type="button" class="bouton-secondaire at-ia">✨ {{ "Proposer un autre texte" if s.texte else "Proposer la description" }}</button>
+    <button type="button" class="bouton-lien at-ecrire">Écrire moi-même</button>
+  </div>
 </section>
 {% endfor %}
 
+<h2>Nouveaux services</h2>
+{% if not categories %}
+<p class="texte-vide">La fiche n'a pas de catégorie : ajoute-la depuis <a href="/clients/{{ client.id }}/fiche">la fiche</a> avant de créer des services.</p>
+{% else %}
+<p class="texte-discret">L'IA propose des titres proches de ce que les clients tapent dans Google. <strong>Coche seulement les services que l'entreprise propose vraiment.</strong><br>
+Titre : {{ max_titre }} caractères au plus. Description : {{ max_service }} au plus ({{ conseil_service }} conseillés).</p>
+<p class="at-actions">
+  <button type="button" id="at-suggerer" class="bouton">✨ Suggérer des services</button>
+  <button type="button" id="at-ajouter" class="bouton-secondaire">+ Ajouter un service moi-même</button>
+</p>
+<p id="at-message-services" class="at-message" role="status"></p>
+<div id="at-nouveaux"></div>
+<template id="at-modele">
+  <section class="at-bloc at-nouveau">
+    <p class="at-origine"></p>
+    <p class="at-libelle">Titre du service <span class="at-compteur-titre"></span></p>
+    <input type="text" class="at-titre" aria-label="Titre du nouveau service" placeholder="Ex. : Réparation après accident">
+    <p class="at-libelle">Description <span class="at-compteur"></span></p>
+    <textarea rows="3" aria-label="Description du nouveau service"></textarea>
+    {% if categories|length > 1 %}
+    <label class="at-libelle">Rangé dans la catégorie
+      <select class="at-categorie">{% for c in categories %}<option value="{{ c.id }}">{{ c.nom }}</option>{% endfor %}</select>
+    </label>
+    {% endif %}
+    <div class="at-pied"><label class="etiquette-chip-case"><input type="checkbox" class="at-envoyer"> Ajouter à la fiche</label></div>
+    <p class="at-alerte" role="status"></p>
+    <div class="at-actions">
+      <button type="button" class="bouton-secondaire at-ia-titre">✨ Proposer la description</button>
+      <button type="button" class="bouton-lien at-retirer">Retirer cette proposition</button>
+    </div>
+  </section>
+</template>
+{% endif %}
+
 <div class="at-barre">
   <button type="button" id="at-appliquer" class="bouton" disabled>Envoyer sur Google</button>
-  <span id="at-bilan" class="texte-discret">Aucun texte coché.</span>
+  <span id="at-bilan">Rien de coché pour l'instant.</span>
 </div>
 
 {% if envois %}
 <h2>Envois précédents</h2>
 <ul>
   {% for e in envois %}
-  <li>{{ e.date }} : {% if e.description %}description{% endif %}{% if e.description and e.services %} et {% endif %}{% if e.services %}{{ e.services }} service(s){% endif %}
-    <button type="button" class="bouton-secondaire at-revenir" data-id="{{ e.id }}">↩ Remettre le texte d'avant</button></li>
+  <li>{{ e.date }} :
+    {% if e.description %}description · {% endif %}{% if e.services %}{{ e.services }} texte(s) de service · {% endif %}{% if e.ajoutes %}{{ e.ajoutes }} service(s) ajouté(s) · {% endif %}{% if e.retires %}{{ e.retires }} service(s) retiré(s) · {% endif %}
+    <button type="button" class="bouton-secondaire at-revenir" data-id="{{ e.id }}">↩ Annuler cet envoi</button></li>
   {% endfor %}
 </ul>
 {% endif %}
 
 <style>
+  .at-etapes{margin:0 0 1rem;padding-left:1.3rem}
   .at-bloc{border:1px solid var(--carte-bordure);border-radius:8px;padding:.8rem 1rem;margin:0 0 .8rem}
-  .at-bloc h2,.at-bloc h3{margin:0 0 .4rem}
-  .at-bloc textarea{width:100%;box-sizing:border-box}
+  .at-bloc h3{margin:0 0 .4rem;color:var(--texte);font-size:1.05rem}
+  .at-bloc textarea,.at-bloc input[type=text]{width:100%;box-sizing:border-box}
   .at-actuel{white-space:pre-line;margin:0 0 .5rem}
-  .at-pied{display:flex;flex-wrap:wrap;gap:.4rem 1rem;align-items:center;margin-top:.4rem}
-  .at-compteur.trop{color:#b42318;font-weight:600}
+  .at-libelle{display:block;margin:.6rem 0 .2rem;font-weight:600}
+  .at-libelle select{font-weight:400;max-width:100%}
+  .at-compteur,.at-compteur-titre{font-weight:400;font-size:.85em;margin-left:.4rem}
+  .at-compteur.conseil{background:#fff4e0;color:#7a4100;border-radius:4px;padding:0 .3rem}
+  .at-compteur.trop,.at-compteur-titre.trop{background:#fde8e6;color:#8a1c12;border-radius:4px;padding:0 .3rem;font-weight:600}
+  .at-badge{display:inline-block;border-radius:4px;padding:.1rem .45rem;font-size:.85em;font-weight:600}
+  .at-ok{background:#e7f6ec;color:#14532d}
+  .at-manque,.at-verifier{background:#fff4e0;color:#7a4100}
+  .at-pied,.at-actions{display:flex;flex-wrap:wrap;gap:.4rem 1rem;align-items:center;margin-top:.5rem}
+  .at-message:empty,.at-alerte:empty{display:none}
   .at-barre{position:sticky;bottom:var(--barre-bas, 0px);z-index:20;background:var(--fond);border-top:1px solid var(--carte-bordure);padding:.7rem 0;display:flex;flex-wrap:wrap;gap:.8rem;align-items:center}
 </style>
 <script>
 (function () {
   const base = "/atelier-fiches/{{ client.id }}";
   const cleBrouillon = "atelier-fiche-{{ client.id }}";
-  const blocs = Array.from(document.querySelectorAll(".at-bloc"));
-  const message = document.getElementById("at-message");
+  const MAX_TITRE = {{ max_titre }}, MAX_SERVICE = {{ max_service }}, CONSEIL = {{ conseil_service }};
+  const existants = Array.from(document.querySelectorAll(".at-existant"));
+  const zoneNouveaux = document.getElementById("at-nouveaux");
+  const message = document.getElementById("at-message"), messageServices = document.getElementById("at-message-services");
   const precisions = document.getElementById("at-precisions");
-  const boutonEnvoyer = document.getElementById("at-appliquer");
+  const boutonEnvoyer = document.getElementById("at-appliquer"), bilan = document.getElementById("at-bilan");
   const champ = (bloc) => bloc.querySelector("textarea");
   const coche = (bloc) => bloc.querySelector(".at-envoyer");
+  const titre = (bloc) => bloc.querySelector(".at-titre");
+  const nouveaux = () => Array.from(document.querySelectorAll("#at-nouveaux .at-nouveau"));
 
   function sauver() {
     const textes = {};
-    blocs.forEach((b) => { if (champ(b).value.trim()) textes[b.dataset.cle] = { texte: champ(b).value, coche: coche(b).checked }; });
-    try { localStorage.setItem(cleBrouillon, JSON.stringify({ precisions: precisions.value, textes })); } catch (e) {}
+    existants.forEach((b) => { if (champ(b).value.trim()) textes[b.dataset.cle] = { texte: champ(b).value, coche: coche(b).checked }; });
+    const ajouts = nouveaux().map((b) => ({
+      titre: titre(b).value, description: champ(b).value, coche: coche(b).checked, categorie: (b.querySelector(".at-categorie") || {}).value || "",
+      origine: b.dataset.origine || "", standard: b.dataset.standard === "1",
+    }));
+    try { localStorage.setItem(cleBrouillon, JSON.stringify({ precisions: precisions.value, textes, nouveaux: ajouts })); } catch (e) {}
+  }
+
+  function compter(zone, texte, max, conseil) {
+    const n = texte.trim().length;
+    zone.textContent = n + " / " + max + " caractères" + (n > max ? " : trop long" : conseil && n > conseil ? " (" + conseil + " conseillés)" : "");
+    zone.classList.toggle("trop", n > max);
+    zone.classList.toggle("conseil", !!conseil && n > conseil && n <= max);
   }
 
   function majBloc(bloc) {
-    const n = champ(bloc).value.trim().length, max = +bloc.dataset.max;
-    const compteur = bloc.querySelector(".at-compteur");
-    compteur.textContent = n ? n + " / " + max + " caractères" : "";
-    compteur.classList.toggle("trop", n > max);
+    const nouveau = bloc.classList.contains("at-nouveau");
+    compter(bloc.querySelector(".at-compteur"), champ(bloc).value, nouveau ? MAX_SERVICE : +bloc.dataset.max, nouveau ? CONSEIL : 0);
+    if (nouveau) compter(bloc.querySelector(".at-compteur-titre"), titre(bloc).value, MAX_TITRE);
+  }
+
+  function choisis() {
+    return {
+      textes: existants.filter((b) => coche(b).checked && champ(b).value.trim()),
+      ajouts: nouveaux().filter((b) => coche(b).checked && titre(b).value.trim()),
+    };
+  }
+
+  function resume(c) {
+    const morceaux = [];
+    if (c.textes.length) morceaux.push(c.textes.length + " description(s)");
+    if (c.ajouts.length) morceaux.push(c.ajouts.length + " nouveau(x) service(s)");
+    return morceaux.join(" et ");
   }
 
   function majBilan() {
-    const choisis = blocs.filter((b) => coche(b).checked && champ(b).value.trim());
-    boutonEnvoyer.disabled = !choisis.length;
-    document.getElementById("at-bilan").textContent = choisis.length ? choisis.length + " texte(s) coché(s)." : "Aucun texte coché.";
+    const r = resume(choisis());
+    boutonEnvoyer.disabled = !r;
+    bilan.textContent = r ? "Prêt à envoyer : " + r + "." : "Rien de coché pour l'instant.";
   }
 
-  function remplir(bloc, texte, cocher, alertes) {
-    champ(bloc).value = texte;
-    coche(bloc).checked = cocher;
+  function alerter(bloc, alertes) {
     const zone = bloc.querySelector(".at-alerte");
     zone.textContent = alertes && alertes.length ? "À relire : " + alertes.join(", ") : "";
     zone.className = "at-alerte" + (alertes && alertes.length ? " etiquette-avertissement" : "");
+  }
+
+  function ouvrir(bloc) {
+    bloc.querySelector(".at-saisie").hidden = false;
+    bloc.querySelector(".at-ecrire").hidden = true;
     majBloc(bloc);
   }
 
-  blocs.forEach((b) => {
-    champ(b).addEventListener("input", () => { if (champ(b).value.trim()) coche(b).checked = true; majBloc(b); majBilan(); sauver(); });
-    coche(b).addEventListener("change", () => { majBilan(); sauver(); });
-  });
-  precisions.addEventListener("input", sauver);
-
-  try {
-    const brouillon = JSON.parse(localStorage.getItem(cleBrouillon) || "null");
-    if (brouillon) {
-      precisions.value = brouillon.precisions || "";
-      blocs.forEach((b) => { const t = (brouillon.textes || {})[b.dataset.cle]; if (t) remplir(b, t.texte, t.coche); });
-    }
-  } catch (e) {}
-  majBilan();
+  function remplir(bloc, texte, cocher, alertes) {
+    ouvrir(bloc);
+    champ(bloc).value = texte;
+    coche(bloc).checked = cocher;
+    alerter(bloc, alertes);
+    majBloc(bloc);
+  }
 
   async function poster(adresse, corps) {
     const reponse = await fetch(base + adresse, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps || {}) });
@@ -125,51 +216,138 @@
     return donnees;
   }
 
-  document.getElementById("at-proposer").addEventListener("click", async (evenement) => {
-    const bouton = evenement.currentTarget;
+  function questions(liste) {
+    const zone = document.getElementById("at-questions");
+    if (!liste.length) return;
+    zone.hidden = false;
+    zone.querySelector("ul").replaceChildren(...liste.map((q) => { const li = document.createElement("li"); li.textContent = q; return li; }));
+  }
+
+  async function attendre(bouton, zone, texte, action) {
+    const libelle = bouton.textContent;
     bouton.disabled = true;
-    message.textContent = "L'IA rédige (environ une minute)…";
-    const deja = blocs.filter((b) => b.dataset.cle && champ(b).value.trim()).map((b) => b.dataset.cle);
-    try {
-      const r = await poster("/proposer", { precisions: precisions.value, deja_redigees: deja });
-      blocs.forEach((b) => {
-        if (!b.dataset.cle) { if (r.description && !champ(b).value.trim()) remplir(b, r.description, true, r.alertes_description); }
-        else if (r.services[b.dataset.cle]) remplir(b, r.services[b.dataset.cle], true, r.alertes[b.dataset.cle]);
-      });
-      const zone = document.getElementById("at-questions");
-      zone.hidden = !r.questions.length;
-      zone.querySelector("ul").replaceChildren(...r.questions.map((q) => { const li = document.createElement("li"); li.textContent = q; return li; }));
-      message.textContent = "Textes proposés : relis-les, corrige, puis envoie." + (r.restants ? " Encore " + r.restants + " service(s) : relance pour la suite." : "");
+    bouton.textContent = "⏳ " + texte;
+    zone.textContent = "";
+    zone.classList.remove("etiquette-avertissement");
+    try { await action(); }
+    catch (e) { zone.textContent = e.message; }
+    finally { bouton.disabled = false; bouton.textContent = libelle; }
+  }
+
+  existants.forEach((b) => {
+    champ(b).addEventListener("input", () => { coche(b).checked = !!champ(b).value.trim(); majBloc(b); majBilan(); sauver(); });
+    coche(b).addEventListener("change", () => { majBilan(); sauver(); });
+    b.querySelector(".at-ecrire").addEventListener("click", () => { ouvrir(b); champ(b).focus(); });
+    b.querySelector(".at-ia").addEventListener("click", (e) => attendre(e.currentTarget, b.querySelector(".at-alerte"), "L'IA rédige…", async () => {
+      const r = await poster("/proposer", { precisions: precisions.value, seulement: b.dataset.cle || "description" });
+      const texte = b.dataset.cle ? r.services[b.dataset.cle] : r.description;
+      if (!texte) throw new Error("L'IA n'a rien proposé : ajoute des précisions puis relance.");
+      remplir(b, texte, true, b.dataset.cle ? r.alertes[b.dataset.cle] : r.alertes_description);
+      questions(r.questions);
       majBilan(); sauver();
-    } catch (e) {
-      message.textContent = e.message;
-    } finally {
-      bouton.disabled = false;
-    }
+    }));
   });
+  precisions.addEventListener("input", sauver);
+
+  function creerNouveau(s) {
+    const bloc = document.getElementById("at-modele").content.firstElementChild.cloneNode(true);
+    titre(bloc).value = s.titre || "";
+    champ(bloc).value = s.description || "";
+    coche(bloc).checked = !!s.coche;
+    const categorie = bloc.querySelector(".at-categorie");
+    if (categorie && s.categorie) categorie.value = s.categorie;
+    bloc.dataset.origine = s.origine || "";
+    bloc.dataset.standard = s.standard ? "1" : "";
+    const origine = bloc.querySelector(".at-origine");
+    const badge = (texte, classe) => { const b = document.createElement("span"); b.className = "at-badge " + classe; b.textContent = texte; origine.append(b, " "); };
+    if (s.origine === "confirme") badge("Trouvé dans les informations du client", "at-ok");
+    if (s.origine === "a_verifier") badge("À vérifier avec le client : le propose-t-il ?", "at-verifier");
+    if (s.standard) badge("Intitulé standard Google", "at-ok");
+    origine.hidden = !origine.childNodes.length;
+    const maj = () => { majBloc(bloc); majBilan(); sauver(); };
+    titre(bloc).addEventListener("input", maj);
+    champ(bloc).addEventListener("input", maj);
+    coche(bloc).addEventListener("change", maj);
+    if (categorie) categorie.addEventListener("change", sauver);
+    bloc.querySelector(".at-retirer").addEventListener("click", () => { bloc.remove(); majBilan(); sauver(); });
+    bloc.querySelector(".at-ia-titre").addEventListener("click", (e) => {
+      const zone = bloc.querySelector(".at-alerte");
+      if (!titre(bloc).value.trim()) { zone.textContent = "Écris d'abord le titre du service."; titre(bloc).focus(); return; }
+      attendre(e.currentTarget, zone, "L'IA rédige…", async () => {
+        const r = await poster("/proposer", { precisions: precisions.value, titre: titre(bloc).value });
+        if (!r.services.nouveau) throw new Error("L'IA n'a rien proposé : ajoute des précisions puis relance.");
+        champ(bloc).value = r.services.nouveau;
+        alerter(bloc, r.alertes.nouveau);
+        questions(r.questions);
+        maj();
+      });
+    });
+    zoneNouveaux.append(bloc);
+    alerter(bloc, s.alertes);
+    majBloc(bloc);
+    return bloc;
+  }
+
+  const boutonSuggerer = document.getElementById("at-suggerer");
+  if (boutonSuggerer) {
+    boutonSuggerer.addEventListener("click", () => attendre(boutonSuggerer, messageServices, "L'IA cherche (environ 30 secondes)…", async () => {
+      const r = await poster("/suggerer-services", { precisions: precisions.value, deja_proposes: nouveaux().map((b) => titre(b).value) });
+      r.suggestions.forEach((s) => creerNouveau({ ...s, origine: s.confirme ? "confirme" : "a_verifier" }));   // jamais coche d'avance
+      messageServices.textContent = r.suggestions.length ? r.suggestions.length + " proposition(s) ci-dessous. Coche celles à ajouter." : "L'IA ne voit pas d'autre service à ajouter.";
+      questions(r.questions);
+      sauver(); majBilan();
+    }));
+    document.getElementById("at-ajouter").addEventListener("click", () => { titre(creerNouveau({ coche: true })).focus(); sauver(); majBilan(); });
+  }
+
+  document.getElementById("at-proposer").addEventListener("click", (e) => attendre(e.currentTarget, message, "L'IA rédige (environ une minute)…", async () => {
+    const deja = existants.filter((b) => b.dataset.cle && champ(b).value.trim()).map((b) => b.dataset.cle);
+    const r = await poster("/proposer", { precisions: precisions.value, deja_redigees: deja });
+    let nombre = 0;
+    existants.forEach((b) => {
+      if (!b.dataset.cle) { if (r.description && !champ(b).value.trim()) { remplir(b, r.description, true, r.alertes_description); nombre++; } }
+      else if (r.services[b.dataset.cle]) { remplir(b, r.services[b.dataset.cle], true, r.alertes[b.dataset.cle]); nombre++; }
+    });
+    questions(r.questions);
+    message.textContent = nombre + " texte(s) proposé(s) plus bas : relis-les avant d'envoyer." + (r.restants ? " Encore " + r.restants + " service(s) : relance pour la suite." : "");
+    majBilan(); sauver();
+  }));
+
+  try {
+    const brouillon = JSON.parse(localStorage.getItem(cleBrouillon) || "null");
+    if (brouillon) {
+      precisions.value = brouillon.precisions || "";
+      existants.forEach((b) => { const t = (brouillon.textes || {})[b.dataset.cle]; if (t) remplir(b, t.texte, t.coche); });
+      if (boutonSuggerer) (brouillon.nouveaux || []).forEach(creerNouveau);
+    }
+  } catch (e) {}
+  majBilan();
 
   boutonEnvoyer.addEventListener("click", async () => {
-    const corps = { description: null, services: {} };
-    blocs.forEach((b) => {
-      if (!coche(b).checked || !champ(b).value.trim()) return;
-      if (b.dataset.cle) corps.services[b.dataset.cle] = champ(b).value; else corps.description = champ(b).value;
-    });
-    if (!confirm("Envoyer ces textes sur la fiche Google, visible de tous ?")) return;
+    const c = choisis();
+    const corps = { description: null, services: {}, nouveaux: [] };
+    c.textes.forEach((b) => { if (b.dataset.cle) corps.services[b.dataset.cle] = champ(b).value; else corps.description = champ(b).value; });
+    corps.nouveaux = c.ajouts.map((b) => ({ titre: titre(b).value, description: champ(b).value, categorie: (b.querySelector(".at-categorie") || {}).value || "" }));
+    const liste = c.ajouts.map((b) => "\n+ " + titre(b).value.trim()).join("");
+    if (!confirm("Envoyer sur la fiche Google, visible de tous : " + resume(c) + " ?" + liste)) return;
     boutonEnvoyer.disabled = true;
-    document.getElementById("at-bilan").textContent = "Envoi sur Google…";
+    bilan.textContent = "Envoi sur Google…";
     try {
       await poster("/appliquer", corps);
-      try { localStorage.removeItem(cleBrouillon); } catch (e) {}
-      alert("C'est envoyé. Google peut mettre quelques minutes à afficher les nouveaux textes, ou les examiner avant.");
+      // on ne garde en brouillon que les propositions non envoyees
+      c.textes.forEach((b) => { champ(b).value = ""; });
+      c.ajouts.forEach((b) => b.remove());
+      sauver();
+      alert("C'est envoyé. Google peut mettre quelques minutes à l'afficher, ou l'examiner avant.");
       location.reload();
     } catch (e) {
-      document.getElementById("at-bilan").textContent = e.message;
+      bilan.textContent = e.message;
       boutonEnvoyer.disabled = false;
     }
   });
 
   document.querySelectorAll(".at-revenir").forEach((bouton) => bouton.addEventListener("click", async () => {
-    if (!confirm("Remettre sur Google les textes d'avant cet envoi ?")) return;
+    if (!confirm("Annuler cet envoi sur Google ? Les textes d'avant reviennent et les services ajoutés sont retirés.")) return;
     bouton.disabled = true;
     try { await poster("/revenir/" + bouton.dataset.id); location.reload(); }
     catch (e) { alert(e.message); bouton.disabled = false; }
