@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% set page_actuelle = "atelier_fiches" %}
+{% block titre %}Atelier fiches — Fiche Locale{% endblock %}
+{% block contenu %}
+<h1>Atelier fiches</h1>
+<p class="texte-discret">Ce qui manque à chaque fiche Google, les plus incomplètes en haut. Ouvre une fiche pour faire proposer sa description et les textes de ses services : rien n'est envoyé sans ton clic.</p>
+
+<div class="at-outils">
+  {% if espaces %}
+  <label>Groupe
+    <select id="at-espace" onchange="location.href = '/atelier-fiches' + (this.value ? '?etiquette_id=' + this.value : '')">
+      <option value="">Tous mes clients</option>
+      {% for e in espaces %}<option value="{{ e.id }}" {% if espace and espace.id == e.id %}selected{% endif %}>{{ e.nom }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label>Rechercher <input type="search" id="at-recherche" placeholder="Nom du client"></label>
+  <label class="etiquette-chip-case"><input type="checkbox" id="at-incompletes"> Seulement les fiches à compléter</label>
+</div>
+<p id="at-avancement" class="texte-discret">{{ clients|length }} fiche(s) à lire…</p>
+
+<ul class="at-liste" id="at-liste">
+  {% for c in clients %}
+  <li data-id="{{ c.id }}" data-nom="{{ c.nom|lower }}">
+    <div class="at-ligne-nom"><strong>{{ c.nom }}</strong><span class="at-detail texte-discret"></span></div>
+    <div class="at-manques texte-discret">Lecture…</div>
+    <a class="bouton-secondaire" href="/atelier-fiches/{{ c.id }}">Ouvrir</a>
+  </li>
+  {% else %}
+  <li><span class="texte-vide">Aucune fiche Google dans ce groupe.</span></li>
+  {% endfor %}
+</ul>
+
+<style>
+  .at-outils{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:flex-end;margin:.8rem 0}
+  .at-outils label{display:flex;flex-direction:column;gap:.2rem}
+  .at-outils label.etiquette-chip-case{flex-direction:row;align-items:center}
+  .at-liste{list-style:none;padding:0;margin:0}
+  .at-liste li{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.7rem 0;border-bottom:1px solid var(--carte-bordure)}
+  .at-ligne-nom{flex:1 1 16rem;display:flex;flex-direction:column}
+  .at-manques{flex:2 1 18rem;display:flex;flex-wrap:wrap;gap:.35rem}
+</style>
+<script>
+(function () {
+  const lignes = Array.from(document.querySelectorAll("#at-liste li[data-id]"));
+  const avancement = document.getElementById("at-avancement");
+  let lues = 0, suivante = 0;
+
+  function filtrer() {
+    const mot = document.getElementById("at-recherche").value.trim().toLowerCase();
+    const incompletes = document.getElementById("at-incompletes").checked;
+    lignes.forEach((li) => { li.hidden = (mot && !li.dataset.nom.includes(mot)) || (incompletes && li.dataset.score === "0"); });
+  }
+  document.getElementById("at-recherche").addEventListener("input", filtrer);
+  document.getElementById("at-incompletes").addEventListener("change", filtrer);
+
+  function trier() {
+    const liste = document.getElementById("at-liste");
+    lignes.slice().sort((a, b) => (+(b.dataset.score || -1)) - (+(a.dataset.score || -1)) || a.dataset.nom.localeCompare(b.dataset.nom)).forEach((li) => liste.appendChild(li));
+  }
+
+  async function lire(li) {
+    const zone = li.querySelector(".at-manques");
+    try {
+      const reponse = await fetch("/atelier-fiches/" + li.dataset.id + "/etat");
+      const etat = await reponse.json();
+      if (!reponse.ok) { zone.textContent = etat.erreur || "Fiche illisible."; return; }
+      zone.textContent = "";
+      etat.manques.forEach((m) => { const e = document.createElement("span"); e.className = "etiquette-avertissement"; e.textContent = m; zone.appendChild(e); });
+      if (!etat.manques.length) zone.textContent = "Rien à signaler";
+      li.querySelector(".at-detail").textContent = "Description : " + etat.description + " car. · Services : " + etat.services + (etat.sans_texte ? " dont " + etat.sans_texte + " sans texte" : "");
+      // la description et les services comptent plus que la categorie secondaire (pas encore modifiable ici)
+      li.dataset.score = (etat.description === 0 ? 100 : etat.description < 250 ? 60 : 0) + (etat.services === 0 ? 40 : Math.min(etat.sans_texte, 30)) + (etat.categories_secondaires ? 0 : 1);
+    } catch (e) {
+      zone.textContent = "Lecture impossible.";
+    }
+  }
+
+  async function travailler() {
+    while (suivante < lignes.length) {
+      await lire(lignes[suivante++]);
+      lues += 1;
+      avancement.textContent = lues < lignes.length ? lues + " fiche(s) lues sur " + lignes.length + "…" : lignes.length + " fiche(s) lues.";
+    }
+  }
+  Promise.all([travailler(), travailler(), travailler()]).then(() => { trier(); filtrer(); });
+})();
+</script>
+{% endblock %}

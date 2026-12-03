@@ -133,6 +133,7 @@ from . import (
     pdf_routes,
     compression_media,
     actus_salveo,
+    atelier_fiches,
     compression_routes,
     audit_fiche,
     audit_fiche_routes,
@@ -8548,6 +8549,9 @@ app.include_router(compression_routes.creer_routeur(templates, lambda request: u
 # Actus Salvéo : brouillons tires de la newsletter Brevo, programmes seulement par Jonathan (voir actus_salveo.py)
 app.include_router(actus_salveo.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda client: couleur_marque_client(client),
     heberger=lambda octets, prefixe: _televerser_image_publication(octets, prefixe), creer_image=lambda *a: _image_ia_actu_salveo(*a)))
+# Atelier fiches : ce qui manque aux fiches Google, textes proposes par l'IA, envoyes seulement au clic de Jonathan (voir atelier_fiches.py)
+app.include_router(atelier_fiches.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
+    lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id)))
 app.include_router(pipette_routes.creer_routeur(templates, lambda request: rediriger_si_non_connecte(request)))
 app.include_router(audit_fiche_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 

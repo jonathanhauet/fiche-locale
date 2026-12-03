@@ -25,7 +25,7 @@ class ErreurLectureFiche(RuntimeError):
 
 CHAMPS_LECTURE = (
     "title,phoneNumbers,websiteUri,storefrontAddress,regularHours,specialHours,"
-    "profile,latlng,categories,serviceItems,openInfo,"
+    "profile,latlng,categories,serviceItems,serviceArea,openInfo,"
     "metadata.mapsUri,metadata.newReviewUri,metadata.hasVoiceOfMerchant"
 )
 

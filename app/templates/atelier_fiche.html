@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% set page_actuelle = "atelier_fiches" %}
+{% block titre %}Atelier — {{ client.nom }} — Fiche Locale{% endblock %}
+{% block contenu %}
+<p class="fil-retour"><a href="/atelier-fiches">&larr; Atelier fiches</a></p>
+<h1>{{ client.nom }}</h1>
+
+{% if erreur %}
+<p class="message-erreur">{{ erreur }}</p>
+{% else %}
+<p class="texte-discret">{{ categorie }}{% if ville %} · {{ ville }}{% endif %} · <a href="/clients/{{ client.id }}/fiche">Voir toute la fiche</a></p>
+{% if base_vide %}
+<div class="bandeau-avertissement">La base de connaissances de ce client est vide : les textes resteraient très généraux. <a href="/clients/{{ client.id }}">Importe d'abord son site</a>, ou écris les informations utiles ci-dessous.</div>
+{% endif %}
+
+<label>Précisions pour l'IA (facultatif : ce qu'elle doit savoir, ou tes réponses à ses questions)
+  <textarea id="at-precisions" rows="3" placeholder="Ex. : intervention dans un rayon de 30 km, spécialisé en réparation après choc, véhicule de prêt..."></textarea>
+</label>
+<p><button type="button" id="at-proposer" class="bouton">✨ Proposer avec l'IA</button></p>
+<p id="at-message" class="texte-discret" role="status"></p>
+<div id="at-questions" class="bandeau-info" hidden><strong>L'IA a des questions</strong> (réponds dans « Précisions », puis relance) :<ul></ul></div>
+
+<section class="at-bloc" data-cle="" data-max="{{ max_description }}">
+  <h2>Description de l'établissement</h2>
+  <p class="at-actuel"><span class="texte-discret">Sur la fiche ({{ description|length }} car.) :</span> {{ description or "aucune" }}</p>
+  <textarea rows="7" aria-label="Nouvelle description" placeholder="Nouvelle description"></textarea>
+  <div class="at-pied"><label class="etiquette-chip-case"><input type="checkbox" class="at-envoyer"> Envoyer ce texte</label><span class="at-compteur texte-discret"></span><span class="at-alerte"></span></div>
+</section>
+
+<h2>Services</h2>
+{% if not services %}<p class="texte-vide">Aucun service sur cette fiche. Ajoute-les depuis <a href="/clients/{{ client.id }}/fiche">la fiche</a>, puis reviens ici pour leurs textes.</p>{% endif %}
+{% if nb_sans_nom %}<p class="texte-discret">{{ nb_sans_nom }} service(s) dont Google n'a pas donné le nom ne sont pas affichés ; ils restent inchangés sur la fiche.</p>{% endif %}
+{% for s in services %}
+<section class="at-bloc at-service" data-cle="{{ s.cle }}" data-max="{{ max_service }}">
+  <h3>{{ s.nom }}</h3>
+  <p class="at-actuel"><span class="texte-discret">Sur la fiche :</span> {{ s.texte or "aucun texte" }}</p>
+  <textarea rows="3" aria-label="Nouveau texte pour {{ s.nom }}" placeholder="Nouveau texte"></textarea>
+  <div class="at-pied"><label class="etiquette-chip-case"><input type="checkbox" class="at-envoyer"> Envoyer ce texte</label><span class="at-compteur texte-discret"></span><span class="at-alerte"></span></div>
+</section>
+{% endfor %}
+
+<div class="at-barre">
+  <button type="button" id="at-appliquer" class="bouton" disabled>Envoyer sur Google</button>
+  <span id="at-bilan" class="texte-discret">Aucun texte coché.</span>
+</div>
+
+{% if envois %}
+<h2>Envois précédents</h2>
+<ul>
+  {% for e in envois %}
+  <li>{{ e.date }} : {% if e.description %}description{% endif %}{% if e.description and e.services %} et {% endif %}{% if e.services %}{{ e.services }} service(s){% endif %}
+    <button type="button" class="bouton-secondaire at-revenir" data-id="{{ e.id }}">↩ Remettre le texte d'avant</button></li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<style>
+  .at-bloc{border:1px solid var(--carte-bordure);border-radius:8px;padding:.8rem 1rem;margin:0 0 .8rem}
+  .at-bloc h2,.at-bloc h3{margin:0 0 .4rem}
+  .at-bloc textarea{width:100%;box-sizing:border-box}
+  .at-actuel{white-space:pre-line;margin:0 0 .5rem}
+  .at-pied{display:flex;flex-wrap:wrap;gap:.4rem 1rem;align-items:center;margin-top:.4rem}
+  .at-compteur.trop{color:#b42318;font-weight:600}
+  .at-barre{position:sticky;bottom:var(--barre-bas, 0px);z-index:20;background:var(--fond);border-top:1px solid var(--carte-bordure);padding:.7rem 0;display:flex;flex-wrap:wrap;gap:.8rem;align-items:center}
+</style>
+<script>
+(function () {
+  const base = "/atelier-fiches/{{ client.id }}";
+  const cleBrouillon = "atelier-fiche-{{ client.id }}";
+  const blocs = Array.from(document.querySelectorAll(".at-bloc"));
+  const message = document.getElementById("at-message");
+  const precisions = document.getElementById("at-precisions");
+  const boutonEnvoyer = document.getElementById("at-appliquer");
+  const champ = (bloc) => bloc.querySelector("textarea");
+  const coche = (bloc) => bloc.querySelector(".at-envoyer");
+
+  function sauver() {
+    const textes = {};
+    blocs.forEach((b) => { if (champ(b).value.trim()) textes[b.dataset.cle] = { texte: champ(b).value, coche: coche(b).checked }; });
+    try { localStorage.setItem(cleBrouillon, JSON.stringify({ precisions: precisions.value, textes })); } catch (e) {}
+  }
+
+  function majBloc(bloc) {
+    const n = champ(bloc).value.trim().length, max = +bloc.dataset.max;
+    const compteur = bloc.querySelector(".at-compteur");
+    compteur.textContent = n ? n + " / " + max + " caractères" : "";
+    compteur.classList.toggle("trop", n > max);
+  }
+
+  function majBilan() {
+    const choisis = blocs.filter((b) => coche(b).checked && champ(b).value.trim());
+    boutonEnvoyer.disabled = !choisis.length;
+    document.getElementById("at-bilan").textContent = choisis.length ? choisis.length + " texte(s) coché(s)." : "Aucun texte coché.";
+  }
+
+  function remplir(bloc, texte, cocher, alertes) {
+    champ(bloc).value = texte;
+    coche(bloc).checked = cocher;
+    const zone = bloc.querySelector(".at-alerte");
+    zone.textContent = alertes && alertes.length ? "À relire : " + alertes.join(", ") : "";
+    zone.className = "at-alerte" + (alertes && alertes.length ? " etiquette-avertissement" : "");
+    majBloc(bloc);
+  }
+
+  blocs.forEach((b) => {
+    champ(b).addEventListener("input", () => { if (champ(b).value.trim()) coche(b).checked = true; majBloc(b); majBilan(); sauver(); });
+    coche(b).addEventListener("change", () => { majBilan(); sauver(); });
+  });
+  precisions.addEventListener("input", sauver);
+
+  try {
+    const brouillon = JSON.parse(localStorage.getItem(cleBrouillon) || "null");
+    if (brouillon) {
+      precisions.value = brouillon.precisions || "";
+      blocs.forEach((b) => { const t = (brouillon.textes || {})[b.dataset.cle]; if (t) remplir(b, t.texte, t.coche); });
+    }
+  } catch (e) {}
+  majBilan();
+
+  async function poster(adresse, corps) {
+    const reponse = await fetch(base + adresse, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps || {}) });
+    let donnees = {};
+    try { donnees = await reponse.json(); } catch (e) {}
+    if (!reponse.ok) throw new Error(donnees.erreur || "Échec : réessaie dans un instant.");
+    return donnees;
+  }
+
+  document.getElementById("at-proposer").addEventListener("click", async (evenement) => {
+    const bouton = evenement.currentTarget;
+    bouton.disabled = true;
+    message.textContent = "L'IA rédige (environ une minute)…";
+    const deja = blocs.filter((b) => b.dataset.cle && champ(b).value.trim()).map((b) => b.dataset.cle);
+    try {
+      const r = await poster("/proposer", { precisions: precisions.value, deja_redigees: deja });
+      blocs.forEach((b) => {
+        if (!b.dataset.cle) { if (r.description && !champ(b).value.trim()) remplir(b, r.description, true, r.alertes_description); }
+        else if (r.services[b.dataset.cle]) remplir(b, r.services[b.dataset.cle], true, r.alertes[b.dataset.cle]);
+      });
+      const zone = document.getElementById("at-questions");
+      zone.hidden = !r.questions.length;
+      zone.querySelector("ul").replaceChildren(...r.questions.map((q) => { const li = document.createElement("li"); li.textContent = q; return li; }));
+      message.textContent = "Textes proposés : relis-les, corrige, puis envoie." + (r.restants ? " Encore " + r.restants + " service(s) : relance pour la suite." : "");
+      majBilan(); sauver();
+    } catch (e) {
+      message.textContent = e.message;
+    } finally {
+      bouton.disabled = false;
+    }
+  });
+
+  boutonEnvoyer.addEventListener("click", async () => {
+    const corps = { description: null, services: {} };
+    blocs.forEach((b) => {
+      if (!coche(b).checked || !champ(b).value.trim()) return;
+      if (b.dataset.cle) corps.services[b.dataset.cle] = champ(b).value; else corps.description = champ(b).value;
+    });
+    if (!confirm("Envoyer ces textes sur la fiche Google, visible de tous ?")) return;
+    boutonEnvoyer.disabled = true;
+    document.getElementById("at-bilan").textContent = "Envoi sur Google…";
+    try {
+      await poster("/appliquer", corps);
+      try { localStorage.removeItem(cleBrouillon); } catch (e) {}
+      alert("C'est envoyé. Google peut mettre quelques minutes à afficher les nouveaux textes, ou les examiner avant.");
+      location.reload();
+    } catch (e) {
+      document.getElementById("at-bilan").textContent = e.message;
+      boutonEnvoyer.disabled = false;
+    }
+  });
+
+  document.querySelectorAll(".at-revenir").forEach((bouton) => bouton.addEventListener("click", async () => {
+    if (!confirm("Remettre sur Google les textes d'avant cet envoi ?")) return;
+    bouton.disabled = true;
+    try { await poster("/revenir/" + bouton.dataset.id); location.reload(); }
+    catch (e) { alert(e.message); bouton.disabled = false; }
+  }));
+})();
+</script>
+{% endif %}
+{% endblock %}
