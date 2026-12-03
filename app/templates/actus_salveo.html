@@ -37,6 +37,10 @@
   .as-galerie button{padding:0;background:var(--fond);border:2px solid var(--carte-bordure);height:100px;overflow:hidden;cursor:pointer}
   .as-galerie button:hover,.as-galerie button:focus-visible{border-color:var(--accent);outline:2px solid var(--accent)}
   .as-article label.as-case:not(.etiquette-chip-case):not(.dp-nombre){display:flex;gap:.5rem;align-items:center;font-weight:400}
+  .as-etoffer{border:1px solid var(--carte-bordure);border-radius:var(--rayon-petit);padding:.8rem .9rem;margin-top:.8rem}
+  .as-etoffer .as-petit{display:block;margin:.2rem 0 0}
+  .as-etoffer input[type=text]{display:block;width:100%;margin-top:.25rem}
+  .as-article .as-etoffer textarea{display:block;width:100%;min-height:70px;margin-top:.25rem}
   .as-etat{font-size:.88rem;margin:.5rem 0 0;color:var(--texte)}
   .as-etat:empty{display:none}
   .as-etat.mal{color:var(--danger);font-weight:600}
@@ -57,7 +61,7 @@
 <section class="as-bloc" id="n{{ n.id }}">
   <h2>{{ n.sujet or n.nom or "Newsletter" }}</h2>
   <p class="as-petit">{{ n.nom }}{% if n.envoyee_le %} · envoyée le {{ n.envoyee_le }}{% endif %}</p>
-  {% if n.statut == "en_cours" %}<div class="bandeau-info">Lecture en cours, environ une minute. Cette page se mettra à jour seule.</div>
+  {% if n.statut == "en_cours" %}<div class="bandeau-info">Lecture et rédaction en cours, environ deux minutes. Cette page se mettra à jour seule.</div>
   {% elif n.statut == "erreur" %}<div class="bandeau-avertissement bandeau-danger">{{ n.message }}</div>
   {% elif n.message %}<div class="bandeau-avertissement">{{ n.message }}</div>{% endif %}
 
@@ -66,10 +70,19 @@
   <form class="as-article" id="a{{ a.id }}" method="post" action="/actus-salveo/article/{{ a.id }}/enregistrer" data-limite="{{ a.limite }}" data-limite-texte="{{ a.limite_texte }}">
     <span class="as-pastille attente">À relire</span>
     {% if a.limite %}<span class="as-pastille">{{ "Date dépassée depuis le" if a.limite_passee else "À publier avant le" }} {{ a.limite_texte }}</span>{% endif %}
-    {% if a.alertes %}<div class="as-alertes"><strong>À vérifier</strong><ul>{% for t in a.alertes %}<li>{{ t }}</li>{% endfor %}</ul></div>{% endif %}
+    <div class="as-alertes" data-alertes {% if not a.alertes %}hidden{% endif %}><strong>À vérifier</strong><ul>{% for t in a.alertes %}<li>{{ t }}</li>{% endfor %}</ul></div>
     <label>Titre <input type="text" name="titre" value="{{ a.titre }}" maxlength="180"></label>
     <label>Texte <textarea name="texte">{{ a.texte }}</textarea></label>
     <p class="as-petit">« ## » au début d'une ligne fait un sous-titre. **Deux étoiles** autour d'un mot le mettent en gras.</p>
+    <div class="as-etoffer">
+      <strong>✍️ Étoffer l'article</strong>
+      <span class="as-petit">L'IA allonge le texte avec la newsletter, les pages du site de Salvéo et tes réponses. Elle n'invente rien : quand elle a un doute, elle te pose la question.</span>
+      <div data-questions>{% for q in a.questions %}<label>❓ {{ q.question }} <input type="text" data-reponse="{{ q.id }}" maxlength="600" placeholder="Ta réponse (laisse vide si tu ne sais pas)"></label>{% endfor %}</div>
+      <label>Autre chose à ajouter ? (facultatif) <textarea data-precision maxlength="2000" placeholder="Ex : la séance dure 1 heure, inscription à l'accueil."></textarea></label>
+      <div class="as-actions"><button type="button" class="bouton-secondaire" data-etoffer>{{ "Étoffer avec mes réponses" if a.questions else "Étoffer le texte" }}</button>
+        <button type="button" class="bouton-secondaire" data-annuler hidden>↩ Revenir au texte d'avant</button></div>
+      <p class="as-etat" role="status" data-etat-texte></p>
+    </div>
     <label>Image</label>
     <div class="as-images">
       <label><input type="radio" name="image_url" value="" {% if not a.image_url %}checked{% endif %}><span>Sans image</span></label>
@@ -281,6 +294,49 @@
       if (!fichier.files.length) return;
       var q = new FormData(); q.append("fichier", fichier.files[0]); fichier.value = "";
       envoyer("importer", q, "Envoi de la photo…");
+    });
+    // etoffer le texte : l'IA repart du texte affiche et des reponses ; elle pose de nouvelles questions s'il reste un doute
+    var avant = null, annuler = f.querySelector("[data-annuler]"), etatTexte = f.querySelector("[data-etat-texte]"), boutonEtoffer = f.querySelector("[data-etoffer]");
+    function direTexte(t, mal) { etatTexte.textContent = t; etatTexte.className = "as-etat" + (mal ? " mal" : ""); }
+    function montrerQuestions(questions) {
+      var zone = f.querySelector("[data-questions]"); zone.textContent = "";
+      questions.forEach(function (q) {
+        var l = el("label", "❓ " + q.question + " "), i = el("input");
+        i.type = "text"; i.maxLength = 600; i.dataset.reponse = q.id; i.placeholder = "Ta réponse (laisse vide si tu ne sais pas)";
+        l.appendChild(i); zone.appendChild(l);
+      });
+      boutonEtoffer.textContent = questions.length ? "Étoffer avec mes réponses" : "Étoffer le texte";
+    }
+    function montrerAlertes(liste) {
+      var zone = f.querySelector("[data-alertes]"), ul = zone.querySelector("ul"); ul.textContent = "";
+      liste.forEach(function (t) { ul.appendChild(el("li", t)); }); zone.hidden = !liste.length;
+    }
+    boutonEtoffer.addEventListener("click", function () {
+      if (occupe) return;
+      var reponses = {}, q = new FormData();
+      f.querySelectorAll("[data-reponse]").forEach(function (i) { if (i.value.trim()) reponses[i.dataset.reponse] = i.value.trim(); });
+      q.append("titre", f.elements.titre.value); q.append("texte", f.elements.texte.value);
+      q.append("reponses", JSON.stringify(reponses)); q.append("precision", f.querySelector("[data-precision]").value);
+      occupe = true; direTexte("L'IA relit les sources et réécrit, environ une minute…");
+      var boutons = [].slice.call(f.querySelectorAll("button")).filter(function (b) { return !b.disabled; });
+      boutons.forEach(function (b) { b.disabled = true; });
+      fetch("/actus-salveo/article/" + id + "/etoffer", { method: "POST", body: q }).then(function (r) {
+        return r.json().catch(function () { return { erreur: "Le serveur n'a pas répondu : recharge la page." }; });
+      }).then(function (d) {
+        if (d.erreur || !d.texte) { direTexte(d.erreur || "Cela n'a pas fonctionné : réessaie.", true); return; }
+        avant = d.avant; annuler.hidden = false;
+        f.elements.titre.value = d.titre; f.elements.texte.value = d.texte;
+        f.querySelector("[data-precision]").value = "";
+        montrerQuestions(d.questions); montrerAlertes(d.alertes);
+        direTexte("Texte étoffé et enregistré : relis-le avant de programmer." + (d.questions.length ? " L'IA a " + d.questions.length + " question(s) pour toi ci-dessus." : ""));
+      }).catch(function () { direTexte("Connexion interrompue : recharge la page.", true); }).then(function () {
+        occupe = false; boutons.forEach(function (b) { b.disabled = false; });
+      });
+    });
+    annuler.addEventListener("click", function () {
+      if (!avant) return;
+      f.elements.titre.value = avant.titre; f.elements.texte.value = avant.texte; annuler.hidden = true;
+      direTexte("Texte d'avant remis. Clique sur « Enregistrer le brouillon » pour le garder.");
     });
     f.querySelector("[data-creer]").addEventListener("click", function () {
       var q = new FormData();
