@@ -17,7 +17,7 @@ import os
 import re
 import threading
 from datetime import date, datetime, timedelta
-from html import unescape
+from html import escape, unescape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
@@ -318,26 +318,39 @@ def regles_salveo() -> str:
     )
 
 
-def rediger(sujet: str, texte: str, images: list, pages: list, deja: list, envoyee_le=None) -> dict:
-    """Demande a l'IA deux actualites au plus tirees de cette newsletter. Renvoie {"actus": [...], "ecartes": [...]} (brut)."""
-    liste_pages = "\n".join(f"- {p['titre']} : {p['url']}" for p in pages[:40]) or "(aucune)"
-    liste_deja = "\n".join(f"- {t}" for t in deja[:30]) or "(aucun)"
-    prompt = (
-        claude_generation.contexte_temporel()
-        + f"\nVoici la newsletter de Salvéo Forme & Détente (salle de forme, espace détente et soins à Loubens, en Gironde), envoyée {'le ' + envoyee_le.strftime('%d/%m/%Y') if envoyee_le else 'récemment'} "
-        "à ses clients. Tu en tires DEUX actualités pour la page « Actualités » de son site internet, lue par tout le monde (surtout des gens qui ne sont pas encore clients).\n\n"
+def rediger(sujet: str, texte: str, images: list, pages: list, deja: list, envoyee_le=None, impose: str = "") -> dict:
+    """
+    Demande a l'IA deux actualites au plus tirees de cette newsletter. Renvoie {"actus": [...], "ecartes": [...]} (brut).
+    impose : sujet choisi par Jonathan parmi les non retenus -> un seul article, sur ce sujet.
+    """
+    choix = (
         "CHOIX DES SUJETS\n"
         "- Garde les deux sujets les plus utiles à quelqu'un qui ne connaît pas Salvéo : nouveau cours, nouveau soin, événement ouvert à tous, idée cadeau, nouvel équipement, conseil forme ou bien-être.\n"
         "- Écarte tout ce qui ne concerne que les adhérents : pénalités, réservations, règlement, parrainage, accès libre, rappels pratiques, offres qui leur sont réservées, changements d'horaires d'un jour.\n"
         "- Écarte ce qui est déjà passé aujourd'hui, et ce qui a déjà un article sur le site.\n"
         "- Les deux sujets doivent être vraiment différents. S'il n'y a qu'un bon sujet, n'en rends qu'un ; s'il n'y en a aucun, rends une liste vide.\n"
         "- Dans « ecartes », liste chaque sujet écarté avec une raison courte.\n\n"
+    )
+    if impose:
+        choix = (
+            "SUJET IMPOSÉ\n"
+            f"- Jonathan, responsable de la communication, a choisi ce sujet : « {impose} ». Rends exactement UN article dans « actus », sur ce sujet seulement, "
+            "même s'il concerne surtout les adhérents. « ecartes » : liste vide.\n"
+            "- S'il est réservé aux adhérents ou demande une inscription, dis-le clairement et simplement.\n\n"
+        )
+    liste_pages = "\n".join(f"- {p['titre']} : {p['url']}" for p in pages[:40]) or "(aucune)"
+    liste_deja = "\n".join(f"- {t}" for t in deja[:30]) or "(aucun)"
+    prompt = (
+        claude_generation.contexte_temporel()
+        + f"\nVoici la newsletter de Salvéo Forme & Détente (salle de forme, espace détente et soins à Loubens, en Gironde), envoyée {'le ' + envoyee_le.strftime('%d/%m/%Y') if envoyee_le else 'récemment'} "
+        "à ses clients. Tu en tires DEUX actualités pour la page « Actualités » de son site internet, lue par tout le monde (surtout des gens qui ne sont pas encore clients).\n\n"
+        f"{choix}"
         "RÉDACTION DE CHAQUE ARTICLE\n"
         "- Réécris entièrement : pas de copie du mail, pas de « cher adhérent », pas d'allusion à la newsletter.\n"
         "- N'utilise QUE les faits écrits dans la newsletter. N'invente aucun prix, horaire, date, nom, durée, chiffre ou bienfait. Si un détail manque, invite à contacter l'accueil.\n"
         f"- « titre » : clair et concret, {wordpress_publish.TITRE_MAX} caractères au plus, sans point final.\n"
         "- « texte » : 150 à 300 mots en markdown, un premier paragraphe qui dit l'essentiel, puis deux ou trois sous-titres « ## ». Pas de titre « # », pas d'émoji. Termine par une phrase qui invite à contacter l'accueil ou à passer.\n"
-        "- Au plus deux liens [texte](adresse), seulement vers les pages de la liste ci-dessous.\n"
+        "- Au plus deux liens [texte](adresse), seulement vers les pages de la liste ci-dessous. Mets le lien principal seul sur la dernière ligne : il devient un bouton (texte court qui dit l'action).\n"
         "- « image » : numéro de l'IMAGE de la newsletter placée avec ce sujet, 0 si aucune ne convient. Une image différente par article.\n"
         "- « date_limite » : si l'article parle d'un événement ou d'une offre datés, le dernier jour utile au format AAAA-MM-JJ ; sinon une chaîne vide.\n"
         "- Écris les dates en entier (« samedi 12 décembre »), jamais « ce samedi », « demain » ou « ce mois-ci » : la date de publication n'est pas encore connue.\n\n"
@@ -465,7 +478,7 @@ def etoffer(titre: str, texte: str, sujet: str, source: str, pages: list, conten
         "- Vise 350 à 500 mots SI les sources le permettent ; sinon reste plus court, c'est très bien.\n"
         "- Utilise davantage de détails concrets des sources utiles au lecteur (pour qui, quand, comment s'inscrire, combien, où), seulement s'ils concernent ce sujet.\n"
         "- Markdown : un premier paragraphe qui dit l'essentiel, puis trois ou quatre sous-titres « ## ». Pas de titre « # », pas d'émoji. Termine par une phrase qui invite à contacter l'accueil ou à passer.\n"
-        "- Conserve le sujet, les informations et les liens du brouillon. Au plus deux liens [texte](adresse), seulement vers les pages de la liste.\n"
+        "- Conserve le sujet, les informations et les liens du brouillon. Au plus deux liens [texte](adresse), seulement vers les pages de la liste. Le lien principal reste seul sur la dernière ligne : il devient un bouton.\n"
         f"- « titre » : garde celui du brouillon sauf s'il est faux ; {wordpress_publish.TITRE_MAX} caractères au plus.\n"
         "- Écris les dates en entier, jamais « ce samedi », « demain » ou « ce mois-ci ».\n\n"
         "QUESTIONS\n"
@@ -595,6 +608,57 @@ def reserver(db: Session, campagne_id: int, nom: str = "", sujet: str = "", envo
     return n
 
 
+def reserver_sujet(db: Session, n: NewsletterSalveo, sujet: str) -> None:
+    """Marque la newsletter « en cours » pour ecrire un sujet non retenu. Contrairement a « Refaire », les articles existants sont gardes."""
+    if n.statut == "en_cours" and datetime.utcnow() - n.maj_le < DELAI_BLOCAGE:
+        raise ErreurActus("Une rédaction est déjà en cours pour cette newsletter : attends qu'elle soit finie.")
+    if not any(e.get("sujet") == sujet for e in _json(n.ecartes_json)):
+        raise ErreurActus("Ce sujet n'est plus dans la liste : recharge la page.")
+    if not n.texte_source:
+        raise ErreurActus("Le texte de cette newsletter n'a pas été gardé : relance sa lecture.")
+    n.statut, n.message, n.maj_le = "en_cours", "", datetime.utcnow()
+    db.commit()
+
+
+def rediger_sujet(newsletter_id: int, sujet: str, fabrique=None) -> None:
+    """Ecrit le brouillon d'un sujet non retenu, choisi par Jonathan. Ne touche jamais au site de Salvéo."""
+    db = (fabrique or SessionLocal)()
+    try:
+        n = db.get(NewsletterSalveo, newsletter_id)
+        if not n:
+            return
+        try:
+            images = [i for i in _json(n.images_json) if not i.get("source")]            # les images du mail, dans leur ordre de numerotation
+            try:
+                pages = seo_article.pages_du_site(f"https://{HOTE_SITE}/")
+            except Exception:
+                pages = []
+            brut = rediger(n.sujet, n.texte_source, images, pages, _titres_deja(db, pages), n.envoyee_le, impose=sujet)
+            actus = nettoyer(brut, images, pages)[:1]
+            if not actus:
+                raise ErreurActus("L'IA n'a pas réussi à écrire cet article : réessaie.")
+            actu = ActuSalveo(newsletter_id=n.id, **actus[0])
+            db.add(actu)
+            db.flush()
+            try:
+                enrichir_brouillon(db, actu, n, pages)
+            except Exception:
+                journal.exception("Etoffement d'une actu Salveo")
+            n.ecartes_json = json.dumps([e for e in _json(n.ecartes_json) if e.get("sujet") != sujet], ensure_ascii=False)
+            n.statut, n.message = "lue", ""
+        except Exception as erreur:
+            if not isinstance(erreur, ErreurActus):
+                journal.exception("Redaction d'un sujet non retenu")
+            db.rollback()
+            n = db.get(NewsletterSalveo, newsletter_id)
+            n.statut = "lue"
+            n.message = str(erreur) if isinstance(erreur, ErreurActus) else "La rédaction par l'IA a échoué. Réessaie dans quelques minutes."
+        n.maj_le = datetime.utcnow()
+        db.commit()
+    finally:
+        db.close()
+
+
 def preparer_campagnes_marquees(fabrique=None, maintenant: datetime = None) -> int:
     """
     Tache quotidienne : prepare les brouillons des campagnes recentes dont le nom contient ACTUS, puis previent Jonathan.
@@ -633,6 +697,70 @@ def preparer_campagnes_marquees(fabrique=None, maintenant: datetime = None) -> i
     finally:
         db.close()
     return preparees
+
+
+# ---------- Boutons : un lien seul sur sa ligne devient un bouton, au style du site ----------
+
+# couleurs du site de Salvéo : orange de « Réserver ma séance d'essai », texte vert tres fonce (lisible sur l'orange)
+ORANGE_SITE, FONCE_SITE = "#ffb30f", "#012c37"
+LIEN_SEUL = re.compile(r"^(?:\[\[([^\[\]|]+)\|(https?://[^\]\s]+)\]\]|\[([^\[\]]+)\]\((https?://[^\s)]+)\))\s*\.?$")
+PARAGRAPHE_LIEN = re.compile(r'<p>\s*<a href="(https?://[^"]+)">([^<]+)</a>\s*\.?\s*</p>')
+
+
+def bouton_html(libelle: str, url: str) -> str:
+    """Bouton arrondi avec sa fleche, comme ceux du site. libelle et url : deja echappes pour le HTML."""
+    return (f'<p class="fl-cta" style="margin:2em 0;"><a href="{url}" style="display:inline-flex;align-items:center;gap:16px;max-width:100%;'
+            f"background:{ORANGE_SITE};color:{FONCE_SITE};padding:6px 6px 6px 28px;border-radius:99px;text-decoration:none;"
+            "font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:21px;line-height:1.2;text-transform:uppercase;\">"
+            f'{libelle}<span aria-hidden="true" style="display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:42px;height:42px;'
+            f'border-radius:50%;background:{FONCE_SITE};color:#ffffff;">&#8594;</span></a></p>')
+
+
+def a_un_lien_seul(texte: str) -> bool:
+    return any(LIEN_SEUL.match(l.strip()) for l in (texte or "").split("\n"))
+
+
+def contenu_wordpress(texte: str, couleur: str = "") -> str:
+    """HTML envoye au site : la mise en forme habituelle, et un bouton a la place de chaque lien seul sur sa ligne."""
+    boutons, lignes = [], []
+    for ligne in (texte or "").split("\n"):
+        m = LIEN_SEUL.match(ligne.strip())
+        if not m:
+            lignes.append(ligne)
+            continue
+        libelle, url = (m.group(1) or m.group(3)).strip(), m.group(2) or m.group(4)
+        lignes += ["", f"FLBOUTON{len(boutons)}FL", ""]
+        boutons.append(bouton_html(escape(libelle), escape(url, quote=True)))
+    contenu = wordpress_publish.markdown_vers_html("\n".join(lignes), couleur)
+    for numero, bouton in enumerate(boutons):
+        contenu = contenu.replace(f"<p>FLBOUTON{numero}FL</p>", bouton)
+    return contenu
+
+
+def mettre_boutons(db: Session, actu: ActuSalveo) -> None:
+    """
+    Sur un article deja envoye au site : remplace les liens seuls dans leur paragraphe par des boutons, sans toucher au reste (les retouches faites
+    dans WordPress sont gardees, la date ne change pas). Appele seulement par le bouton de la page.
+    """
+    if actu.statut != "programme" or not actu.wp_id:
+        raise ErreurActus("Cet article n'est pas sur le site.")
+    acces = _acces(client_salveo(db))
+    chemin = f"posts/{int(actu.wp_id)}"
+    try:
+        r = wordpress_publish._appeler("GET", acces[0], chemin, acces[1], acces[2], params={"context": "edit", "_fields": "content"})
+        if r.status_code != 200:
+            raise ErreurActus(f"Article illisible sur le site (code {r.status_code}).")
+        contenu = r.json()["content"]["raw"]
+        nouveau, nombre = PARAGRAPHE_LIEN.subn(lambda m: bouton_html(m.group(2), m.group(1)), contenu)
+        if not nombre:
+            raise ErreurActus("Aucun lien seul trouvé dans l'article du site (déjà en bouton, ou modifié dans WordPress).")
+        r = wordpress_publish._appeler("POST", acces[0], chemin, acces[1], acces[2], json={"content": nouveau})
+        if r.status_code != 200:
+            raise ErreurActus(f"WordPress a refusé la modification (code {r.status_code}).")
+    except ErreurActus:
+        raise
+    except Exception as erreur:
+        raise ErreurActus(f"WordPress n'a pas répondu : {str(erreur)[:200]}") from erreur
 
 
 # ---------- WordPress ----------
@@ -683,7 +811,7 @@ def programmer(db: Session, actu: ActuSalveo, publier_le: datetime, couleur: str
             image_id = wordpress_publish.envoyer_image(*acces, octets, nom_fichier=f"actu-salveo-{actu.id}.jpg", alt_text=seo_article.texte_alternatif(actu.titre, client.nom))
         extrait = wordpress_publish.extrait_depuis_corps(actu.texte)
         cree = wordpress_publish.creer_article(
-            *acces, actu.titre, wordpress_publish.markdown_vers_html(actu.texte, couleur), publier_le, image_id, extrait,
+            *acces, actu.titre, contenu_wordpress(actu.texte, couleur), publier_le, image_id, extrait,
             meta=seo_article.meta_seo(client.wordpress_url, extrait) or None,
         )
     except Exception as erreur:
@@ -762,6 +890,7 @@ def vues(db: Session, maintenant: datetime) -> list:
             actus.append({
                 "questions": [{"id": p.id, "question": p.question} for p in precisions if not p.reponse],
                 "id": a.id, "titre": a.titre, "texte": a.texte, "image_url": a.image_url, "statut": a.statut, "lien": a.lien,
+                "lien_seul": a.statut == "programme" and a_un_lien_seul(a.texte),
                 "alertes": alertes(a.titre, a.texte, _source_verifiee(n.texte_source, precisions)) if a.statut == "brouillon" else [],
                 "limite": a.date_limite, "limite_texte": date_claire(limite), "limite_passee": bool(limite and limite < maintenant.date()),
                 "publier_le": date_claire(a.publier_le, heure=True), "paru": bool(a.publier_le and a.publier_le <= maintenant),
@@ -860,6 +989,21 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return retour(request, str(erreur), True)
         lancer(n.id)
         return retour(request, "Lecture de la newsletter en cours : les deux articles arrivent dans deux minutes environ.", ancre=f"n{n.id}")
+
+    @routeur.post("/newsletter/{newsletter_id}/sujet")
+    def choisir_sujet(newsletter_id: int, request: Request, sujet: str = Form(""), db: Session = Depends(obtenir_session)):
+        redirection = rediriger_si_non_connecte(request)
+        if redirection:
+            return redirection
+        n = db.get(NewsletterSalveo, newsletter_id)
+        if not n:
+            return retour(request, "Cette newsletter n'existe plus.", True)
+        try:
+            reserver_sujet(db, n, sujet)
+        except ErreurActus as erreur:
+            return retour(request, str(erreur), True, f"n{n.id}")
+        threading.Thread(target=rediger_sujet, args=(n.id, sujet), daemon=True).start()
+        return retour(request, "Rédaction en cours : l'article arrive dans une à deux minutes.", ancre=f"n{n.id}")
 
     def brouillon(request: Request, db: Session, actu_id: int) -> ActuSalveo:
         if not utilisateur_connecte(request):
@@ -1015,6 +1159,9 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 if not (a.statut == "ecarte" or (a.statut == "envoi" and datetime.utcnow() - a.maj_le > DELAI_BLOCAGE)):
                     raise ErreurActus("Cet article ne peut pas être repris.")
                 a.statut = "brouillon"
+            elif action == "bouton":
+                mettre_boutons(db, a)
+                return retour(request, "Le lien est maintenant un bouton sur le site.", ancre=ancre)
             elif action == "deprogrammer":
                 deprogrammer(db, a)
                 return retour(request, "Programmation annulée : l'article est redevenu un brouillon.", ancre=ancre)

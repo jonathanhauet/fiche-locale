@@ -41,6 +41,8 @@
   .as-etoffer .as-petit{display:block;margin:.2rem 0 0}
   .as-etoffer input[type=text]{display:block;width:100%;margin-top:.25rem}
   .as-article .as-etoffer textarea{display:block;width:100%;min-height:70px;margin-top:.25rem}
+  .as-ecartes li{margin-bottom:.8rem}
+  .as-ecartes form{margin:.35rem 0 0}
   .as-etat{font-size:.88rem;margin:.5rem 0 0;color:var(--texte)}
   .as-etat:empty{display:none}
   .as-etat.mal{color:var(--danger);font-weight:600}
@@ -73,7 +75,7 @@
     <div class="as-alertes" data-alertes {% if not a.alertes %}hidden{% endif %}><strong>À vérifier</strong><ul>{% for t in a.alertes %}<li>{{ t }}</li>{% endfor %}</ul></div>
     <label>Titre <input type="text" name="titre" value="{{ a.titre }}" maxlength="180"></label>
     <label>Texte <textarea name="texte">{{ a.texte }}</textarea></label>
-    <p class="as-petit">« ## » au début d'une ligne fait un sous-titre. **Deux étoiles** autour d'un mot le mettent en gras.</p>
+    <p class="as-petit">« ## » au début d'une ligne fait un sous-titre. **Deux étoiles** autour d'un mot le mettent en gras. Un lien seul sur sa ligne devient un bouton orange sur le site.</p>
     <div class="as-etoffer">
       <strong>✍️ Étoffer l'article</strong>
       <span class="as-petit">L'IA allonge le texte avec la newsletter, les pages du site de Salvéo et tes réponses. Elle n'invente rien : quand elle a un doute, elle te pose la question.</span>
@@ -128,6 +130,7 @@
     {% if a.bloque %}<p class="as-petit">Regarde d'abord dans WordPress si l'article existe déjà, pour ne pas le créer deux fois.</p>{% endif %}
     <div class="as-actions">
       {% if a.statut == "programme" and a.paru and a.lien %}<a class="bouton-secondaire" href="{{ a.lien }}" target="_blank" rel="noopener">Voir l'article</a>{% endif %}
+      {% if a.lien_seul and wordpress_pret %}<form method="post" action="/actus-salveo/article/{{ a.id }}/bouton" onsubmit="return confirm('Modifier cet article sur le site de Salvéo : le lien devient un bouton ?')"><button type="submit" class="bouton-secondaire">🔘 Mettre le lien en bouton</button></form>{% endif %}
       {% if a.statut == "programme" and not a.paru %}<form method="post" action="/actus-salveo/article/{{ a.id }}/deprogrammer" onsubmit="return confirm('Annuler la programmation ? L\'article redeviendra un brouillon.')"><button type="submit" class="bouton-secondaire">Annuler la programmation</button></form>{% endif %}
       {% if a.statut == "ecarte" or a.bloque %}<form method="post" action="/actus-salveo/article/{{ a.id }}/reprendre"><button type="submit" class="bouton-secondaire">Remettre en brouillon</button></form>{% endif %}
     </div>
@@ -135,7 +138,8 @@
   {% endif %}
   {% endfor %}
 
-  {% if n.ecartes %}<details style="margin-top:1rem"><summary>Sujets non retenus ({{ n.ecartes|length }})</summary><ul>{% for e in n.ecartes %}<li><strong>{{ e.sujet }}</strong> : {{ e.raison }}</li>{% endfor %}</ul></details>{% endif %}
+  {% if n.ecartes %}<details style="margin-top:1rem"><summary>Sujets non retenus ({{ n.ecartes|length }})</summary><p class="as-petit">Un sujet t'intéresse quand même ? Fais-en un article : tu le reliras avant toute publication.</p><ul class="as-ecartes">{% for e in n.ecartes %}<li><strong>{{ e.sujet }}</strong> : {{ e.raison }}
+    <form method="post" action="/actus-salveo/newsletter/{{ n.id }}/sujet" onsubmit="this.querySelector('button').disabled = true"><input type="hidden" name="sujet" value="{{ e.sujet }}"><button type="submit" class="bouton-secondaire" {% if n.statut == "en_cours" %}disabled{% endif %}>✍️ En faire un article</button></form></li>{% endfor %}</ul></details>{% endif %}
   {% if n.refaisable %}<form method="post" action="/actus-salveo/tirer/{{ n.campagne_id }}" style="margin-top:1rem" {% if n.actus %}onsubmit="return confirm('Refaire ? Les articles ci-dessus et tes corrections seront remplacés.')"{% endif %}><button type="submit" class="bouton-secondaire">Refaire avec cette newsletter</button></form>{% endif %}
 </section>
 {% endfor %}
