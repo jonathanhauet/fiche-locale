@@ -1,11 +1,12 @@
 {# Nombre de personnes sur l'image IA et description de chacune (genre, age, expression). A inclure avec « dp_id » (identifiant unique du bloc dans la page).
-   Expose window.distributionPersonnes[dp_id] = { lire() : liste a envoyer dans options.distribution, effacer() }. #}
+   Expose window.distributionPersonnes[dp_id] = { lire() : liste (ou « aucune ») a envoyer dans options.distribution, effacer() }. #}
 {% set dpid = dp_id|default("dist") %}
 <fieldset class="groupe-options-visuel" id="{{ dpid }}" data-distribution>
   <legend>Personnes sur l'image <span class="texte-discret">(facultatif)</span></legend>
   <label class="dp-nombre">Nombre de personnes
     <select data-role="nb">
       <option value="0">Au choix de l'IA</option>
+      <option value="aucune">Aucune personne</option>
       {% for n in range(1, 7) %}<option value="{{ n }}">{{ n }} personne{{ 's' if n > 1 else '' }}</option>{% endfor %}
     </select>
   </label>
@@ -21,7 +22,7 @@
     </div>
     {% endfor %}
   </div>
-  <p class="texte-discret">Chaque ligne décrit une personne ; laissez vide ce qui est indifférent. Ces personnes remplacent les choix « Personne », « Mains seulement » et « Une équipe », et les types sans visage (détail, lieu). Si vous utilisez vos photos de référence (« Moi… »), la personne 1 est vous : seuls son expression et son attitude comptent.</p>
+  <p class="texte-discret">« Aucune personne » : ni visage, ni silhouette, ni mains sur l'image. Chaque ligne décrit une personne ; laissez vide ce qui est indifférent. Ces personnes remplacent les choix « Personne », « Mains seulement » et « Une équipe », et les types sans visage (détail, lieu). Si vous utilisez vos photos de référence (« Moi… »), la personne 1 est vous : seuls son expression et son attitude comptent.</p>
 </fieldset>
 <style>
   .dp-nombre { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
@@ -43,7 +44,7 @@
   nb.addEventListener("change", afficher); afficher();
   window.distributionPersonnes = window.distributionPersonnes || {};
   window.distributionPersonnes[{{ dpid|tojson }}] = {
-    lire: () => lignes.slice(0, parseInt(nb.value, 10) || 0).map((l) => ({ genre: champ(l, "genre").value, age: champ(l, "age").value.trim(), detail: champ(l, "detail").value.trim() })),
+    lire: () => nb.value === "aucune" ? "aucune" : lignes.slice(0, parseInt(nb.value, 10) || 0).map((l) => ({ genre: champ(l, "genre").value, age: champ(l, "age").value.trim(), detail: champ(l, "detail").value.trim() })),
     effacer: () => { nb.value = "0"; lignes.forEach((l) => { champ(l, "genre").value = ""; champ(l, "age").value = ""; champ(l, "detail").value = ""; }); afficher(); },
   };
 })();

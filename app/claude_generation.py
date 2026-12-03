@@ -2573,6 +2573,15 @@ REFERENCE_LIEU = {"lieu_reference"}
 
 
 MAX_PERSONNES_VISUEL = 6
+# « Nombre de personnes : Aucune personne » : le navigateur envoie ce mot a la place de la liste (cette cle suit toutes les generations d'images).
+AUCUNE_PERSONNE = "aucune"
+TYPES_AVEC_PERSONNE = {"portrait", "action"}
+CADRAGES_AVEC_PERSONNE = {"selfie"}
+CONSIGNE_AUCUNE_PERSONNE = (
+    "- People: NONE. Nobody at all in the image: no person, face, silhouette, hands or drawn character, even in the background. This overrides "
+    "any other direction or idea that involves someone: show the place, the tools, the products or the finished work instead."
+)
+PHRASE_AUCUNE_PERSONNE = " Nobody appears in the image: no people, no faces, no hands, no silhouettes."
 
 
 def nettoyer_distribution(valeur) -> list:
@@ -2657,9 +2666,18 @@ def choisir_options_visuel(options: dict, varier: bool = False, hasard=None) -> 
             choix["personnes"] = None
         if choix["type"] in TYPES_SANS_VISAGE or (choix["type"] == "illustration" and choix["illustration"] in ILLUSTRATIONS_SANS_VISAGE):
             choix["type"], choix["illustration"] = None, None
+    choix["sans_personne"] = options.get("distribution") == AUCUNE_PERSONNE
+    if choix["sans_personne"]:
+        # L'emporte sur tout ce qui montrerait quelqu'un ; seules les photos de reference d'un lieu restent (c'est le lieu, pas une personne).
+        if choix["personnes"] not in REFERENCE_LIEU:
+            choix["personnes"] = "personne"
+        if choix["type"] in TYPES_AVEC_PERSONNE:
+            choix["type"] = None
+        choix["cadrages"] = [c for c in choix["cadrages"] if c not in CADRAGES_AVEC_PERSONNE]
     if varier:
         if not choix["type"]:
-            choix["type"] = hasard.choice([i for i in connus["type"] if i != "illustration" and not (choix["distribution"] and i in TYPES_SANS_VISAGE)])
+            choix["type"] = hasard.choice([i for i in connus["type"] if i != "illustration" and not (choix["distribution"] and i in TYPES_SANS_VISAGE)
+                                           and not (choix["sans_personne"] and i in TYPES_AVEC_PERSONNE)])
             choix["aleatoires"].append(("type", choix["type"]))
         type_choisi = choix["type"]
         if type_choisi == "illustration" and not choix["illustration"]:
@@ -2667,6 +2685,8 @@ def choisir_options_visuel(options: dict, varier: bool = False, hasard=None) -> 
             choix["aleatoires"].append(("illustration", choix["illustration"]))
         if not choix["cadrages"] and type_choisi != "illustration":
             candidats = {"detail": ["gros_plan", "dessus"], "lieu": ["large", "moyen"]}.get(type_choisi, sorted(connus["cadrage"]))
+            if choix["sans_personne"]:
+                candidats = [c for c in candidats if c not in CADRAGES_AVEC_PERSONNE]
             choix["cadrages"] = [hasard.choice(candidats)]
             choix["aleatoires"].append(("cadrage", choix["cadrages"][0]))
         if not choix["decors"] and type_choisi != "illustration":
@@ -2757,8 +2777,10 @@ def prompt_image_avec_options(
             f"- People: {consigne}. Write \"the person from the reference photos\" and NEVER describe their physique "
             f"(face, hair, age, clothes): the face comes from the photos. Keep the face clearly visible.{consigne_style}"
         )
-    elif personnes:
+    elif personnes and not choix.get("sans_personne"):
         lignes.append(f"- People: {_index_options('personnes')[personnes][1]}.")
+    if choix.get("sans_personne"):
+        lignes.append(CONSIGNE_AUCUNE_PERSONNE)
     distribution = choix.get("distribution") or []
     if distribution:
         avec_personne_reference = bool(avec_reference and personnes in PERSONNES_AVEC_REFERENCE)
@@ -2833,7 +2855,7 @@ def prompt_image_avec_options(
     texte = next((bloc.text for bloc in reponse.content if bloc.type == "text"), "").strip().strip('"')
     if not texte:
         raise RuntimeError("L'IA n'a renvoye aucun prompt exploitable.")
-    return _nettoyer_texte_genere(texte)
+    return _nettoyer_texte_genere(texte) + (PHRASE_AUCUNE_PERSONNE if choix.get("sans_personne") else "")   # redit au generateur d'images
 
 
 CTA_PROMPTEUR = {
