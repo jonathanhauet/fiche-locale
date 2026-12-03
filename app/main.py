@@ -794,6 +794,8 @@ planificateur.add_job(
 )
 # Stories Instagram programmees (voir stories.py) : verifiees toutes les 5 minutes, jamais les brouillons ni les stories en pause.
 planificateur.add_job(lambda: stories.publier_stories_dues(SessionLocal), "interval", minutes=5, id="publication_stories")
+# Videos animees des stories programmees : fabriquees une par une (rien a faire = retour immediat).
+planificateur.add_job(lambda: stories.preparer_videos(SessionLocal), "interval", minutes=1, id="videos_stories")
 # Suivi des articles WordPress (voir performance_articles.suivi_quotidien) : une fois par jour, au calme.
 planificateur.add_job(
     lambda: performance_articles.suivi_quotidien(SessionLocal, _question_visee_article),
@@ -3989,6 +3991,7 @@ def _reponse_detail_client(
                 db.query(models.DemandeClient).filter_by(client_id=client.id, statut="NOUVELLE")
                 .order_by(models.DemandeClient.cree_le.desc()).all()
             ),
+            "stories_client": stories.resume_client(db, client.id),
             "nom_template_tuto": whatsapp_business.NOM_TEMPLATE_TUTO,
             "texte_modele_tuto": whatsapp_business.TEXTE_MODELE_TUTO,
             "erreur_voix": request.session.pop("erreur_voix", None),

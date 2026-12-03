@@ -1037,6 +1037,33 @@
   {% endif %}
 </div>
 
+{% if stories_client %}
+<div class="bloc-section" id="stories-client">
+  <div class="barre-titre">
+    <h2>Stories Instagram ({{ stories_client|length }})</h2>
+    <a class="bouton-secondaire" href="/studio-stories/{{ client.id }}#stories">Gérer dans le Studio Stories</a>
+  </div>
+  <div style="display:flex;gap:.8rem;overflow-x:auto;padding-bottom:.4rem">
+    {% for s in stories_client %}
+    <div style="flex:0 0 9rem;display:flex;flex-direction:column;gap:.3rem">
+      <a href="/studio-stories/{{ client.id }}#story-{{ s.id }}" title="{{ s.titre }}"><img src="{{ s.image or '/studio-stories/story/%d/image.jpg?v=%d'|format(s.id, s.version) }}" alt="{{ s.titre }}" loading="lazy" style="width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:8px;display:block"></a>
+      <strong style="font-size:.82rem;line-height:1.3">{{ s.quand|capitalize }}</strong>
+      <span class="texte-discret" style="font-size:.8rem">{{ s.etat }}{% if s.risque %} · mot à corriger{% endif %}</span>
+      <button type="button" class="bouton-secondaire bouton-mini supprimer-story" data-id="{{ s.id }}">Supprimer</button>
+    </div>
+    {% endfor %}
+  </div>
+  <script>
+    document.querySelectorAll(".supprimer-story").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Supprimer cette story ? Elle disparaît aussi de la page de suivi du client.")) return;
+      b.disabled = true;
+      const r = await fetch("/studio-stories/story/" + b.dataset.id + "/supprimer", { method: "POST" });
+      if (r.ok) b.parentElement.remove(); else { b.disabled = false; alert("Suppression impossible pour le moment."); }
+    }));
+  </script>
+</div>
+{% endif %}
+
 <div class="barre-titre">
   <h2>Résumé multi-réseaux</h2>
   <a class="bouton-secondaire" href="/clients/{{ client.id }}/historique">Voir tout l'historique</a>

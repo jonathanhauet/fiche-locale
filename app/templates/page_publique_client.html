@@ -244,6 +244,7 @@
   .story-client { min-width: 0; }
   .story-client .zone-demande button { white-space: normal; max-width: 100%; line-height: 1.3; }
   .story-client .ouvrir-demande { width: 100%; }
+  .story-client video { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: rgba(127, 127, 127, 0.14); cursor: pointer; }
   .story-client img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: rgba(127, 127, 127, 0.14); }
   .story-quand { margin: 0.55rem 0 0.35rem; font-weight: 700; font-size: 0.92rem; line-height: 1.35; }
   .story-pause { margin: 0 0 0.4rem; padding: 0.35rem 0.55rem; border-radius: 8px; background: #fff3cd; color: #5c4300; font-size: 0.82rem; line-height: 1.4; }
@@ -314,6 +315,9 @@
     {% if publications %}
     <strong>{{ publications|length }} publication{{ 's' if publications|length > 1 }} programmée{{ 's' if publications|length > 1 }}</strong>
     <span class="texte-discret">Prochaine : {{ prochaine.jour_court }}{% if prochaine.heure %} à {{ prochaine.heure }}{% endif %} sur {{ prochaine.nom_reseau }}</span>
+    {% elif stories %}
+    <strong>{{ stories|length }} stor{{ "ies Instagram programmées" if stories|length > 1 else "y Instagram programmée" }}</strong>
+    <span class="texte-discret">Prochaine : {{ stories[0].jour }} à {{ stories[0].heure }}</span>
     {% else %}
     <strong>Rien n'est programmé pour le moment</strong>
     {% endif %}
@@ -492,7 +496,11 @@
     <div class="grille-stories">
       {% for s in stories %}
       <article class="story-client" id="story-{{ s.id }}">
+        {% if s.video %}
+        <video src="{{ s.video }}" poster="{{ s.image }}" muted loop playsinline preload="none" aria-label="Story animée : {{ s.texte }}" title="Touchez pour mettre en pause ou relancer"></video>
+        {% else %}
         <a href="{{ s.image }}" target="_blank" rel="noopener" title="Voir en grand"><img src="{{ s.image }}" alt="Story : {{ s.texte }}" loading="lazy" referrerpolicy="no-referrer"></a>
+        {% endif %}
         <p class="story-quand">{{ s.jour|capitalize }}<br>à {{ s.heure }}</p>
         {% if s.pause %}<p class="story-pause">En pause : elle ne partira pas avant correction.</p>{% endif %}
         <div class="zone-demande" data-reseau="story" data-post="{{ s.id }}" data-merci="Merci, la story est mise en pause. Je la corrige et reviens vers vous.">
@@ -729,6 +737,20 @@
       } finally { envoyerBouton.disabled = false; }
     });
   });
+
+  // stories animees : elles jouent quand elles sont a l'ecran ; un toucher les arrete ou les relance
+  const videos = Array.from(document.querySelectorAll(".story-client video"));
+  videos.forEach((v) => v.addEventListener("click", () => {
+    v.dataset.arretee = v.paused ? "" : "1";
+    if (v.paused) v.play().catch(() => {}); else v.pause();
+  }));
+  if (videos.length && "IntersectionObserver" in window) {
+    const guetteur = new IntersectionObserver((vues) => vues.forEach((vue) => {
+      const v = vue.target;
+      if (vue.isIntersecting && !v.dataset.arretee) v.play().catch(() => {}); else v.pause();
+    }), { threshold: 0.5 });
+    videos.forEach((v) => guetteur.observe(v));
+  }
 
   document.querySelectorAll(".zone-interet").forEach((zone) => {
     const bouton = zone.querySelector(".envoyer-interet"), message = zone.querySelector(".message-demande");

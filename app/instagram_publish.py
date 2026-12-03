@@ -174,10 +174,14 @@ def publier_photo(token_instagram: str, instagram_id: str, image_url: str, capti
     return _media_publish(token_instagram, instagram_id, conteneur_id, "du conteneur Instagram")
 
 
-def publier_story(token_instagram: str, instagram_id: str, image_url: str) -> dict:
+def publier_story(token_instagram: str, instagram_id: str, image_url: str = "", video_url: str = "") -> dict:
     """
-    Publie une image (JPEG 1080x1920, accessible publiquement) en story. L'API ne permet ni lien, ni sondage, ni programmation cote Instagram :
-    c'est la plateforme qui declenche la publication a l'heure prevue (voir stories.publier_stories_dues).
+    Publie une story : la video animee (MP4) si elle est fournie, sinon l'image (JPEG 1080x1920) ; adresses accessibles publiquement. L'API ne permet ni
+    lien, ni sondage, ni programmation cote Instagram : c'est la plateforme qui declenche la publication a l'heure prevue (voir stories.publier_stories_dues).
     """
-    conteneur_id = _creer_conteneur(instagram_id, {"media_type": "STORIES", "image_url": image_url, "access_token": token_instagram}, "de la story Instagram")
-    return _publier_conteneur(token_instagram, instagram_id, conteneur_id)
+    media = {"video_url": video_url} if video_url else {"image_url": image_url}
+    conteneur_id = _creer_conteneur(instagram_id, {"media_type": "STORIES", **media, "access_token": token_instagram}, "de la story Instagram")
+    if not video_url:
+        return _publier_conteneur(token_instagram, instagram_id, conteneur_id)
+    _attendre_conteneur_pret(instagram_id, conteneur_id, token_instagram, tentatives=TENTATIVES_MAX_CONTENEUR_VIDEO, attente_secondes=ATTENTE_CONTENEUR_VIDEO_SECONDES)
+    return _media_publish(token_instagram, instagram_id, conteneur_id, "de la story Instagram")

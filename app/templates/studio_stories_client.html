@@ -22,9 +22,10 @@
   {% if verrouille %}
   <p class="texte-discret">Toutes les stories de ce client utilisent ce look.</p>
   {% if exemples %}
-  <div class="st-rangee st-petite">
-    {% for n in range(3) %}<img loading="lazy" alt="Exemple de story" src="/studio-stories/{{ client.id }}/apercu.jpg?style={{ reglage.style }}&palette={{ reglage.palette }}&couleur={{ (reglage.couleur or '')|urlencode }}&n={{ n }}" onerror="this.hidden=true">{% endfor %}
+  <div class="st-rangee st-petite" id="st-actuel" data-style="{{ reglage.style }}">
+    {% for n in range(3) %}<img data-n="{{ n }}" loading="lazy" alt="Exemple de story" src="/studio-stories/{{ client.id }}/apercu.jpg?style={{ reglage.style }}&palette={{ reglage.palette }}&couleur={{ (reglage.couleur or '')|urlencode }}&n={{ n }}" onerror="this.hidden=true">{% endfor %}
   </div>
+  <button type="button" class="bouton-secondaire st-animer" data-bloc="st-actuel">▶ Voir animé</button>
   {% endif %}
   <button type="button" class="bouton-secondaire" id="st-changer">Changer de look</button>
   {% endif %}
@@ -46,15 +47,19 @@
     {% for code, infos in styles.items() %}
     <div class="st-look" data-style="{{ code }}">
       <h3>{{ infos[0] }} <small class="texte-discret">{{ infos[1] }}</small></h3>
-      <div class="st-rangee">{% for n in range(3) %}<img data-n="{{ n }}" alt="Proposition {{ infos[0] }}" loading="lazy" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">{% endfor %}</div>
+      <div class="st-rangee" id="st-rangee-{{ code }}">{% for n in range(3) %}<img data-n="{{ n }}" alt="Proposition {{ infos[0] }}" loading="lazy" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">{% endfor %}</div>
+      <button type="button" class="bouton-secondaire st-animer" data-bloc="st-rangee-{{ code }}">▶ Voir animé</button>
       <button type="button" class="bouton st-garder">🔒 Garder ce look</button>
     </div>
     {% endfor %}
     {% endif %}
-    <div class="st-fichiers">
-      <label class="bouton-secondaire">Envoyer son logo<input type="file" accept="image/*" id="st-logo" hidden></label>
-      <span class="texte-discret">PNG sur fond transparent de préférence. Sans envoi, le logo de sa fiche est utilisé.</span>
-    </div>
+  </div>
+  <div class="st-fichiers">
+    {% if logo %}<img class="st-logo" src="{{ logo }}" alt="Logo utilisé" referrerpolicy="no-referrer">{% endif %}
+    <span class="texte-discret">{% if logo_envoye %}Logo envoyé ici.{% elif logo %}Logo de sa fiche.{% else %}Aucun logo : le nom de l'entreprise est écrit à la place.{% endif %}</span>
+    <label class="bouton-secondaire">{{ "Changer de logo" if logo else "Envoyer son logo" }}<input type="file" accept="image/*" id="st-logo" hidden></label>
+    {% if logo_envoye %}<button type="button" class="bouton-secondaire" id="st-retirer-logo">Retirer ce logo</button>{% endif %}
+    <span class="texte-discret st-etat" id="st-etat-logo"></span>
   </div>
 </section>
 
@@ -73,12 +78,21 @@
   {% else %}
   <p class="texte-discret">Choisis d'abord le look.</p>
   {% endif %}
+  {% if photos_ajoutees %}
+  <p class="texte-discret">Photos que tu as ajoutées ici :</p>
+  <div class="st-ajoutees">
+    {% for url in photos_ajoutees %}<span><img src="{{ url }}" alt="Photo ajoutée" loading="lazy" referrerpolicy="no-referrer"><button type="button" data-url="{{ url }}" title="Retirer cette photo" aria-label="Retirer cette photo">✕</button></span>{% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 <section class="st-etape" id="stories">
   <h2><span class="st-num">3</span> Relire et programmer</h2>
   {% if a_programmer %}
   <p><button type="button" class="bouton" id="st-tout">Programmer les {{ a_programmer }} stories à relire</button> <span class="texte-discret">Le client les verra aussitôt sur sa page de suivi.</span></p>
+  {% endif %}
+  {% if nb_supprimables > 1 %}
+  <p><button type="button" class="bouton-secondaire" id="st-tout-supprimer" data-nb="{{ nb_supprimables }}">🗑️ Tout supprimer ({{ nb_supprimables }} stories)</button></p>
   {% endif %}
   <p class="texte-discret st-etat" id="st-etat-tout"></p>
   {% if not stories %}<p class="texte-vide">Aucune story pour le moment.</p>{% endif %}
@@ -91,8 +105,11 @@
       <p><span class="st-badge">{{ etats[s.etat] }}</span> <span class="texte-discret">{{ rubriques.get(s.rubrique, "") }}</span></p>
       {% if s.demande %}<p class="st-demande"><strong>Le client demande :</strong> {{ s.demande }}</p>{% endif %}
       {% if s.erreur %}<p class="st-demande">{{ s.erreur }}</p>{% endif %}
+      {% if risques.get(s.id) and s.etat != "PUBLIEE" %}<p class="st-message"><strong>Mot à éviter : « {{ risques[s.id]|join(" », « ") }} ».</strong> Cette story ne partira pas tant que le texte n'est pas modifié.</p>{% endif %}
+      {% if s.etat in ("PROGRAMMEE", "EN_PAUSE") %}<p class="texte-discret">{{ "Animation prête : le client la voit bouger." if s.id in videos else "Animation en préparation (quelques minutes)." }}</p>{% endif %}
       <p class="st-message" hidden></p>
       <div class="st-actions">
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="animer">▶ Voir animée</button>
         {% if s.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if s.etat == "BROUILLON" else "Reprogrammer" }}</button>{% endif %}
         {% if s.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
         {% if s.etat != "EN_COURS" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer">Supprimer</button>{% endif %}
@@ -147,7 +164,13 @@
   .st-formulaire label{display:flex;flex-direction:column;gap:.2rem}
   .st-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:1rem;align-items:start}
   .st-story{border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);padding:.6rem;scroll-margin-top:1rem}
-  .st-story img{width:100%;aspect-ratio:9/16;display:block;border-radius:8px;background:rgba(127,127,127,.18)}
+  .st-story img,.st-story video{width:100%;aspect-ratio:9/16;display:block;border-radius:8px;background:rgba(127,127,127,.18)}
+  .st-rangee video{width:100%;aspect-ratio:9/16;border-radius:10px;display:block}
+  .st-fichiers img.st-logo{height:2.6rem;max-width:9rem;object-fit:contain;background:#fff;border-radius:8px;padding:.2rem .4rem}
+  .st-ajoutees{display:flex;flex-wrap:wrap;gap:.5rem}
+  .st-ajoutees span{position:relative;display:block}
+  .st-ajoutees img{width:5rem;height:5rem;object-fit:cover;border-radius:8px;display:block}
+  .st-ajoutees button{position:absolute;top:-.4rem;right:-.4rem;width:1.6rem;height:1.6rem;border-radius:50%;border:0;background:#991b1b;color:#fff;cursor:pointer;font-size:.8rem}
   .st-story p{margin:.4rem 0}
   .st-quand{font-weight:700}
   .st-badge{display:inline-block;padding:.1rem .55rem;border-radius:99px;font-size:.78rem;font-weight:700;background:#e5e7eb;color:#1f2937}
@@ -209,6 +232,7 @@
   let couleurChoisie = ({{ ((reglage.couleur if reglage else "") or "")|tojson }});
   function apercus() {
     if (!choix || choix.hidden) return;
+    tous(".st-look video").forEach((v) => { const img = document.createElement("img"); img.dataset.n = v.dataset.n; img.alt = "Proposition"; v.replaceWith(img); });
     tous(".st-look").forEach((bloc) => tous("img[data-n]", bloc).forEach((img) => {
       img.src = base + "/apercu.jpg?" + new URLSearchParams({ style: bloc.dataset.style, palette: palette, couleur: couleurChoisie, n: img.dataset.n });
     }));
@@ -228,9 +252,51 @@
     await envoyer(base + "/propositions");
     recharger("look");
   }));
+  // apercus animes : la video est lue en entier puis montree (marche aussi sur iPhone)
+  async function videoDe(adresse) {
+    const reponse = await fetch(adresse);
+    if (!reponse.ok) throw new Error("Aperçu animé impossible pour le moment.");
+    const video = document.createElement("video");
+    video.src = URL.createObjectURL(await reponse.blob());
+    video.muted = true; video.loop = true; video.autoplay = true; video.playsInline = true; video.controls = true;
+    return video;
+  }
+  tous(".st-animer").forEach((bouton) => bouton.addEventListener("click", () => pendant(bouton, "Animation en cours de calcul…", null, async () => {
+    const bloc = document.getElementById(bouton.dataset.bloc);
+    const reglages = bouton.dataset.bloc === "st-actuel"
+      ? { style: bloc.dataset.style, palette: ({{ ((reglage.palette if reglage else "") or "marque")|tojson }}), couleur: ({{ ((reglage.couleur if reglage else "") or "")|tojson }}) }
+      : { style: bouton.closest(".st-look").dataset.style, palette: palette, couleur: couleurChoisie };
+    const videos = await Promise.all([0, 1, 2].map((n) => videoDe(base + "/apercu.mp4?" + new URLSearchParams({ ...reglages, n: n })).catch(() => null)));
+    const vues = Array.from(bloc.children);
+    videos.forEach((v, n) => { if (v && vues[n]) { v.dataset.n = n; if (vues[n].dataset.image === undefined) v.dataset.image = vues[n].src || ""; vues[n].replaceWith(v); } });
+    bouton.disabled = false; bouton.textContent = "▶ Voir animé";
+    if (!videos.some(Boolean)) alert("Aperçu animé impossible pour le moment.");
+  })));
+
+  const retirerLogo = document.getElementById("st-retirer-logo");
+  if (retirerLogo) retirerLogo.addEventListener("click", () => pendant(retirerLogo, "Retrait…", document.getElementById("st-etat-logo"), async () => {
+    await envoyer(base + "/logo/retirer");
+    recharger("look");
+  }));
+  tous(".st-ajoutees button").forEach((bouton) => bouton.addEventListener("click", () => {
+    if (!confirm("Retirer cette photo ?")) return;
+    pendant(bouton, "…", document.getElementById("st-etat-preparer"), async () => {
+      await envoyer(base + "/photo/retirer", { url: bouton.dataset.url });
+      recharger("preparer");
+    });
+  }));
+  const toutSupprimer = document.getElementById("st-tout-supprimer");
+  if (toutSupprimer) toutSupprimer.addEventListener("click", () => {
+    if (!confirm("Supprimer les " + toutSupprimer.dataset.nb + " stories ? Elles disparaissent aussi de la page de suivi du client. C'est définitif.")) return;
+    pendant(toutSupprimer, "Suppression…", document.getElementById("st-etat-tout"), async () => {
+      await envoyer(base + "/tout-supprimer");
+      recharger("stories");
+    });
+  });
+
   const logo = document.getElementById("st-logo");
   if (logo) logo.addEventListener("change", async () => {
-    const zone = document.getElementById("st-etat-propositions");
+    const zone = document.getElementById("st-etat-logo");
     zone.textContent = "Envoi du logo…";
     const donnees = new FormData(); donnees.append("fichier", logo.files[0]);
     try { await envoyer(base + "/logo", donnees); recharger("look"); } catch (e) { zone.textContent = e.message; }
@@ -272,6 +338,14 @@
     tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
       const action = bouton.dataset.action;
       if (action === "photos") return choisirPhoto(carte, bouton);
+      if (action === "animer") {
+        return pendant(bouton, "Calcul…", message, async () => {
+          const video = await videoDe("/studio-stories/story/" + id + "/video.mp4");
+          const vue = carte.querySelector("video") || carte.querySelector("a");
+          vue.replaceWith(video);
+          bouton.disabled = false; bouton.textContent = "▶ Voir animée";
+        });
+      }
       if (action === "supprimer" && !confirm("Supprimer cette story ?")) return;
       pendant(bouton, "…", message, async () => {
         await envoyer("/studio-stories/story/" + id + "/" + action);

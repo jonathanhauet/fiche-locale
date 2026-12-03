@@ -4,7 +4,8 @@ Studio Stories (demande de Jonathan, 03/12/2026) : stories Instagram pour tous l
 Parcours : Jonathan choisit un look parmi plusieurs propositions et le verrouille pour le client ; l'IA prepare les stories des semaines suivantes
 (textes d'apres les informations du client, citations d'avis mot pour mot, vraies photos) ; Jonathan relit et programme ; le client voit chaque story a
 l'avance sur sa page de suivi /p/<jeton> et peut demander une modification, ce qui la met en pause ; sinon elle part a la date prevue.
-Ni lien ni sondage (l'API Instagram ne le permet pas). Dessin des images : stories_visuel.py.
+Ni lien ni sondage (l'API Instagram ne le permet pas). Dessin et animation : stories_visuel.py. Chaque story programmee devient une video de
+7 secondes, fabriquee en tache de fond (preparer_videos) ; l'image fixe reste le repli si la video ne peut pas etre faite.
 """
 
 import io
@@ -12,6 +13,7 @@ import json
 import logging
 import re
 import secrets
+import threading
 import unicodedata
 from collections import OrderedDict
 from datetime import date, datetime, timedelta
@@ -45,6 +47,13 @@ MINUTES_PUBLICATION_BLOQUEE = 30
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
+
+
+ESSAIS_MAX_VIDEO = 3
+_verrou_rendu = threading.Lock()                 # une seule video fabriquee a la fois (memoire et processeur du serveur)
+_apercus_simultanes = threading.Semaphore(2)
+_marque = {}                                     # couleur_marque, couleurs_secondaires, nom_affiche : donnes par main.py (voir creer_routeur)
+_MOTS_A_RISQUE = re.compile(r"\b(certifi\w*|agr[ée]{2}(?:e|s|es)?|officiel\w*|labellis\w*|labels?|garanti\w*|meilleur\w*|num[ée]ro 1)\b|\bn°\s?1\b", re.IGNORECASE)
 
 
 class ErreurStory(RuntimeError):
@@ -90,6 +99,26 @@ class Story(Base):
     cree_le = Column(DateTime, default=datetime.utcnow)
     maj_le = Column(DateTime, default=datetime.utcnow)
     publie_le = Column(DateTime, nullable=True)
+
+
+class VideoStory(Base):
+    """Video animee d'une story : valable tant que l'image de la story n'a pas change (source)."""
+
+    __tablename__ = "stories_videos"
+
+    id = Column(Integer, primary_key=True)
+    story_id = Column(Integer, nullable=False, unique=True, index=True)
+    url = Column(String, default="")
+    source = Column(String, default="")               # image_url de la story au moment de la fabrication
+    essais = Column(Integer, default=0)
+    erreur = Column(Text, default="")
+
+
+def mots_a_risque(story) -> list:
+    """Mots interdits dans les textes que nous ecrivons (la citation d'un avis, mots du client, n'est pas concernee)."""
+    lire = story.get if isinstance(story, dict) else lambda cle: getattr(story, cle, "")
+    champs = ["surtitre"] if lire("rubrique") == "avis" else ["surtitre", "titre", "texte"]
+    return [m.group(0) for champ in champs for m in _MOTS_A_RISQUE.finditer(lire(champ) or "")]
 
 
 def maintenant_local() -> datetime:
@@ -277,6 +306,12 @@ def rediger(nom: str, contexte: str, creneaux: list, avis: list, deja_traites: l
         "- Aucun lien, sondage, « lien en bio » ou « swipe »."
     )
     reponse = claude_generation._json_claude(prompt, SCHEMA_STORIES, max_tokens=4000)
+    interdits = sorted({m.group(0).lower() for s in reponse.get("stories", []) if isinstance(s, dict)
+                        for champ in ("surtitre", "titre", "texte") for m in _MOTS_A_RISQUE.finditer(str(s.get(champ) or ""))})
+    if interdits:
+        reponse = claude_generation._json_claude(
+            f"{prompt}\n\nATTENTION : une première version utilisait des mots interdits ({', '.join(interdits)}). N'en utilise aucun, ni leurs variantes.",
+            SCHEMA_STORIES, max_tokens=4000)
     par_numero = {s.get("numero"): s for s in reponse.get("stories", []) if isinstance(s, dict)}
     resultat, pris = [], set()
     for k, creneau in enumerate(creneaux, 1):
@@ -358,13 +393,134 @@ def attribuer(photos: list, stories: list, deja: set) -> list:
     return [(p or reserve[k % len(reserve)])["url"] for k, p in enumerate(choisies)]
 
 
+# ------------------------------------------------------------------ composition et videos
+
+def _teintes(client, palette: str, couleur: str) -> dict:
+    secondaires = _marque["couleurs_secondaires"](client)
+    return visuel.couleurs(palette, couleur or _marque["couleur_marque"](client), secondaires[0] if secondaires else "")
+
+
+def _logo(client, reglage):
+    for url in ((reglage.logo_url if reglage else ""), client.logo_url, client.logo_google_url):
+        image = _ouvrir(url or "")
+        if image is not None:
+            return image
+    return None
+
+
+def composer_pour(client, reglage, donnees: dict, photo_url: str, style=None, palette=None, couleur=None, exiger_photo=False):
+    """La scene d'une story avec le look du client (ou celui demande pour un apercu)."""
+    style = style or (reglage.style if reglage else "") or "magazine"
+    palette = palette or (reglage.palette if reglage else "") or "marque"
+    couleur = couleur if couleur is not None else (reglage.couleur if reglage else "")
+    photo = _ouvrir(photo_url)
+    if exiger_photo and photo_url and photo is None:
+        raise ErreurStory("La photo de cette story ne se charge plus : choisis-en une autre.")
+    return visuel.composer(donnees, style, _teintes(client, palette, couleur), photo, _logo(client, reglage), _marque["nom_affiche"](client))
+
+
+def _supprimer_en_ligne(url: str) -> None:
+    if url:
+        try:
+            ovh_upload.supprimer_fichier(url.rsplit("/", 1)[-1])
+        except Exception:
+            pass
+
+
+def video_de(db: Session, story) -> str:
+    """Adresse de la video a jour de cette story, ou ""."""
+    ligne = db.query(VideoStory).filter_by(story_id=story.id).first()
+    return ligne.url if ligne and ligne.url and ligne.source == story.image_url else ""
+
+
+def _ligne_video(db: Session, story_id: int):
+    ligne = db.query(VideoStory).filter_by(story_id=story_id).first()
+    if ligne is None:
+        ligne = VideoStory(story_id=story_id, essais=0)
+        db.add(ligne)
+    return ligne
+
+
+def fabriquer_video(db: Session, story) -> str:
+    """Fabrique et met en ligne la video de la story ; "" si la story a change pendant ce temps. Leve une erreur si c'est impossible."""
+    client = db.get(models.Client, story.client_id)
+    if not client or not story.image_url:
+        raise ErreurStory("Story sans image ou client introuvable.")
+    source = story.image_url
+    scene = composer_pour(client, reglage_de(db, client.id), donnees_story(story), story.photo_url, exiger_photo=True)
+    url = ovh_upload.envoyer_octets(visuel.en_video(scene), f"story-{client.id}-{story.id}-{secrets.token_hex(4)}.mp4")
+    db.expire_all()
+    actuelle = db.get(Story, story.id)
+    if actuelle is None or actuelle.image_url != source:
+        _supprimer_en_ligne(url)
+        return ""
+    ligne = _ligne_video(db, story.id)
+    ancienne, ligne.url, ligne.source, ligne.essais, ligne.erreur = ligne.url, url, source, 0, ""
+    db.commit()
+    if ancienne != url:
+        _supprimer_en_ligne(ancienne)
+    return url
+
+
+def preparer_videos(sessions) -> None:
+    """Tache de fond : les videos manquantes des stories programmees ou en pause, une par une (reprend seule apres un redemarrage)."""
+    if not _verrou_rendu.acquire(blocking=False):
+        return
+    try:
+        db = sessions()
+        try:
+            attente = [s.id for s in db.query(Story).filter(Story.etat.in_((PROGRAMMEE, EN_PAUSE)), Story.image_url != "").order_by(Story.publier_le).all()]
+            for story_id in attente:
+                db.expire_all()
+                story = db.get(Story, story_id)
+                if story is None or story.etat not in (PROGRAMMEE, EN_PAUSE):
+                    continue
+                ligne = db.query(VideoStory).filter_by(story_id=story_id).first()
+                if ligne and ligne.source == story.image_url and (ligne.url or (ligne.essais or 0) >= ESSAIS_MAX_VIDEO):
+                    continue
+                source = story.image_url
+                try:
+                    fabriquer_video(db, story)
+                except Exception as erreur:
+                    db.rollback()
+                    journal.warning("Video de la story %s impossible : %s", story_id, erreur)
+                    ligne = _ligne_video(db, story_id)
+                    ligne.essais = (ligne.essais or 0) + 1 if ligne.source == source else 1
+                    if ligne.source != source:
+                        ancienne, ligne.url = ligne.url, ""
+                        _supprimer_en_ligne(ancienne)
+                    ligne.source, ligne.erreur = source, str(erreur)[:500]
+                    db.commit()
+        finally:
+            db.close()
+    finally:
+        _verrou_rendu.release()
+
+
+def effacer_story(db: Session, story) -> None:
+    """Retire une story avec son image et sa video en ligne."""
+    ligne = db.query(VideoStory).filter_by(story_id=story.id).first()
+    if ligne:
+        _supprimer_en_ligne(ligne.url)
+        db.delete(ligne)
+    _supprimer_en_ligne(story.image_url)
+    db.delete(story)
+
+
+def resume_client(db: Session, client_id: int) -> list:
+    """Les stories pas encore publiees d'un client, pour sa fiche."""
+    lignes = db.query(Story).filter(Story.client_id == client_id, Story.etat != PUBLIEE).order_by(Story.publier_le, Story.id).all()
+    return [{"id": s.id, "quand": date_lisible(s.publier_le), "etat": NOMS_ETATS[s.etat], "code": s.etat, "titre": s.titre or s.texte, "image": s.image_url,
+             "version": int(s.maj_le.timestamp()) if s.maj_le else 0, "risque": mots_a_risque(s)} for s in lignes]
+
+
 # ------------------------------------------------------------------ publication
 
 def stories_page_client(db: Session, client) -> list:
     """Ce que le client voit sur sa page de suivi : les stories programmees ou en pause, avec leur image."""
     lignes = (db.query(Story).filter(Story.client_id == client.id, Story.etat.in_((PROGRAMMEE, EN_PAUSE, EN_COURS)), Story.image_url != "")
               .order_by(Story.publier_le, Story.id).all())
-    return [{"id": s.id, "image": s.image_url, "quand": s.publier_le, "pause": s.etat == EN_PAUSE,
+    return [{"id": s.id, "image": s.image_url, "video": video_de(db, s), "quand": s.publier_le, "pause": s.etat == EN_PAUSE,
              "texte": " ".join(x for x in (s.titre, s.texte) if x)} for s in lignes]
 
 
@@ -400,8 +556,20 @@ def publier_stories_dues(sessions) -> None:
             try:
                 if not client or not instagram_pret(client):
                     raise ErreurStory("Instagram n'est pas connecté pour ce client.")
-                instagram_publish.publier_story(client.token_instagram, client.instagram_id_meta, story.image_url)
-                story.etat, story.erreur, story.publie_le = PUBLIEE, "", datetime.utcnow()
+                if mots_a_risque(story):
+                    raise ErreurStory(f"Mot à éviter dans le texte : « {mots_a_risque(story)[0]} ». Modifie la story puis reprogramme-la.")
+                video = video_de(db, story)
+                if not video:
+                    with _verrou_rendu:
+                        story = db.get(Story, story_id)
+                        try:
+                            video = video_de(db, story) or fabriquer_video(db, story)
+                        except Exception as erreur:
+                            journal.warning("Story %s publiee en image fixe : %s", story_id, erreur)
+                    story, client = db.get(Story, story_id), db.get(models.Client, client.id)
+                instagram_publish.publier_story(client.token_instagram, client.instagram_id_meta, image_url=story.image_url, video_url=video)
+                story.etat, story.publie_le = PUBLIEE, datetime.utcnow()
+                story.erreur = "" if video else "Publiée en image fixe : l'animation n'a pas pu être fabriquée."
             except Exception as erreur:
                 story.etat, story.erreur = ECHEC, str(erreur)[:1000]
                 notifications.notifier("Story non publiée", f"{client.nom if client else story.client_id} : {str(erreur)[:140]}",
@@ -416,6 +584,7 @@ def publier_stories_dues(sessions) -> None:
 
 def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, contexte_ia, resoudre_clients, couleur_marque, couleurs_secondaires, nom_affiche) -> APIRouter:
     routeur = APIRouter(prefix="/studio-stories")
+    _marque.update(couleur_marque=couleur_marque, couleurs_secondaires=couleurs_secondaires, nom_affiche=nom_affiche)
 
     def non_connecte():
         return JSONResponse({"erreur": "Session expirée : recharge la page."}, status_code=401)
@@ -440,36 +609,25 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return None, None, refus("Cette story est déjà publiée (ou en cours de publication).")
         return story, client, None
 
-    def teintes_de(client, palette, couleur):
-        secondaires = couleurs_secondaires(client)
-        return visuel.couleurs(palette, couleur or couleur_marque(client), secondaires[0] if secondaires else "")
-
-    def logo_de(client, reglage):
-        for url in ((reglage.logo_url if reglage else ""), client.logo_url, client.logo_google_url):
-            image = _ouvrir(url or "")
-            if image is not None:
-                return image
-        return None
-
     def rendre(client, reglage, donnees, photo_url, style=None, palette=None, couleur=None, largeur=None, exiger_photo=False) -> bytes:
-        style = style or (reglage.style if reglage else "") or "magazine"
-        palette = palette or (reglage.palette if reglage else "") or "marque"
-        couleur = couleur if couleur is not None else (reglage.couleur if reglage else "")
-        photo = _ouvrir(photo_url)
-        if exiger_photo and photo_url and photo is None:
-            raise ErreurStory("La photo de cette story ne se charge plus : choisis-en une autre.")
-        image = visuel.dessiner(donnees, style, teintes_de(client, palette, couleur), photo, logo_de(client, reglage), nom_affiche(client))
+        image = composer_pour(client, reglage, donnees, photo_url, style, palette, couleur, exiger_photo).image()
         return visuel.en_jpeg(image, largeur, 82 if largeur else 91)
+
+    def video_apercu(scene) -> Response:
+        try:
+            with _apercus_simultanes:
+                mp4 = visuel.en_video(scene, largeur=540)
+        except Exception as e:
+            journal.warning("Apercu anime impossible : %s", e)
+            return refus("Aperçu animé impossible pour le moment.", 502)
+        return Response(mp4, media_type="video/mp4", headers={"Cache-Control": "private, max-age=300"})
 
     def mettre_en_ligne(db, story, client, reglage):
         jpeg = rendre(client, reglage, donnees_story(story), story.photo_url, exiger_photo=True)
         url = ovh_upload.envoyer_octets(jpeg, f"story-{client.id}-{story.id}-{secrets.token_hex(4)}.jpg")
         ancienne, story.image_url = story.image_url, url
-        if ancienne and ancienne != url:
-            try:
-                ovh_upload.supprimer_fichier(ancienne.rsplit("/", 1)[-1])
-            except Exception:
-                pass
+        if ancienne != url:
+            _supprimer_en_ligne(ancienne)
 
     def stories_affichees(db, client_id):
         limite = maintenant_local() - timedelta(days=JOURS_PUBLIEES_AFFICHEES)
@@ -522,7 +680,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             "exemples": bool(reglage and _liste_json(reglage.exemples_json)),
             "styles": visuel.STYLES, "palettes": {k: v[0] for k, v in visuel.PALETTES.items()},
             "couleur_actuelle": (reglage.couleur if reglage else "") or couleur_marque(client) or visuel.COULEUR_DEFAUT,
-            "stories": stories, "textes_avis": textes_avis, "etats": NOMS_ETATS, "rubriques": RUBRIQUES, "date_lisible": date_lisible,
+            "stories": stories, "textes_avis": textes_avis, "risques": {s.id: mots_a_risque(s) for s in stories},
+            "videos": {s.id for s in stories if video_de(db, s)}, "nb_supprimables": sum(1 for s in stories if s.etat not in (PUBLIEE, EN_COURS)),
+            "logo": (reglage.logo_url if reglage else "") or client.logo_url or client.logo_google_url or "", "logo_envoye": bool(reglage and reglage.logo_url),
+            "photos_ajoutees": _liste_json(reglage.photos_json if reglage else ""), "etats": NOMS_ETATS, "rubriques": RUBRIQUES, "date_lisible": date_lisible,
             "version": lambda s: int(s.maj_le.timestamp()) if s.maj_le else 0,
             "a_programmer": sum(1 for s in stories if s.etat == BROUILLON),
             "limites": {"surtitre": MAX_SURTITRE, "titre": MAX_TITRE, "texte": MAX_TEXTE, "citation": MAX_CITATION, "auteur": MAX_AUTEUR},
@@ -574,6 +735,19 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         couleur = couleur if re.fullmatch(r"#[0-9a-fA-F]{6}", couleur or "") else ""
         jpeg = rendre(client, reglage, exemples[n], exemples[n].get("photo_url", ""), style, palette, couleur, largeur=360)
         return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+
+    @routeur.get("/{client_id:int}/apercu.mp4")
+    def apercu_anime(client_id: int, request: Request, style: str = "magazine", palette: str = "marque", couleur: str = "", n: int = 0,
+                     db: Session = Depends(obtenir_session)):
+        client, erreur = client_ou_erreur(request, db, client_id)
+        if erreur:
+            return erreur
+        reglage = reglage_de(db, client_id)
+        exemples = _liste_json(reglage.exemples_json if reglage else "")
+        if not 0 <= n < len(exemples) or style not in visuel.STYLES or palette not in visuel.PALETTES:
+            return refus("Aperçu indisponible.", 404)
+        couleur = couleur if re.fullmatch(r"#[0-9a-fA-F]{6}", couleur or "") else ""
+        return video_apercu(composer_pour(client, reglage, exemples[n], exemples[n].get("photo_url", ""), style, palette, couleur))
 
     def refaire_les_images(db, client, reglage) -> int:
         """Apres un changement de look ou de logo : refait les images deja en ligne. Renvoie le nombre d'echecs."""
@@ -666,6 +840,47 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         db.commit()
         return {"ok": True, "url": url}
 
+    @routeur.post("/{client_id:int}/logo/retirer")
+    def retirer_logo(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        client, erreur = client_ou_erreur(request, db, client_id)
+        if erreur:
+            return erreur
+        reglage = reglage_de(db, client_id)
+        if not reglage or not reglage.logo_url:
+            return refus("Aucun logo envoyé ici.")
+        ancien, reglage.logo_url = reglage.logo_url, ""
+        db.commit()
+        refaire_les_images(db, client, reglage)
+        _supprimer_en_ligne(ancien)
+        return {"ok": True}
+
+    @routeur.post("/{client_id:int}/photo/retirer")
+    def retirer_photo(client_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+        client, erreur = client_ou_erreur(request, db, client_id)
+        if erreur:
+            return erreur
+        reglage = reglage_de(db, client_id)
+        url = str(corps.get("url") or "")
+        photos_ici = _liste_json(reglage.photos_json if reglage else "")
+        if url not in photos_ici:
+            return refus("Photo introuvable.", 404)
+        reglage.photos_json = json.dumps([p for p in photos_ici if p != url])
+        db.commit()
+        if not db.query(Story).filter_by(client_id=client_id, photo_url=url).first():        # une story l'utilise encore : le fichier reste
+            _supprimer_en_ligne(url)
+        return {"ok": True}
+
+    @routeur.post("/{client_id:int}/tout-supprimer")
+    def tout_supprimer(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        client, erreur = client_ou_erreur(request, db, client_id)
+        if erreur:
+            return erreur
+        lignes = db.query(Story).filter(Story.client_id == client_id, Story.etat.notin_((PUBLIEE, EN_COURS))).all()
+        for story in lignes:
+            effacer_story(db, story)
+        db.commit()
+        return {"ok": True, "nombre": len(lignes)}
+
     @routeur.get("/{client_id:int}/photos")
     def photos(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
         client, erreur = client_ou_erreur(request, db, client_id)
@@ -740,6 +955,13 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         jpeg = rendre(client, reglage_de(db, client.id), donnees_story(story), story.photo_url, largeur=540)
         return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
+    @routeur.get("/story/{story_id:int}/video.mp4")
+    def video(story_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        story, client, erreur = story_ou_erreur(request, db, story_id, modifiable=False)
+        if erreur:
+            return erreur
+        return video_apercu(composer_pour(client, reglage_de(db, client.id), donnees_story(story), story.photo_url))
+
     @routeur.post("/story/{story_id:int}")
     def modifier(story_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
         story, client, erreur = story_ou_erreur(request, db, story_id)
@@ -777,6 +999,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             champs["publier_le"] = quand
         for cle, valeur in champs.items():
             setattr(story, cle, valeur)
+        if story.etat in (PROGRAMMEE, EN_PAUSE) and mots_a_risque(story):             # le client la voit : jamais de mot a eviter
+            mot = mots_a_risque(story)[0]
+            db.rollback()
+            return refus(f"Mot à éviter : « {mot} ». Reformule le texte.")
         story.maj_le = datetime.utcnow()
         if story.etat in (PROGRAMMEE, EN_PAUSE) and set(champs) - {"publier_le"}:
             try:
@@ -790,6 +1016,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
     def programmer_une(db, story, client, reglage):
         if not reglage or not reglage.verrouille_le:
             raise ErreurStory("Choisis d'abord le look de ce client.")
+        if mots_a_risque(story):
+            raise ErreurStory(f"Mot à éviter : « {mots_a_risque(story)[0]} ». Modifie le texte avant de programmer.")
         if story.publier_le <= maintenant_local():
             raise ErreurStory("La date est passée : choisis-en une nouvelle avant de programmer.")
         mettre_en_ligne(db, story, client, reglage)
@@ -843,12 +1071,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return erreur
         if story.etat == EN_COURS:
             return refus("Publication en cours : réessaie dans une minute.")
-        if story.image_url:
-            try:
-                ovh_upload.supprimer_fichier(story.image_url.rsplit("/", 1)[-1])
-            except Exception:
-                pass
-        db.delete(story)
+        effacer_story(db, story)
         db.commit()
         return {"ok": True}
 
