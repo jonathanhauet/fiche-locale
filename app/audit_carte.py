@@ -116,7 +116,21 @@ def _generer_icone_marqueur(position) -> Image.Image:
     return image
 
 
-def generer_image_carte(points: list) -> bytes:
+def _ajouter_mention(image: Image.Image) -> Image.Image:
+    """Mention de la source du fond de carte, demandee par OpenStreetMap."""
+    image = image.convert("RGB")
+    draw = ImageDraw.Draw(image)
+    texte = "(c) OpenStreetMap"
+    police = ImageFont.load_default(size=13)
+    boite = draw.textbbox((0, 0), texte, font=police)
+    largeur, hauteur = boite[2] - boite[0], boite[3] - boite[1]
+    x, y = image.width - largeur - 10, image.height - hauteur - 8
+    draw.rectangle((x - 5, y - 4, image.width, image.height), fill="white")
+    draw.text((x - boite[0], y - boite[1]), texte, font=police, fill="#374151")
+    return image
+
+
+def generer_image_carte(points: list, taille_px: int = TAILLE_PX) -> bytes:
     """
     points : voir audit_prospect.grille_positions_prospect()["points"] -
     [{"latitude", "longitude", "position"}, ...]. Renvoie les octets PNG
@@ -126,7 +140,7 @@ def generer_image_carte(points: list) -> bytes:
     charge de l'appelant de retomber sur un affichage de secours plutot que
     de bloquer la generation du PDF.
     """
-    carte = StaticMap(TAILLE_PX, TAILLE_PX, url_template="https://a.tile.openstreetmap.org/{z}/{x}/{y}.png")
+    carte = StaticMap(taille_px, taille_px, url_template="https://a.tile.openstreetmap.org/{z}/{x}/{y}.png")
 
     for point in points:
         if point.get("latitude") is None or point.get("longitude") is None:
@@ -136,7 +150,7 @@ def generer_image_carte(points: list) -> bytes:
             (point["longitude"], point["latitude"]), icone, int(_CENTRE_ICONE), int(_CENTRE_ICONE),
         ))
 
-    image = carte.render()
+    image = _ajouter_mention(carte.render())
     tampon = io.BytesIO()
     image.save(tampon, format="PNG")
     return tampon.getvalue()

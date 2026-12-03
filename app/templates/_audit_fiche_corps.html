@@ -60,6 +60,17 @@
   .af-grille { display: inline-grid; gap: 4px; }
   .af-cellule { width: 2.6rem; height: 2.6rem; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; font-size: 0.95rem; }
   .af-cellule.v { background: #15803d; } .af-cellule.o { background: #b45309; } .af-cellule.r { background: #b91c1c; } .af-cellule.g { background: #6b7280; }
+  /* vraie carte : la grille de carrés ne reste que si la carte ne peut pas se charger */
+  .af-plan { display: none; height: 460px; border-radius: 12px; border: 1px solid var(--carte-bordure); isolation: isolate; margin-bottom: 0.8rem; }
+  .af-carte-pos.avec-carte { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .af-carte-pos.avec-carte .af-plan { display: block; }
+  .af-carte-pos.avec-carte .af-grille { display: none; }
+  .af-plan .af-rond { box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); color: #fff; font-weight: 800; font-size: 1rem; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .af-rond.v, .af-point.v { background: #15803d; } .af-rond.o, .af-point.o { background: #b45309; } .af-rond.r, .af-point.r { background: #b91c1c; } .af-rond.g, .af-point.g { background: #6b7280; }
+  .af-legende { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0 0 0.8rem; padding: 0; list-style: none; font-size: 0.9rem; color: var(--texte); }
+  .af-legende li { display: flex; align-items: center; gap: 0.4rem; }
+  .af-point { width: 0.95rem; height: 0.95rem; border-radius: 50%; flex: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .af-plan .leaflet-tooltip { font-weight: 700; color: #111827; background: #fff; }
   .af-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
   .af-table th { text-align: left; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--texte-discret); padding: 0.3rem 0.4rem; }
   .af-table td { padding: 0.4rem; border-top: 1px solid var(--carte-bordure); color: var(--texte); }
@@ -80,8 +91,8 @@
   .af-cta { text-align: center; background: var(--carte); border: 1px solid var(--accent); border-radius: 14px; padding: 1.4rem 1rem; margin-top: 2rem; color: var(--texte); }
   .af-cta h2 { margin-top: 0; }
   .af-pied { font-size: 0.82rem; color: var(--texte-discret); margin: 1.5rem 0 0; }
-  @media (max-width: 720px) { .af-hero { grid-template-columns: 1fr; } .af-carte-pos { grid-template-columns: 1fr; } .af-controles .lib { white-space: normal; } }
-  @media print { .af-pas-impression { display: none !important; } }
+  @media (max-width: 720px) { .af-hero { grid-template-columns: 1fr; } .af-carte-pos { grid-template-columns: 1fr; } .af-controles .lib { white-space: normal; } .af-plan { height: 340px; } .af-plan .af-rond { font-size: 0.9rem; } }
+  @media print { .af-pas-impression { display: none !important; } .af-plan .leaflet-control-zoom { display: none; } }
 </style>
 
 <div class="af">
@@ -161,7 +172,13 @@
   {% set releves = (donnees.positions or {}).releves or [] %}
   {% if releves %}
   <h2>Visibilité sur la carte</h2>
-  <p class="af-sous">Pour chaque recherche, on interroge Google Maps depuis plusieurs points autour de l'adresse (le nord est en haut) : vert = dans les 3 premiers, orange = dans les 10 premiers, rouge = plus loin, gris = absent.{% if donnees.recherches_depuis_site %} Les recherches testées ont été choisies d'après les services présentés sur le site de l'entreprise.{% endif %}</p>
+  <p class="af-sous">Chaque rond représente une personne qui fait la recherche sur Google Maps depuis cet endroit, autour de l'adresse. Le chiffre est la place de l'entreprise dans les résultats que cette personne voit.{% if donnees.recherches_depuis_site %} Les recherches testées ont été choisies d'après les services présentés sur le site de l'entreprise.{% endif %}</p>
+  <ul class="af-legende">
+    <li><span class="af-point v"></span>1re à 3e place : visible tout de suite</li>
+    <li><span class="af-point o"></span>4e à 10e : il faut faire défiler</li>
+    <li><span class="af-point r"></span>après la 10e : très peu visible</li>
+    <li><span class="af-point g"></span>– : n'apparaît pas</li>
+  </ul>
   {% for r in releves %}
   {% set taille = (r.points|length) ** 0.5 %}
   {% set taille = taille|round|int %}
@@ -169,6 +186,7 @@
     <h3>« {{ r.mot_cle }} »</h3>
     <p class="af-sous">Visible sur {{ r.resume.pourcentage_couverture }} % de la zone testée{% if r.resume.position_moyenne %}, position moyenne {{ r.resume.position_moyenne }}{% endif %}.</p>
     <div class="af-carte-pos">
+      <div class="af-plan" data-mot="{{ r.mot_cle }}" data-points='{{ r.points|tojson }}' role="img" aria-label="Carte des positions pour la recherche {{ r.mot_cle }}"></div>
       <div class="af-grille" style="grid-template-columns: repeat({{ taille }}, 2.6rem);" aria-label="Positions par point de la zone">
         {% for ligne in range(taille - 1, -1, -1) %}{% for col in range(taille) %}
         {% set p = r.points[ligne * taille + col].position %}
@@ -184,6 +202,38 @@
     </div>
   </section>
   {% endfor %}
+  {% set fiche_carte = donnees.fiche or {} %}
+  <div id="af-entreprise" hidden data-nom="{{ fiche_carte.titre or '' }}" data-lat="{{ fiche_carte.latitude if fiche_carte.latitude is not none else '' }}" data-lng="{{ fiche_carte.longitude if fiche_carte.longitude is not none else '' }}"></div>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+  (function () {
+    if (!window.L) return;  // carte injoignable : la grille de carrés reste affichée
+    const entreprise = document.getElementById("af-entreprise").dataset;
+    document.querySelectorAll(".af-plan").forEach((plan) => {
+      const points = JSON.parse(plan.dataset.points).filter((p) => p.latitude != null && p.longitude != null);
+      if (!points.length) return;
+      plan.parentElement.classList.add("avec-carte");
+      const carte = L.map(plan, { scrollWheelZoom: false, dragging: !L.Browser.mobile, zoomSnap: 0.25, zoomControl: plan.offsetWidth >= 500 });  // petit écran : les boutons cacheraient un rond
+      carte.fitBounds(points.map((p) => [p.latitude, p.longitude]), { paddingTopLeft: [34, 34], paddingBottomRight: [34, 44] });
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; les contributeurs d'OpenStreetMap" }).addTo(carte);
+      points.forEach((p) => {
+        const place = p.position;
+        const couleur = place == null ? "g" : place <= 3 ? "v" : place <= 10 ? "o" : "r";
+        const phrase = place == null ? "Depuis cet endroit, l'entreprise n'apparaît pas" : "Depuis cet endroit, l'entreprise est " + place + (place === 1 ? "re" : "e");
+        const bulle = document.createElement("div");
+        bulle.textContent = phrase + " sur « " + plan.dataset.mot + " ».";
+        L.marker([p.latitude, p.longitude], { icon: L.divIcon({ className: "af-rond " + couleur, html: place == null ? "–" : String(place), iconSize: [38, 38] }), title: bulle.textContent })
+          .bindPopup(bulle, { maxWidth: 220 }).addTo(carte);
+      });
+      if (entreprise.lat && entreprise.lng && entreprise.nom) {
+        const nom = document.createElement("span");
+        nom.textContent = "📍 " + entreprise.nom;
+        L.tooltip({ permanent: true, direction: "top", offset: [0, -20] }).setLatLng([+entreprise.lat, +entreprise.lng]).setContent(nom).addTo(carte);
+      }
+    });
+  })();
+  </script>
   {% endif %}
 
   {% set ia = donnees.ia %}

@@ -1,8 +1,9 @@
 """Rapport PDF de l'audit complet d'une fiche (voir audit_fiche.py) : couverture, score et themes, priorites, controles, IA, positions, conseils, contact."""
 
+import io
 from datetime import date
 
-from . import audit_fiche, audit_prospect
+from . import audit_carte, audit_fiche, audit_prospect
 from .audit_prospect_pdf import (
     COULEUR_ATTENTION, COULEUR_ATTENTION_CLAIR, COULEUR_BON, COULEUR_BON_CLAIR, COULEUR_DANGER, COULEUR_DANGER_CLAIR, COULEUR_FOND_CARTE, MARGE_LATERALE, RAYON_CARTE,
     _activer_police_signature, _assurer_espace, _carte_autorite_site, _carte_citations, _carte_fiche_google, _carte_site_technique, _encadre_verdict, _page_contact, _page_couverture,
@@ -354,6 +355,27 @@ def _couleur_position(p) -> tuple:
     return COULEURS_STATUT["ok"] if p <= 3 else COULEURS_STATUT["attention"] if p <= 10 else COULEURS_STATUT["probleme"]
 
 
+def _carte_synthese(pdf: RapportPDF, x: float, y: float, points: list) -> float:
+    """Carte reelle dans la synthese ; carres colores si le fond de carte est injoignable. Renvoie la largeur occupee (mm)."""
+    try:
+        image = audit_carte.generer_image_carte(points, taille_px=420)
+        pdf.image(io.BytesIO(image), x=x, y=y, w=36, h=36)
+        return 36
+    except Exception:
+        pass
+    taille = int(round(len(points) ** 0.5)) or 1
+    cote = min(8.2, 30 / taille)
+    for ligne in range(taille):
+        for col in range(taille):
+            idx = (taille - 1 - ligne) * taille + col
+            p = points[idx].get("position") if idx < len(points) else None
+            pdf.set_fill_color(*_couleur_position(p))
+            pdf.rect(x + col * (cote + 1), y + ligne * (cote + 1), cote, cote, style="F", round_corners=True, corner_radius=1)
+            if p is not None and p <= 10:
+                _ligne_texte(pdf, x + col * (cote + 1), y + ligne * (cote + 1) + cote / 2 - 2, cote, str(p), style="B", taille=7, couleur=(255, 255, 255), align="C", hauteur=4)
+    return taille * (cote + 1)
+
+
 def generer_synthese_pdf(nom: str, ville: str, donnees: dict, resultat: dict, lien_public: str = "") -> bytes:
     """Synthese de l'audit tenant sur UNE page A4 : score, themes, 5 priorites, IA, carte, coordonnees. Mise en page a positions fixes : rien ne deborde."""
     pdf = _SynthesePDF(format="A4", unit="mm")
@@ -502,25 +524,20 @@ def generer_synthese_pdf(nom: str, ville: str, donnees: dict, resultat: dict, li
     if releves:
         r = releves[0]
         _ligne_texte(pdf, xc, y + 9, largeur_col - 8, '"' + r["mot_cle"] + '"', style="I", taille=8, couleur=COULEUR_GRIS, hauteur=4.2)
-        points = r.get("points") or []
-        taille = int(round(len(points) ** 0.5)) or 1
-        cote = min(8.2, 30 / taille)
-        x0, y0 = xc, y + 15
-        for ligne in range(taille):
-            for col in range(taille):
-                idx = (taille - 1 - ligne) * taille + col
-                p = points[idx].get("position") if idx < len(points) else None
-                pdf.set_fill_color(*_couleur_position(p))
-                pdf.rect(x0 + col * (cote + 1), y0 + ligne * (cote + 1), cote, cote, style="F", round_corners=True, corner_radius=1)
-                if p is not None and p <= 10:
-                    _ligne_texte(pdf, x0 + col * (cote + 1), y0 + ligne * (cote + 1) + cote / 2 - 2, cote, str(p), style="B", taille=7, couleur=(255, 255, 255), align="C", hauteur=4)
-        xd = x0 + taille * (cote + 1) + 3
+        x0, y0 = xc, y + 14
+        cote_carte = _carte_synthese(pdf, x0, y0, r.get("points") or [])
+        xd = x0 + cote_carte + 3
         largeur_d = largeur_col - (xd - xc) - 4
         _ligne_texte(pdf, xd, y0, largeur_d, f"{r['resume']['pourcentage_couverture']} % visible", style="B", taille=10, hauteur=5.5)
         if r["resume"].get("position_moyenne"):
             _ligne_texte(pdf, xd, y0 + 5.5, largeur_d, f"position moy. {str(r['resume']['position_moyenne']).replace('.', ',')}", taille=8.5, couleur=COULEUR_GRIS, hauteur=4.5)
         for k, c in enumerate((r.get("concurrents") or [])[:3]):
             _ligne_texte(pdf, xd, y0 + 12 + k * 4.4, largeur_d, ("Devant : " if k == 0 else "") + c["nom"], taille=8, couleur=COULEUR_GRIS if k == 0 else COULEUR_TEXTE, hauteur=4.4)
+        for k, (place, libelle) in enumerate(((1, "1 à 3"), (5, "4 à 10"), (11, "plus loin"), (None, "absent"))):
+            xl, yl = xd + (k % 2) * (largeur_d / 2), y0 + 27.5 + (k // 2) * 4.4
+            pdf.set_fill_color(*(_couleur_position(place) if place else _rgb(audit_carte.COULEUR_ABSENT)))
+            pdf.ellipse(xl, yl + 0.9, 2.4, 2.4, style="F")
+            _ligne_texte(pdf, xl + 3.2, yl, largeur_d / 2 - 3.2, libelle, taille=7, couleur=COULEUR_GRIS, hauteur=4.2)
     else:
         _ligne_texte(pdf, xc, y + 9, largeur_col - 8, "Positions non mesurées.", taille=9, couleur=COULEUR_GRIS, hauteur=5)
 
