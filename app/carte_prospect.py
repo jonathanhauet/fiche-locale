@@ -26,7 +26,7 @@ from .database import Base
 
 journal = logging.getLogger(__name__)
 
-RAYONS_KM = (1, 2, 5)
+RAYONS_KM = tuple(range(1, 26))          # 1 à 25 km, au kilomètre près (demande du 04/12/2026)
 ENTETES = {"Cache-Control": "no-store"}
 LARGEUR, HAUTEUR = 1080, 1420
 TAILLE_CARTE = 920
