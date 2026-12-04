@@ -132,6 +132,18 @@
     {% set p = c.post %}
     <article class="mg-carte mg-{{ p.etat|lower }}" id="post-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ p.etat }}" data-image="{{ 1 if p.image_url else '' }}">
       <div class="mg-visuel">{% if p.image_url %}<a href="{{ p.image_url }}" target="_blank" rel="noopener"><img src="{{ p.image_url }}" alt="Image du {{ date_lisible(p.prevu_le) }}" loading="lazy" referrerpolicy="no-referrer"></a>{% else %}<span>Sans image</span>{% endif %}</div>
+      {% if p.etat == "BROUILLON" or c.bilan.attente %}
+      <div class="mg-actions mg-actions-image">
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="image-ia">🎨 {{ "Nouvelle image IA" if p.image_url else "Créer l'image" }}</button>
+        {% if p.image_url %}<button type="button" class="bouton-secondaire bouton-mini" data-role="ouvrir-retouche">✏️ Modifier avec l'IA</button>{% endif %}
+        <label class="bouton-secondaire bouton-mini mg-fichier">💻 Importer de mon ordi<input type="file" accept="image/*" data-role="fichier" hidden></label>
+        <button type="button" class="bouton-secondaire bouton-mini" data-role="precedente" hidden>↩ Image précédente</button>
+      </div>
+      <div class="mg-retouche" data-role="retouche" hidden>
+        <textarea rows="3" maxlength="600" aria-label="Ce que tu veux changer sur l'image" placeholder="Ex. : enlève la personne, rends la lumière plus chaude, ajoute des pièces d'or…"></textarea>
+        <button type="button" class="bouton bouton-mini" data-role="retoucher">Appliquer</button>
+      </div>
+      {% endif %}
       <p class="mg-quand">{{ date_lisible(p.prevu_le)|capitalize }}</p>
       <p><span class="mg-badge">{{ "Programmé" if p.etat == "PROGRAMME" else "À relire" }}</span> <span class="texte-discret">{{ p.sujet }}</span></p>
       {% if p.avertissement and p.etat == "BROUILLON" %}<p class="mg-attention">{{ p.avertissement }}</p>{% endif %}
@@ -153,8 +165,6 @@
       <p class="mg-traduction" data-role="traduction" hidden></p>
       <div class="mg-actions">
         {% if p.etat == "BROUILLON" %}
-        <button type="button" class="bouton-secondaire bouton-mini" data-action="image-ia">🎨 {{ "Refaire l'image" if p.image_url else "Créer l'image" }}</button>
-        <label class="bouton-secondaire bouton-mini mg-fichier">🖼️ Mon image<input type="file" accept="image/*" data-role="fichier" hidden></label>
         <button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer">Supprimer</button>
         {% else %}
         {% if c.bilan.attente %}<button type="button" class="bouton-secondaire bouton-mini" data-action="deprogrammer">Déprogrammer ({{ c.bilan.attente }})</button>
@@ -224,6 +234,10 @@
   .mg-extrait,.mg-traduction{white-space:pre-line;font-size:.88rem;max-height:14rem;overflow:auto}
   .mg-traduction{border-left:3px solid var(--accent,#4f46e5);padding-left:.6rem}
   .mg-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+  .mg-actions[class*=image]{margin:.5rem 0}
+  .mg-actions button[hidden],.mg-retouche[hidden]{display:none}
+  .mg-retouche{display:flex;flex-direction:column;gap:.4rem;align-items:flex-start;margin:.4rem 0}
+  .mg-retouche textarea{width:100%}
 </style>
 <script>
 (function () {
@@ -509,18 +523,48 @@
   tous(".mg-carte").forEach((carte) => {
     const id = carte.dataset.id, message = carte.querySelector("[data-role=message]");
     const dire = (texte) => { message.textContent = texte; message.hidden = false; };
-    tous("textarea, input[name=quand]", carte).forEach((champ) => champ.addEventListener("change", () => enregistrer(carte, { [champ.name]: champ.value })));
+    tous("textarea[name], input[name=quand]", carte).forEach((champ) => champ.addEventListener("change", () => enregistrer(carte, { [champ.name]: champ.value })));
+
+    // ----- changer l'image : nouvelle image IA, retouche, import depuis l'ordinateur, retour a la precedente
+    const cleAvant = CLE + "-image-" + id;
+    const accord = () => carte.dataset.etat !== "PROGRAMME" || confirm("Ce post est programmé : la nouvelle image sera mise sur toutes les publications pas encore parties. Continuer ?");
+    const retenir = (r) => { if (r.precedente) sessionStorage.setItem(cleAvant, r.precedente); recharger("post-" + id); };
     const fichier = carte.querySelector("[data-role=fichier]");
     if (fichier) fichier.addEventListener("change", async () => {
+      if (!accord()) { fichier.value = ""; return; }
       const donnees = new FormData(); donnees.append("fichier", fichier.files[0]);
       dire("Envoi de l'image…");
-      try { await envoyer("/mois-google/post/" + id + "/image", donnees); recharger("post-" + id); }
+      try { retenir(await envoyer("/mois-google/post/" + id + "/image", donnees)); }
       catch (e) { dire(e.message); fichier.value = ""; }
     });
+    const ouvrir = carte.querySelector("[data-role=ouvrir-retouche]"), retouche = carte.querySelector("[data-role=retouche]");
+    if (ouvrir) ouvrir.addEventListener("click", () => { retouche.hidden = !retouche.hidden; if (!retouche.hidden) retouche.querySelector("textarea").focus(); });
+    const appliquer = carte.querySelector("[data-role=retoucher]");
+    if (appliquer) appliquer.addEventListener("click", async () => {
+      const demande = retouche.querySelector("textarea").value.trim();
+      if (!demande) { dire("Écris ce que tu veux changer."); return; }
+      if (!accord()) return;
+      appliquer.disabled = true; appliquer.textContent = "Retouche en cours…"; message.hidden = true;
+      try { retenir(await envoyer("/mois-google/post/" + id + "/image-retoucher", { demande })); }
+      catch (e) { dire(e.message); appliquer.disabled = false; appliquer.textContent = "Appliquer"; }
+    });
+    const revenir = carte.querySelector("[data-role=precedente]");
+    if (revenir && sessionStorage.getItem(cleAvant)) {
+      revenir.hidden = false;
+      revenir.addEventListener("click", async () => {
+        if (!accord()) return;
+        try { await envoyer("/mois-google/post/" + id + "/image-precedente", { url: sessionStorage.getItem(cleAvant) }); sessionStorage.removeItem(cleAvant); recharger("post-" + id); }
+        catch (e) { dire(e.message); }
+      });
+    }
+
     tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
       const action = bouton.dataset.action, avant = bouton.textContent;
       if (action === "supprimer" && !confirm("Supprimer ce post de la page ?")) return;
       if (action === "deprogrammer" && !confirm("Retirer les publications pas encore parties, sur toutes les fiches ?")) return;
+      if (action === "image-ia" && !accord()) return;
+      const precedente = action === "image-ia" ? carte.querySelector(".mg-visuel img")?.getAttribute("src") : "";
+      if (precedente) sessionStorage.setItem(cleAvant, precedente);
       bouton.disabled = true; bouton.textContent = action === "image-ia" ? "Création de l'image…" : "…";
       message.hidden = true;
       try {

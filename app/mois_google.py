@@ -73,6 +73,12 @@ INSTRUCTION_BANQUE = (
     "Scene to depict: "
 )
 
+# Retouche de l'image actuelle d'un post, d'apres la demande ecrite par Jonathan
+INSTRUCTION_RETOUCHE = (
+    "The attached image is the current visual of a business post. Edit this image: apply ONLY the change requested below and keep everything else as it is "
+    "(framing, people, objects, colors, lighting, style). Do not add any new text, logo or sign. Requested change (it may be written in French): "
+)
+
 _verrou_programmation = threading.Lock()
 
 
@@ -401,9 +407,36 @@ def creer_image(db: Session, post, reglages) -> None:
         problemes = controle["elements"]
         consigne = ("\n\nIMPORTANT: the previous attempt was rejected because it showed: " + "; ".join(problemes[:4])
                     + ". Compose the shot differently so that none of this is visible.")
-    post.image_url = ovh_upload.envoyer_octets(_en_jpeg(octets), f"mois-google-{post.etiquette_id}-{post.id}-{secrets.token_hex(4)}.jpg")
     post.scene = scene
-    post.avertissement = ("Contrôle de l'image : " + ", ".join(problemes) + ". Vérifie-la, ou refais-la.") if problemes else ""
+    changer_image(db, post, _heberger_image(post, _en_jpeg(octets)),
+                  ("Contrôle de l'image : " + ", ".join(problemes) + ". Vérifie-la, ou refais-la.") if problemes else "")
+
+
+def _heberger_image(post, octets: bytes) -> str:
+    return ovh_upload.envoyer_octets(octets, f"mois-google-{post.etiquette_id}-{post.id}-{secrets.token_hex(4)}.jpg")
+
+
+def retoucher_image(db: Session, post, demande: str) -> None:
+    """L'IA modifie l'image actuelle selon la demande ; le reste de l'image est garde."""
+    actuelle = _en_jpeg(requests.get(post.image_url, timeout=30).content)
+    octets = gemini_images.generer_image(demande, aspect_ratio="4:3", images_reference=[actuelle], texte_autorise=True,
+                                         instruction_personne=INSTRUCTION_RETOUCHE, nettoyer_interdictions_visage=False)
+    changer_image(db, post, _heberger_image(post, _en_jpeg(octets)))
+
+
+def modifiable_image(db: Session, post) -> None:
+    """L'image se change tant qu'au moins une publication n'est pas partie."""
+    if post.etat == PROGRAMME and not bilan_lot(db, post.lot_id)["attente"]:
+        raise ErreurMois("Ce post est déjà parti : son image ne se change plus ici.")
+
+
+def changer_image(db: Session, post, url: str, avertissement: str = "") -> None:
+    """Nouvelle image d'un post ; s'il est programme, aussi sur les publications pas encore parties."""
+    post.image_url, post.avertissement = url, avertissement
+    if post.etat == PROGRAMME:
+        db.query(models.Post).filter(models.Post.lot_id == post.lot_id, models.Post.statut == "A_PUBLIER",
+                                     (models.Post.id_post_google == "") | models.Post.id_post_google.is_(None)).update(
+            {"image_url": url}, synchronize_session=False)
     db.commit()
 
 
@@ -840,32 +873,72 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         post, etiquette, erreur = post_ou_erreur(request, db, post_id)
         if erreur:
             return erreur
-        if post.etat != BROUILLON:
-            return refus("Ce post est programmé : déprogramme-le pour changer son image.")
+        precedente = post.image_url
         try:
+            modifiable_image(db, post)
             creer_image(db, post, charte(db, etiquette))
+        except ErreurMois as e:
+            db.rollback()
+            return refus(str(e))
         except Exception as e:
             db.rollback()
             journal.warning("Image du post d'espace %s : %s", post_id, e)
             return refus(f"Image impossible à créer : {e}", 502)
-        return {"ok": True, "avertissement": post.avertissement}
+        return {"ok": True, "avertissement": post.avertissement, "precedente": precedente}
+
+    @routeur.post("/post/{post_id:int}/image-retoucher")
+    def image_retouchee(post_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+        post, _, erreur = post_ou_erreur(request, db, post_id)
+        if erreur:
+            return erreur
+        demande = " ".join(str(corps.get("demande") or "").split())[:600]
+        if not post.image_url:
+            return refus("Ce post n'a pas encore d'image : crée-la d'abord.")
+        if len(demande) < 4:
+            return refus("Écris ce que tu veux changer.")
+        precedente = post.image_url
+        try:
+            modifiable_image(db, post)
+            retoucher_image(db, post, demande)
+        except ErreurMois as e:
+            db.rollback()
+            return refus(str(e))
+        except Exception as e:
+            db.rollback()
+            journal.warning("Retouche de l'image du post d'espace %s : %s", post_id, e)
+            return refus(f"Retouche impossible : {e}", 502)
+        return {"ok": True, "precedente": precedente}
 
     @routeur.post("/post/{post_id:int}/image")
     def image_envoyee(post_id: int, request: Request, fichier: UploadFile = File(...), db: Session = Depends(obtenir_session)):
         post, _, erreur = post_ou_erreur(request, db, post_id)
         if erreur:
             return erreur
-        if post.etat != BROUILLON:
-            return refus("Ce post est programmé : déprogramme-le pour changer son image.")
+        precedente = post.image_url
         try:
+            modifiable_image(db, post)
             octets = _en_jpeg(fichier.file.read())
             if min(Image.open(io.BytesIO(octets)).size) < 250:
                 raise ErreurMois("Image trop petite : Google demande au moins 250 pixels de côté.")
-            post.image_url = ovh_upload.envoyer_octets(octets, f"mois-google-{post.etiquette_id}-{post.id}-{secrets.token_hex(4)}.jpg")
+            changer_image(db, post, _heberger_image(post, octets))
         except Exception as e:
+            db.rollback()
             return refus(str(e))
-        post.avertissement = ""
-        db.commit()
+        return {"ok": True, "precedente": precedente}
+
+    @routeur.post("/post/{post_id:int}/image-precedente")
+    def image_precedente(post_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+        post, _, erreur = post_ou_erreur(request, db, post_id)
+        if erreur:
+            return erreur
+        url = str(corps.get("url") or "")
+        if f"mois-google-{post.etiquette_id}-{post.id}-" not in url:          # uniquement une ancienne image de CE post
+            return refus("Image inconnue.")
+        try:
+            modifiable_image(db, post)
+        except ErreurMois as e:
+            return refus(str(e))
+        changer_image(db, post, url)
         return {"ok": True}
 
     @routeur.post("/post/{post_id:int}/traduire")
