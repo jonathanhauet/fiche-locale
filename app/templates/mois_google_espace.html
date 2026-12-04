@@ -102,7 +102,12 @@
       <option value="42">6 semaines</option><option value="mois2">2 mois</option><option value="mois3">3 mois</option>
     </select></label>
     <label>Heure (de Paris) <input type="time" id="mg-heure" value="{{ heure }}"></label>
+    {% if fuseaux %}
+    <label>Les fiches sont à l'heure de
+      <select id="mg-fuseau">{% for code, libelle in fuseaux %}<option value="{{ code }}" {% if code == fuseau %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
+    {% endif %}
   </div>
+  {% if fuseaux %}<p class="mg-labas" id="mg-labas-periode"></p>{% endif %}
   <fieldset class="mg-choix"><legend>Quels jours ?</legend>
     {% for jour in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}<label class="mg-jour"><input type="checkbox" name="mg-jour" value="{{ loop.index0 }}" {% if loop.index0 in (1, 4) %}checked{% endif %}><span>{{ jour }}</span></label>{% endfor %}
   </fieldset>
@@ -159,13 +164,14 @@
         <button type="button" class="bouton bouton-mini" data-role="retoucher">Appliquer</button>
       </div>
       {% endif %}
-      <p class="mg-quand">{{ date_lisible(p.prevu_le)|capitalize }}</p>
+      <p class="mg-quand">{{ date_lisible(p.prevu_le)|capitalize }}{% if fuseaux %} <small>(Paris)</small>{% endif %}</p>
+      {% if fuseaux %}<p class="mg-labas" data-role="labas" data-paris="{{ p.prevu_le.strftime('%Y-%m-%dT%H:%M') }}"></p>{% endif %}
       <p><span class="mg-badge">{{ "Programmé" if p.etat == "PROGRAMME" else "À relire" }}</span> <span class="texte-discret">{{ p.sujet }}</span></p>
       {% if p.avertissement and p.etat == "BROUILLON" %}<p class="mg-attention">{{ p.avertissement }}</p>{% endif %}
       {% if c.mots and p.etat == "BROUILLON" %}<p class="mg-attention">Mot à vérifier : « {{ c.mots|join(" », « ") }} ».</p>{% endif %}
       <p class="mg-erreur" data-role="message" hidden></p>
       {% if p.etat == "BROUILLON" %}
-      <label class="mg-champ">Texte{% if c.exemple %} <small>({ville} deviendra « {{ c.exemple }} », etc.)</small>{% endif %}
+      <label class="mg-champ">Texte{% if c.exemple %} <small>({ville} deviendra « {{ c.exemple }} », etc.{% if langue == "fr" %} Les accords sont automatiques : « au Mans », « d'Agen ».{% endif %})</small>{% endif %}
         <textarea name="texte" rows="10" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
       <div class="mg-actions">
         <button type="button" class="bouton-secondaire bouton-mini" data-role="ouvrir-reecriture">✨ Réécrire avec l'IA</button>
@@ -258,6 +264,8 @@
   .mg-jour span{display:inline-block;padding:.35rem .8rem;border:1px solid var(--carte-bordure);border-radius:99px;background:var(--carte);color:var(--texte)}
   .mg-jour input:checked+span{background:var(--accent,#4f46e5);border-color:var(--accent,#4f46e5);color:#fff}
   .mg-jour input:focus-visible+span{outline:2px solid var(--accent,#4f46e5);outline-offset:2px}
+  .mg-labas{font-size:.86rem;font-weight:700;color:var(--texte);margin:.2rem 0}
+  .mg-quand small{font-weight:400;color:var(--texte-discret)}
   .mg-info{font-size:.9rem;color:var(--texte-discret);margin:.3rem 0;min-height:1em}
   .mg-attention{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
   .mg-erreur{color:#991b1b;background:#fee2e2;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
@@ -478,6 +486,44 @@
     } catch (erreur) { zone.textContent = erreur.message; }
     bouton.disabled = false;
   });
+
+  // ---------- l'heure sur place, quand les fiches ne sont pas a l'heure de Paris
+  const FUSEAU = {{ fuseau|tojson }};
+  const NOM_FUSEAU = {{ (dict(fuseaux).get(fuseau, ""))|tojson }};
+  function murale(instant, zone) {                      // l'heure affichee par une horloge de la zone, comptee comme de l'UTC
+    const p = {};
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+      .formatToParts(new Date(instant)).forEach((x) => { p[x.type] = x.value; });
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  }
+  function surPlace(valeur) {                           // "2026-12-07T17:00" (Paris) -> « lundi 7 décembre à 08:00 »
+    const t = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(valeur || "");
+    if (!t || !FUSEAU) return "";
+    const naif = Date.UTC(+t[1], +t[2] - 1, +t[3], +t[4], +t[5]);
+    let instant = naif - (murale(naif, "Europe/Paris") - naif);
+    instant = naif - (murale(instant, "Europe/Paris") - instant);
+    const jour = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, weekday: "long", day: "numeric", month: "long" }).format(instant);
+    const heure = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant);
+    return jour + " à " + heure;
+  }
+  const direSurPlace = (zone, valeur) => { const texte = surPlace(valeur); zone.textContent = texte ? "🕒 " + NOM_FUSEAU + " : " + texte : ""; };
+  tous("[data-role=labas]").forEach((zone) => {
+    direSurPlace(zone, zone.dataset.paris);
+    const champ = zone.closest(".mg-carte").querySelector("input[name=quand]");
+    if (champ) champ.addEventListener("input", () => direSurPlace(zone, champ.value));
+  });
+  const periode = el("mg-labas-periode");
+  if (periode) {
+    const noter = () => {                               // une heure seule : les dates des posts dependent des jours coches
+      const depart = el("mg-depart").value, heure = el("mg-heure").value, texte = depart && heure ? surPlace(depart + "T" + heure) : "";
+      const jourParis = texte ? new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(depart + "T12:00:00Z")) : "";
+      periode.textContent = texte ? "🕒 " + heure + " à Paris = " + texte.split(" à ").pop() + " là-bas (" + NOM_FUSEAU + ")" + (texte.includes(jourParis) ? "" : ", la veille") : "";
+    };
+    ["mg-depart", "mg-heure"].forEach((id) => el(id).addEventListener("input", noter));
+    noter();
+    const choix = el("mg-fuseau");
+    choix.addEventListener("change", async () => { await enregistrerCharte({ fuseau: choix.value }); if (!echec) recharger("preparer"); });
+  }
 
   // ---------- 3. preparer
   function datesChoisies() {

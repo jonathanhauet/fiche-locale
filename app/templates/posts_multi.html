@@ -483,8 +483,25 @@
     actualiser();
   }));
 
+  // les memes accords qu'a la creation (app/villes_francaises.py), pour que l'apercu montre le texte publie
+  const FRANCAIS = /(^|[^\p{L}])(vous|votre|nous|notre|chez|avec|pour|venez|rachat|près|une|dans|et|au|aux|d['’]or)(?![\p{L}])/iu;
+  function accorder(texte, ville) {
+    if (!ville || !FRANCAIS.test(champTitre.value + " " + champTexte.value)) return texte;
+    const placer = (prepositions, forme, nom) => {
+      texte = texte.replace(new RegExp("(?<![\\p{L}\\p{N}_])(" + prepositions + ")\\s*\\{\\s*[Vv][Ii][Ll][Ll][Ee]\\s*\\}", "gu"),
+        (m, prep) => (prep[0] !== prep[0].toLowerCase() ? forme[0].toUpperCase() + forme.slice(1) : forme) + nom);
+    };
+    const article = /^(le|les)\s+(.+)$/i.exec(ville);
+    if (article) {
+      const singulier = article[1].toLowerCase() === "le";
+      placer("[Àà](?=\\s)|A(?=\\s)", singulier ? "au " : "aux ", article[2]);
+      placer("[Dd]e(?=\\s)|[Dd]['’]", singulier ? "du " : "des ", article[2]);
+    } else if (/^[aàâäeéèêëiîïoôöuûüùy]/i.test(ville)) placer("[Dd]e(?=\\s)", "d'", ville);
+    else if (!/^h/i.test(ville)) placer("[Dd]['’]", "de ", ville);
+    return texte;
+  }
   function remplacer(texte, c) {
-    return texte.replace(/\{\s*(ville|marque|nom)\s*\}/gi, (m, cle) => c[cle.toLowerCase()] || m);
+    return accorder(texte, c.ville).replace(/\{\s*(ville|marque|nom)\s*\}/gi, (m, cle) => c[cle.toLowerCase()] || m);
   }
   function fichesCochees() {
     const ids = Array.from(document.querySelectorAll('#liste-clients-cibles input[name="client_ids"]:checked')).map((i) => Number(i.value));

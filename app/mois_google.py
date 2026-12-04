@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 from . import claude_generation, gemini_images, google_business, google_location, google_oauth, google_publish, import_site, models, ovh_upload, stories
 from .database import Base, obtenir_session
 from .texte_google import REGLES_GOOGLE_POST, nettoyer_texte_google
+from .villes_francaises import placer_ville
 
 journal = logging.getLogger("mois_google")
 
@@ -66,6 +67,13 @@ LANGUE_PAR_SUFFIXE = {"FR": "fr", "ES": "es", "IT": "it", "UK": "en-GB", "US": "
 LANGUE_PAR_PAYS = {"FR": "fr", "BE": "fr", "LU": "fr", "MC": "fr", "CH": "fr", "ES": "es", "IT": "it", "GB": "en-GB", "IE": "en-GB", "US": "en-US",
                    "DE": "de", "AT": "de", "PT": "pt", "NL": "nl"}
 HEURES_DEFAUT = {"en-US": "17:00", "en-GB": "10:00"}          # heure de Paris : le matin ou le midi sur place
+# Langues dont les fiches ne sont pas a l'heure de Paris : (fuseau, libelle), le premier par defaut (GoldUnion US est en Californie)
+FUSEAUX = {
+    "en-US": [("America/Los_Angeles", "Californie"), ("America/Phoenix", "Arizona"), ("America/Denver", "Colorado (montagnes)"),
+              ("America/Chicago", "Texas, Chicago (centre)"), ("America/New_York", "New York, Floride (côte est)")],
+    "en-GB": [("Europe/London", "Royaume-Uni")],
+    "pt": [("Europe/Lisbon", "Portugal")],
+}
 
 _MOTS_A_RISQUE = re.compile(
     r"\b(certifi\w*|agr[ée]{2}(?:e|s|es)?|officiel\w*|official\w*|oficial\w*|ufficial\w*|labellis\w*|labels?|garant\w*|guarantee\w*|meilleur\w*|best|"
@@ -178,6 +186,16 @@ class EssaiPostEspace(Base):
     cree_le = Column(DateTime, default=datetime.utcnow)
 
 
+class FuseauEspace(Base):
+    """Fuseau horaire des fiches d'un espace, pour afficher l'heure sur place a cote de l'heure de Paris."""
+
+    __tablename__ = "fuseaux_espaces"
+
+    id = Column(Integer, primary_key=True)
+    etiquette_id = Column(Integer, nullable=False, unique=True, index=True)
+    fuseau = Column(String, default="")
+
+
 def _json(texte, defaut):
     try:
         valeur = json.loads(texte) if texte else defaut
@@ -257,16 +275,8 @@ def villes(db: Session, reglages, clients: list, variables_fiche) -> dict:
 
 
 def avec_ville(texte: str, ville: str, langue: str) -> str:
-    """Remplace {ville}, avec les contractions francaises (« à Le Mans » -> « au Mans », « de Agen » -> « d'Agen »)."""
-    if langue == "fr" and ville:
-        article = re.match(r"(Le|Les) (.+)$", ville)
-        if article:
-            a, de = ("au", "du") if article.group(1) == "Le" else ("aux", "des")
-            for avant, apres in (("à", a), ("de", de)):
-                texte = re.sub(rf"\b{avant} \{{ville\}}", lambda m: f"{apres.capitalize() if m.group(0)[0].isupper() else apres} {article.group(2)}", texte, flags=re.IGNORECASE)
-        elif ville[0].lower() in "aàâeéèêiîoôuûy":
-            texte = re.sub(r"\b([Dd])e \{ville\}", lambda m: f"{m.group(1)}'{ville}", texte)
-    return texte.replace("{ville}", ville)
+    """Remplace {ville}, avec les accords du francais (« à Le Mans » -> « au Mans », « de Agen » -> « d'Agen »)."""
+    return placer_ville(texte, ville) if langue == "fr" else texte.replace("{ville}", ville)
 
 
 def mots_a_risque(texte: str) -> list:
@@ -305,6 +315,13 @@ def historique_fiche(db: Session, client) -> list:
                 posts.append({"texte": p.texte, "date": jour.strftime("%d/%m/%Y") if jour else "", "tri": jour.isoformat() if jour else "", "image": p.image_url or ""})
     posts.sort(key=lambda p: p["tri"], reverse=True)
     return [{"texte": p["texte"], "date": p["date"], "image": p["image"]} for p in posts[:MAX_HISTORIQUE]]
+
+
+def fuseau_de(db: Session, etiquette_id: int, langue: str) -> str:
+    """Fuseau des fiches de l'espace ; "" quand elles sont a l'heure de Paris."""
+    possibles = [code for code, _ in FUSEAUX.get(langue, [])]
+    ligne = db.query(FuseauEspace).filter_by(etiquette_id=etiquette_id).first()
+    return ligne.fuseau if ligne and ligne.fuseau in possibles else (possibles[0] if possibles else "")
 
 
 # ------------------------------------------------------------------ liens
@@ -350,6 +367,8 @@ def _regles(pays: str) -> str:
         "RÈGLES POUR LE TEXTE :\n"
         "- Écris {ville} (exactement ainsi, entre accolades, sans le traduire) une ou deux fois à la place du nom de la ville, après la préposition qui "
         "convient dans la langue (en français : « à {ville} »). Aucune autre variable, aucune ville, adresse ou région citée en clair, même si les informations en citent.\n"
+        "- En français, place {ville} UNIQUEMENT après « à » ou « de », ou juste après le nom de la marque (« notre agence Marque {ville} ») : la plateforme "
+        "accorde alors elle-même (« au Mans », « d'Agen »). Jamais après « en », « sur », « vers » ou « dans », et pas d'adjectif tiré du nom de la ville.\n"
         f"- Adapte la saison, les fêtes et les usages à ce pays ({pays}) et à la date de publication. Jamais la date en toutes lettres, ni « aujourd'hui », « cette semaine ».\n"
         "- Chaque post est lu à SA date : un événement, une promotion ou une opération datés d'avant (sur le site ou dans les posts d'inspiration) sont passés, ne les présente jamais comme à venir. "
         "« Cette année » est l'année de la date du post, « l'an prochain » la suivante.\n"
@@ -841,6 +860,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
             "actions": google_publish.OPTIONS_APPEL_ACTION, "cartes": cartes, "depart": depart.isoformat(), "heure": HEURES_DEFAUT.get(langue, "09:00"),
             "a_programmer": sum(1 for c in cartes if c["post"].etat == BROUILLON), "hors_page": len(hors_page),
             "hors_page_jusquau": max(hors_page).strftime("%d/%m/%Y") if hors_page else "",
+            "fuseau": fuseau_de(db, etiquette_id, langue), "fuseaux": FUSEAUX.get(langue, []),
             "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_posts": MAX_PAR_ESPACE, "max_texte": MAX_TEXTE,
             "max_inspirations": MAX_INSPIRATIONS,
             "par_creneau": PAR_CRENEAU,
@@ -873,6 +893,14 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
             if not nom:
                 toutes.pop(cle, None)
             reglages.villes_json = json.dumps(toutes, ensure_ascii=False)
+        if "fuseau" in corps:
+            if corps["fuseau"] not in [code for choix in FUSEAUX.values() for code, _ in choix]:
+                return refus("Fuseau inconnu.")
+            ligne = db.query(FuseauEspace).filter_by(etiquette_id=etiquette_id).first()
+            if ligne is None:
+                ligne = FuseauEspace(etiquette_id=etiquette_id)
+                db.add(ligne)
+            ligne.fuseau = corps["fuseau"]
         if "exclus" in corps:
             reglages.exclus_json = json.dumps([int(i) for i in corps["exclus"] or [] if str(i).isdigit()])
         db.commit()

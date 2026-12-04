@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
+from .villes_francaises import placer_ville
+
 MOTS_GENERIQUES = {
     "accueil", "contact", "contactez-nous", "nous contacter", "blog", "actualites", "actualités", "a propos", "à propos", "qui sommes-nous", "mentions legales", "mentions légales",
     "cgv", "cgu", "conditions generales", "conditions générales", "politique de confidentialite", "politique de confidentialité", "panier", "mon compte", "connexion", "se connecter",
@@ -153,7 +155,7 @@ def _nettoyer_question(question: str, ville: str) -> str:
     if not question or len(question) > 160:
         return ""
     if ville.lower() not in question.lower():
-        question = question.rstrip(" ?.") + f" à {ville}" + (" ?" if question.endswith("?") else "")
+        question = question.rstrip(" ?.") + placer_ville(" à {ville}", ville) + (" ?" if question.endswith("?") else "")
     return question[0].upper() + question[1:]
 
 
@@ -164,10 +166,10 @@ def heuristique(fiche: dict, ville: str, site: dict) -> dict:
     mots, questions = [], []
     if categorie:
         mots.append({"mot_cle": f"{categorie.lower()} {ville.lower()}", "pourquoi": "Catégorie de la fiche Google."})
-        questions.append({"question": f"Quel est le meilleur {categorie.lower()} à {ville} ?", "pourquoi": "Question classique d'un client pour sa catégorie."})
+        questions.append({"question": placer_ville(f"Quel est le meilleur {categorie.lower()} à {{ville}} ?", ville), "pourquoi": "Question classique d'un client pour sa catégorie."})
     for s in services:
         mots.append({"mot_cle": f"{s.lower()} {ville.lower()}", "pourquoi": "Rubrique du menu du site."})
-        questions.append({"question": f"Qui peut m'aider pour « {s.lower()} » à {ville} ?", "pourquoi": "Rubrique du menu du site."})
+        questions.append({"question": placer_ville(f"Qui peut m'aider pour « {s.lower()} » à {{ville}} ?", ville), "pourquoi": "Rubrique du menu du site."})
     return {"mots_cles": mots[:6], "questions_ia": questions[:5]}
 
 

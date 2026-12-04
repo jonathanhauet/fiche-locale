@@ -101,6 +101,7 @@ from . import (
     modeles_visuels,
     montage_parole,
     style_reference,
+    villes_francaises,
     regles_montage,
     montage_publication,
     sons,
@@ -2457,7 +2458,9 @@ def variables_fiche(client) -> dict:
     return {"ville": ville, "marque": marque.strip() or nom, "nom": nom}
 
 
-def appliquer_variables_post(texte: str, variables: dict) -> str:
+def appliquer_variables_post(texte: str, variables: dict, francais: bool = False) -> str:
+    if francais and variables.get("ville"):                 # « à {ville} » -> « au Mans », « de {ville} » -> « d'Agen »
+        texte = villes_francaises.placer_ville(texte or "", variables["ville"])
     return REGEX_VARIABLE_POST.sub(lambda m: variables.get(m.group(1).lower(), m.group(0)), texte or "")
 
 
@@ -2708,6 +2711,7 @@ async def creer_posts_multi(request: Request, db: Session = Depends(obtenir_sess
             )
 
     lot_id = uuid.uuid4().hex[:12]
+    francais = villes_francaises.semble_francais(champs_avec_variables)
     for client_id in client_ids:
         client = db.get(models.Client, client_id)
         if not client:
@@ -2715,7 +2719,7 @@ async def creer_posts_multi(request: Request, db: Session = Depends(obtenir_sess
         variables = variables_fiche(client)
 
         def perso(valeur):
-            return appliquer_variables_post(valeur, variables)
+            return appliquer_variables_post(valeur, variables, francais)
 
         db.add(models.Post(
             client_id=client.id, titre=perso(titre), texte=perso(texte), prompt_image=perso(prompt_image),
