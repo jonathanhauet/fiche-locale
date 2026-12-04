@@ -10,7 +10,9 @@
   · <a href="/publication-multi?client_id={{ client.id }}">Une seule publication (vidéo, carrousel…)</a>
 </p>
 
-{% for r, nom_reseau in noms.items() %}{% if not connectes[r] %}
+{% if linkedin_alerte %}<div class="sp-alerte"><strong>La connexion LinkedIn de {{ profil_linkedin }} {{ "a expiré" if linkedin_expiree else "expire" }} le {{ linkedin_expire }}.</strong> Reconnecte-la dans <a href="/linkedin/comptes">les profils LinkedIn</a>, sinon les publications prévues après cette date ne partiront pas sur LinkedIn.</div>{% endif %}
+
+{% for r, nom_reseau in noms.items() %}{% if not connectes[r] and r != "linkedin" %}
 <div class="sp-alerte"><strong>{{ nom_reseau }} n'est pas connecté pour ce client.</strong> Tu peux préparer, mais rien ne se programme sur {{ nom_reseau }} tant que le compte n'est pas connecté (depuis sa <a href="/clients/{{ client.id }}">fiche</a>).</div>
 {% endif %}{% endfor %}
 
@@ -29,10 +31,11 @@
     {% for jour in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}<label class="sp-jour"><input type="checkbox" name="sp-jour" value="{{ loop.index0 }}" {% if loop.index0 in (1, 4) %}checked{% endif %}><span>{{ jour }}</span></label>{% endfor %}
   </fieldset>
   <fieldset class="sp-choix"><legend>Sur quels réseaux ?</legend>
-    {% for r, nom_reseau in noms.items() %}<label class="sp-jour"><input type="checkbox" name="sp-reseau" value="{{ r }}" {% if connectes[r] or not (connectes.instagram or connectes.facebook) %}checked{% endif %}><span>{{ nom_reseau }}</span></label>{% endfor %}
+    {% for r, nom_reseau in noms.items() %}{% if r != "linkedin" or connectes.linkedin %}<label class="sp-jour"><input type="checkbox" name="sp-reseau" value="{{ r }}" {% if connectes[r] or (r != "linkedin" and not (connectes.instagram or connectes.facebook)) %}checked{% endif %}><span>{{ nom_reseau }}</span></label>{% endif %}{% endfor %}
   </fieldset>
+  <p class="texte-discret">{% if connectes.linkedin %}LinkedIn : publié sur le profil de {{ profil_linkedin }}, avec son propre texte{% if linkedin_expire %} (connexion valable jusqu'au {{ linkedin_expire }}){% endif %}.{% else %}LinkedIn : pour l'ajouter ici, relie d'abord un <a href="/linkedin/comptes">profil LinkedIn</a> à ce client.{% endif %}</p>
   <div class="sp-formulaire">
-    <label>Texte <select id="sp-adapter"><option value="">Le même sur les deux réseaux</option><option value="1">Adapté à chaque réseau</option></select></label>
+    <label>Texte Instagram / Facebook <select id="sp-adapter"><option value="">Le même sur les deux réseaux</option><option value="1">Adapté à chaque réseau</option></select></label>
     <label>Images <select id="sp-images"><option value="photos">Photos du client</option><option value="ia">Images créées par l'IA</option><option value="aucune">Sans image, je les choisis après</option></select></label>
     <label>Mise en page <select id="sp-affiche"><option value="">Photo seule</option><option value="clair">Affiche de marque, fond clair</option><option value="plein">Affiche de marque, fond couleur</option><option value="alterner">Affiche de marque, en alternant les fonds</option></select></label>
     <label>Format des images <select id="sp-format">{% for valeur, libelle in formats.items() %}<option value="{{ valeur }}">{{ libelle }}</option>{% endfor %}</select></label>
@@ -52,6 +55,7 @@
   <p class="sp-formulaire"><label>Affiche de marque sur les publications à relire
       <select id="sp-tout-fond"><option value="clair">Fond clair</option><option value="plein">Fond couleur de la marque</option><option value="alterner" selected>En alternant les deux</option></select></label>
     <button type="button" class="bouton-secondaire" id="sp-tout-affiche">🪧 Mettre en affiche</button></p>{% endif %}
+  {% if connectes.linkedin and sans_linkedin %}<p><button type="button" class="bouton-secondaire" id="sp-tout-linkedin">💼 Ajouter LinkedIn aux publications à relire ({{ sans_linkedin }})</button></p>{% endif %}
   {% if nb_serie > 1 %}<p><button type="button" class="bouton-secondaire" id="sp-tout-supprimer" data-nb="{{ nb_serie }}">🗑️ Tout supprimer ({{ nb_serie }})</button></p>{% endif %}
   <p class="sp-info" id="sp-etat-tout"></p>
   {% if not cartes %}<p class="texte-vide">Aucune publication à venir.</p>{% endif %}
@@ -59,7 +63,7 @@
     {% for c in cartes %}
     {% if c.autre %}
     <article class="sp-carte sp-autre{{ ' sp-en_pause' if c.etat == 'EN_PAUSE' }}" data-autre='{{ c.ids|tojson }}'>
-      <div class="sp-visuel">{% if c.image %}<img src="{{ c.image }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<span>{{ "🎬 Vidéo" if c.video else "Sans image" }}</span>{% endif %}</div>
+      <div class="sp-visuel">{% if c.image %}<img src="{{ c.image }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% else %}<span>{{ "🎬 Vidéo" if c.video else "Image jointe (LinkedIn)" if c.image_jointe else "Sans image" }}</span>{% endif %}</div>
       <p class="sp-quand">{{ date_lisible(c.publier_le)|capitalize }}</p>
       <p><span class="sp-badge">{{ "Échec" if c.etat == "ECHEC" else "En pause" if c.etat == "EN_PAUSE" else "Programmée" }}</span>
         <span class="texte-discret">{% for r in c.ids %}{{ noms[r] }}{{ " et " if not loop.last }}{% endfor %}{% if c.nb_images > 1 %} · {{ c.nb_images }} images{% endif %}</span></p>
@@ -83,11 +87,14 @@
       {% if c.etat == "PUBLIEE" %}
       <p class="sp-extrait">{{ p.texte }}</p>
       {% else %}
-      <label class="sp-champ">{{ "Texte Instagram" if p.texte_facebook else "Texte" }} <textarea name="texte" rows="8" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
-      {% if p.texte_facebook %}<label class="sp-champ">Texte Facebook <textarea name="texte_facebook" rows="6" maxlength="{{ max_texte }}">{{ p.texte_facebook }}</textarea></label>{% endif %}
+      {% set avec_li = "linkedin" in c.reseaux %}{% set avec_meta = "instagram" in c.reseaux or "facebook" in c.reseaux %}
+      {% if avec_meta or not avec_li %}<label class="sp-champ">{{ "Texte Instagram" if p.texte_facebook else "Texte Instagram et Facebook" if avec_li else "Texte" }} <textarea name="texte" rows="8" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
+      {% if p.texte_facebook %}<label class="sp-champ">Texte Facebook <textarea name="texte_facebook" rows="6" maxlength="{{ max_texte }}">{{ p.texte_facebook }}</textarea></label>{% endif %}{% endif %}
+      {% if avec_li %}<label class="sp-champ">Texte LinkedIn <textarea name="texte_linkedin" rows="8" maxlength="{{ max_linkedin }}">{{ p.texte_linkedin or p.texte }}</textarea></label>
+      <p><button type="button" class="bouton-secondaire bouton-mini" data-action="linkedin-rediger">✨ Réécrire pour LinkedIn</button></p>{% endif %}
       <label class="sp-champ">Date et heure <input type="datetime-local" name="quand" value="{{ c.publier_le.strftime('%Y-%m-%dT%H:%M') }}"></label>
       <label class="sp-champ">Format de l'image <select name="format">{% for valeur, libelle in formats.items() %}<option value="{{ valeur }}" {% if valeur == c.format %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
-      <p class="sp-reseaux">{% for r, nom_reseau in noms.items() %}<label><input type="checkbox" name="reseaux" value="{{ r }}" {% if r in c.reseaux %}checked{% endif %}> {{ nom_reseau }}</label>{% endfor %}</p>
+      <p class="sp-reseaux">{% for r, nom_reseau in noms.items() %}{% if r != "linkedin" or connectes.linkedin or r in c.reseaux %}<label><input type="checkbox" name="reseaux" value="{{ r }}" {% if r in c.reseaux %}checked{% endif %}> {{ nom_reseau }}</label>{% endif %}{% endfor %}</p>
       <p class="sp-info" data-role="enregistre"></p>
       <div class="sp-actions">
         {% if c.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if c.etat == "BROUILLON" else "Reprogrammer" }}</button>{% endif %}
@@ -191,7 +198,7 @@
   .sp-message{color:#991b1b;background:#fee2e2;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
   .sp-champ{font-size:.86rem;margin:.5rem 0}
   .sp-extrait{white-space:pre-line;font-size:.88rem;max-height:12rem;overflow:auto}
-  .sp-reseaux{display:flex;gap:1.2rem}
+  .sp-reseaux{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem}
   .sp-reseaux label,.sp-formulaire label.sp-case{display:flex;flex-direction:row;align-items:center;gap:.4rem;margin:0;cursor:pointer}
   .sp-reseaux input,.sp-case input{width:auto;margin:0}
   .sp-actions{display:flex;flex-wrap:wrap;gap:.4rem}
@@ -395,14 +402,20 @@
   tous(".sp-carte[data-id]").forEach((carte) => {
     const id = carte.dataset.id, message = carte.querySelector("[data-role=message]");
     tous("textarea, input[name=quand], input[name=reseaux], select[name=format]", carte).forEach((champ) => champ.addEventListener("change", async () => {
+      const avecLinkedin = !!carte.querySelector("[name=texte_linkedin]");
+      // LinkedIn coche : l'IA ecrit son texte ; coche ou decoche, la carte se redessine avec les bons champs
+      if (champ.name === "reseaux" && champ.value === "linkedin" && champ.checked && !avecLinkedin) return ajouterLinkedin(carte, champ);
       const corps = champ.name === "reseaux" ? { reseaux: tous("[name=reseaux]:checked", carte).map((c) => c.value) } : { [champ.name]: champ.value };
-      if (await enregistrer(carte, corps) && champ.name === "format") montrerImage(carte);
+      const ok = await enregistrer(carte, corps);
+      if (ok && champ.name === "format") montrerImage(carte);
+      if (ok && champ.name === "reseaux" && avecLinkedin) recharger("pub-" + id);
     }));
     tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
       const action = bouton.dataset.action, avant = bouton.textContent;
       if (action === "photos") return choisirPhoto(carte);
       if (action === "image-ia") return ouvrirIA(carte, bouton);
       if (action === "affiche") return ouvrirAffiche(carte);
+      if (action === "linkedin-rediger") return reecrireLinkedin(carte, bouton);
       if (action === "supprimer" && !confirm("Supprimer cette publication ?")) return;
       bouton.disabled = true; bouton.textContent = "…";
       message.hidden = true;
@@ -433,6 +446,46 @@
     if (!image) { zone.textContent = ""; image = document.createElement("img"); image.alt = "Image de la publication"; zone.append(image); }
     image.src = "/studio-posts/post/" + carte.dataset.id + "/image.jpg?v=" + Date.now();
   }
+
+  // ---------- LinkedIn
+  const MESSAGE_PAUSE = "LinkedIn est ajouté en pause : relis son texte, puis clique sur « Reprogrammer ».";
+  async function ajouterLinkedin(carte, caseCochee) {
+    const id = carte.dataset.id, info = carte.querySelector("[data-role=enregistre]"), message = carte.querySelector("[data-role=message]");
+    info.textContent = "L'IA écrit le texte LinkedIn…"; message.hidden = true; caseCochee.disabled = true;
+    try {
+      if (enCours[id]) await enCours[id];
+      const r = await envoyer("/studio-posts/post/" + id + "/linkedin", {});
+      if (r.en_pause) garder({ [id]: MESSAGE_PAUSE });
+      recharger("pub-" + id);
+    } catch (e) {
+      info.textContent = ""; message.textContent = e.message; message.hidden = false;
+      caseCochee.checked = false; caseCochee.disabled = false;
+    }
+  }
+  async function reecrireLinkedin(carte, bouton) {
+    const id = carte.dataset.id, message = carte.querySelector("[data-role=message]"), avant = bouton.textContent;
+    bouton.disabled = true; bouton.textContent = "L'IA écrit…"; message.hidden = true;
+    try {
+      if (enCours[id]) await enCours[id];
+      const r = await envoyer("/studio-posts/post/" + id + "/linkedin", { rediger: true });
+      carte.querySelector("[name=texte_linkedin]").value = r.texte;
+      carte.querySelector("[data-role=enregistre]").textContent = "Enregistré ✓" + (r.mots.length ? " · mot à vérifier : « " + r.mots.join(" », « ") + " »" : "");
+    } catch (e) { message.textContent = e.message; message.hidden = false; }
+    bouton.disabled = false; bouton.textContent = avant;
+  }
+  const toutLinkedin = el("sp-tout-linkedin");
+  if (toutLinkedin) toutLinkedin.addEventListener("click", async () => {
+    const cartes = tous(".sp-carte[data-etat=BROUILLON]").filter((c) => !c.querySelector("[name=texte_linkedin]")), zone = el("sp-etat-tout");
+    toutLinkedin.disabled = true;
+    let faites = 0, souci = "";
+    for (const carte of cartes) {
+      zone.textContent = "Textes LinkedIn… " + faites + " sur " + cartes.length + " (garde cette page ouverte)";
+      try { await envoyer("/studio-posts/post/" + carte.dataset.id + "/linkedin", {}); faites += 1; }
+      catch (e) { souci = "LinkedIn ajouté à " + faites + " sur " + cartes.length + ". " + e.message; break; }
+    }
+    garder(souci ? { tout: souci } : {});
+    recharger("publications");
+  });
 
   // ---------- affiche de marque : une seule fenetre pour toutes les publications
   const dialogueAffiche = el("sp-affiche-dialogue"), champsAffiche = tous("[data-affiche]", dialogueAffiche);

@@ -10153,7 +10153,7 @@ def linkedin_deconnecter_compte(compte_id: int, request: Request, db: Session = 
         clients_par_compte_id = _grouper_clients_par(clients, "compte_linkedin_id")
         posts_en_attente = (
             db.query(models.PostLinkedInProgramme)
-            .filter_by(compte_linkedin_id=compte_id, etat="EN_ATTENTE")
+            .filter(models.PostLinkedInProgramme.compte_linkedin_id == compte_id, models.PostLinkedInProgramme.etat.in_(("EN_ATTENTE", "EN_PAUSE")))
             .count()
         )
         clients_lies = clients_par_compte_id.get(compte_id)
@@ -16957,7 +16957,7 @@ def publication_multi_annuler_linkedin(post_id: int, request: Request, retour: s
         return redirection
 
     post = db.get(models.PostLinkedInProgramme, post_id)
-    if post and post.etat == "EN_ATTENTE":
+    if post and post.etat in ("EN_ATTENTE", "EN_PAUSE"):
         client = db.query(models.Client).filter_by(compte_linkedin_id=post.compte_linkedin_id).first()
         db.delete(post)
         db.commit()

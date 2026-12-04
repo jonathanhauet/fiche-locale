@@ -1,9 +1,9 @@
 """
-Programmer une periode (demande de Jonathan, 03/12/2026) : un mois (ou plus, ou moins) de publications Instagram et Facebook prepare, relu et programme
-sur une seule page, comme le Studio Stories.
+Programmer une periode (demande de Jonathan, 03/12/2026) : un mois (ou plus, ou moins) de publications Instagram, Facebook et LinkedIn prepare, relu et
+programme sur une seule page, comme le Studio Stories. LinkedIn (04/12) a toujours son propre texte ; son compte est le profil relie au client.
 
 L'IA ecrit les textes et attribue les photos ; ce sont des brouillons, visibles de Jonathan seul. « Programmer » cree les publications dans les files
-Facebook et Instagram habituelles (PostMetaProgramme, PostInstagramProgramme) : le meme planificateur les publie et le client les voit sur sa page de
+habituelles (PostMetaProgramme, PostInstagramProgramme, PostLinkedInProgramme) : le meme planificateur les publie et le client les voit sur sa page de
 suivi. S'il demande une modification, la publication est mise en pause (etat EN_PAUSE, que le planificateur ignore) jusqu'a ce que Jonathan la reprogramme.
 La page montre aussi les publications programmees depuis le composeur multi-reseaux, pour tout voir d'un coup.
 
@@ -23,7 +23,7 @@ from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from PIL import Image, ImageOps
 from sqlalchemy import Column, DateTime, Integer, String, Text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, relationship
 
 from . import affiche_visuel, claude_generation, meta_publish, models, ovh_upload, photos_posts, stories
 from .database import Base, obtenir_session
@@ -32,10 +32,12 @@ journal = logging.getLogger("publications_serie")
 
 BROUILLON, PROGRAMMEE, EN_PAUSE, PUBLIEE, ECHEC = "BROUILLON", "PROGRAMMEE", "EN_PAUSE", "PUBLIEE", "ECHEC"
 NOMS_ETATS = {BROUILLON: "À relire", PROGRAMMEE: "Programmée", EN_PAUSE: "En pause", PUBLIEE: "Publiée", ECHEC: "Échec"}
-RESEAUX = ("instagram", "facebook")
-NOMS = {"instagram": "Instagram", "facebook": "Facebook"}
-MODELES = {"instagram": models.PostInstagramProgramme, "facebook": models.PostMetaProgramme}
-CHAMPS_ID = {"instagram": "instagram_id", "facebook": "facebook_id"}
+RESEAUX = ("instagram", "facebook", "linkedin")
+META = ("instagram", "facebook")
+NOMS = {"instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn"}
+MODELES = {"instagram": models.PostInstagramProgramme, "facebook": models.PostMetaProgramme, "linkedin": models.PostLinkedInProgramme}
+CHAMPS_ID = {"instagram": "instagram_id", "facebook": "facebook_id", "linkedin": "linkedin_id"}
+MAX_LINKEDIN = 3000
 
 MAX_PAR_APPEL = 6                       # publications redigees en une demande : le navigateur enchaine les demandes (aucune ne depasse le delai du serveur)
 MAX_TEXTE = 2200                        # legende Instagram
@@ -56,6 +58,18 @@ class MotARisque(ErreurSerie):
     pass
 
 
+class LinkedinPublicationSerie(Base):
+    """Texte et ligne LinkedIn d'une publication (table a part : create_all n'ajoute pas de colonne)."""
+
+    __tablename__ = "linkedin_publications_serie"
+
+    id = Column(Integer, primary_key=True)
+    publication_id = Column(Integer, nullable=False, unique=True, index=True)
+    texte = Column(Text, default="")
+    linkedin_id = Column(Integer, nullable=True)      # ligne de posts_linkedin_programmes
+    compte_id = Column(Integer, nullable=True)        # profil LinkedIn sur lequel elle est programmee
+
+
 class PublicationSerie(Base):
     __tablename__ = "publications_serie"
 
@@ -73,6 +87,31 @@ class PublicationSerie(Base):
     facebook_id = Column(Integer, nullable=True)      # ligne de posts_meta_programmes
     instagram_id = Column(Integer, nullable=True)     # ligne de posts_instagram_programmes
     cree_le = Column(DateTime, default=datetime.utcnow)
+    linkedin = relationship(LinkedinPublicationSerie, uselist=False, cascade="all, delete-orphan", single_parent=True,
+                            primaryjoin="PublicationSerie.id == foreign(LinkedinPublicationSerie.publication_id)")
+
+    def _linkedin_a_remplir(self, valeur):
+        if self.linkedin is None and valeur:
+            self.linkedin = LinkedinPublicationSerie(texte="")
+        return self.linkedin
+
+    @property
+    def texte_linkedin(self) -> str:
+        return (self.linkedin.texte or "") if self.linkedin else ""
+
+    @texte_linkedin.setter
+    def texte_linkedin(self, valeur):
+        if self._linkedin_a_remplir(valeur) is not None:
+            self.linkedin.texte = valeur or ""
+
+    @property
+    def linkedin_id(self):
+        return self.linkedin.linkedin_id if self.linkedin else None
+
+    @linkedin_id.setter
+    def linkedin_id(self, valeur):
+        if self._linkedin_a_remplir(valeur) is not None:
+            self.linkedin.linkedin_id = valeur
 
 
 class FormatPublicationSerie(Base):
@@ -141,6 +180,8 @@ def noter_affiche(db: Session, pub_id: int, affiche) -> None:
 def pret(client, reseau: str) -> bool:
     if reseau == "instagram":
         return bool(client.instagram_id_meta and client.token_instagram)
+    if reseau == "linkedin":
+        return bool(client.compte_linkedin_id)
     return bool(client.page_id_meta and client.token_page_meta)
 
 
@@ -150,12 +191,24 @@ def liste_reseaux(pub) -> list:
 
 
 def texte_pour(pub, reseau: str) -> str:
+    if reseau == "linkedin":
+        return pub.texte_linkedin or pub.texte or ""
     return (pub.texte_facebook if reseau == "facebook" and pub.texte_facebook else pub.texte) or ""
 
 
+def _enumerer(noms: list) -> str:
+    return " et ".join([", ".join(noms[:-1]), noms[-1]] if len(noms) > 1 else noms)
+
+
 def mots_a_risque(pub, affiche: dict = None) -> list:
-    textes = [pub.texte, pub.texte_facebook] + (list(affiche["contenu"].values()) if affiche else [])
+    textes = [pub.texte, pub.texte_facebook, pub.texte_linkedin if "linkedin" in liste_reseaux(pub) else ""] + (list(affiche["contenu"].values()) if affiche else [])
     return sorted({m.group(0).lower() for t in textes for m in stories._MOTS_A_RISQUE.finditer(t or "")})
+
+
+def _a_la_publication(pub, reseau: str, ligne) -> bool:
+    if reseau == "linkedin":                                    # les posts LinkedIn appartiennent a un profil, pas a un client
+        return pub.linkedin is not None and ligne.compte_linkedin_id == pub.linkedin.compte_id
+    return ligne.client_id == pub.client_id
 
 
 def lignes_liees(db: Session, pub) -> dict:
@@ -164,7 +217,7 @@ def lignes_liees(db: Session, pub) -> dict:
     for reseau in RESEAUX:
         identifiant = getattr(pub, CHAMPS_ID[reseau])
         ligne = db.get(MODELES[reseau], identifiant) if identifiant else None
-        if ligne is not None and ligne.client_id == pub.client_id:
+        if ligne is not None and _a_la_publication(pub, reseau, ligne):
             trouvees[reseau] = ligne
     return trouvees
 
@@ -198,12 +251,18 @@ def synchroniser(db: Session, pubs: list) -> list:
         for reseau in RESEAUX:
             if reseau not in lignes:
                 setattr(pub, CHAMPS_ID[reseau], None)
-        premiere = lignes.get("instagram") or lignes["facebook"]
+        meta, linkedin = lignes.get("instagram") or lignes.get("facebook"), lignes.get("linkedin")
+        premiere = meta or linkedin
         pub.publier_le, pub.texte = premiere.publier_le, premiere.texte
         facebook = lignes.get("facebook")
         pub.texte_facebook = facebook.texte if facebook is not None and facebook.texte != pub.texte else ""
-        images = meta_publish.urls_depuis_champ(premiere.image_url) if premiere.image_url else []
-        pub.image_url = images[0] if images else ""
+        if linkedin is not None:
+            pub.texte_linkedin = linkedin.texte
+        if meta is not None:
+            images = meta_publish.urls_depuis_champ(meta.image_url) if meta.image_url else []
+            pub.image_url = images[0] if images else ""
+        elif linkedin.image_donnees is None:                       # l'image LinkedIn est en octets : on garde notre copie hebergee tant qu'il y en a une
+            pub.image_url = ""
         resultat.append((pub, lignes))
     db.commit()
     return resultat
@@ -251,9 +310,24 @@ def rendu(db: Session, client, pub) -> bytes:
     return cadrer(photo, format_voulu) if photo else b""
 
 
-def heberger(db: Session, client, pub) -> str:
+def heberger(db: Session, client, pub) -> tuple:
+    """(adresse publique, octets) de l'image qui partira ; ("", b"") sans image. LinkedIn recoit les octets, Facebook et Instagram l'adresse."""
     octets = rendu(db, client, pub)
-    return ovh_upload.envoyer_octets(octets, f"serie-{pub.client_id}-{pub.id}-{secrets.token_hex(4)}.jpg") if octets else ""
+    return (ovh_upload.envoyer_octets(octets, f"serie-{pub.client_id}-{pub.id}-{secrets.token_hex(4)}.jpg") if octets else ""), octets
+
+
+def _nouvelle_ligne(db: Session, client, pub, reseau: str, octets: bytes, etat: str = "EN_ATTENTE") -> None:
+    """Ajoute la publication a la file de ce reseau."""
+    commun = {"texte": texte_pour(pub, reseau), "publier_le": pub.publier_le, "etat": etat}
+    if reseau == "linkedin":
+        ligne = models.PostLinkedInProgramme(compte_linkedin_id=client.compte_linkedin_id, image_donnees=octets or None, **commun)
+    else:
+        ligne = MODELES[reseau](client_id=client.id, image_url=meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else []), **commun)
+    db.add(ligne)
+    db.flush()
+    setattr(pub, CHAMPS_ID[reseau], ligne.id)
+    if reseau == "linkedin":
+        pub.linkedin.compte_id = client.compte_linkedin_id
 
 
 # ------------------------------------------------------------------ actions
@@ -279,10 +353,10 @@ def programmer(db: Session, client, pub, forcer: bool = False) -> None:
         return
     reseaux = liste_reseaux(pub)
     if not reseaux:
-        raise ErreurSerie("Coche Instagram ou Facebook.")
+        raise ErreurSerie("Coche au moins un réseau.")
     absents = [NOMS[r] for r in reseaux if not pret(client, r)]
     if absents:
-        raise ErreurSerie(f"{' et '.join(absents)} : compte non connecté pour ce client. Connecte-le, ou décoche ce réseau.")
+        raise ErreurSerie(f"{_enumerer(absents)} : compte non connecté pour ce client. Connecte-le, ou décoche ce réseau.")
     if any(not texte_pour(pub, r).strip() for r in reseaux):
         raise ErreurSerie("Le texte est vide.")
     affiche = affiche_de(db, pub.id)
@@ -292,13 +366,9 @@ def programmer(db: Session, client, pub, forcer: bool = False) -> None:
     mots = mots_a_risque(pub, affiche)
     if mots and not forcer:
         raise MotARisque(f"Mot à vérifier : « {' », « '.join(mots)} ».")
-    pub.image_url = heberger(db, client, pub)
+    pub.image_url, octets = heberger(db, client, pub)
     for reseau in reseaux:
-        ligne = MODELES[reseau](client_id=client.id, texte=texte_pour(pub, reseau), image_url=meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else []),
-                                publier_le=pub.publier_le)
-        db.add(ligne)
-        db.flush()
-        setattr(pub, CHAMPS_ID[reseau], ligne.id)
+        _nouvelle_ligne(db, client, pub, reseau, octets)
     pub.etat, pub.demande = PROGRAMMEE, ""
     db.commit()
 
@@ -317,8 +387,9 @@ def demander_modification(db: Session, client, reseau: str, post_id: int, messag
     """Demande du client sur sa page de suivi : la publication (les deux reseaux) est mise en pause. None si elle ne vient pas de cette page."""
     if reseau not in RESEAUX:
         return None
-    pub = db.query(PublicationSerie).filter(PublicationSerie.client_id == client.id, getattr(PublicationSerie, CHAMPS_ID[reseau]) == post_id,
-                                            PublicationSerie.etat != BROUILLON).first()
+    ce_post = (PublicationSerie.linkedin.has(LinkedinPublicationSerie.linkedin_id == post_id) if reseau == "linkedin"
+               else getattr(PublicationSerie, CHAMPS_ID[reseau]) == post_id)
+    pub = db.query(PublicationSerie).filter(PublicationSerie.client_id == client.id, ce_post, PublicationSerie.etat != BROUILLON).first()
     if pub is None:
         return None
     lignes = lignes_liees(db, pub)
@@ -339,7 +410,10 @@ def identifiants_suivis(db: Session, client_id: int) -> set:
 
 
 def modifier(db: Session, client, pub, champs: dict) -> None:
-    """champs : texte, texte_facebook, publier_le (datetime), reseaux (liste), photo_url, format, affiche (ou None) ; seuls ceux presents changent."""
+    """
+    champs : texte, texte_facebook, texte_linkedin, publier_le (datetime), reseaux (liste), photo_url, format, affiche (ou None) ; seuls ceux presents
+    changent. pause_ajouts : un reseau ajoute a une publication programmee l'est en pause (texte a relire avant qu'il parte).
+    """
     lignes = {} if pub.etat == BROUILLON else lignes_liees(db, pub)
     if any(l.etat == "PUBLIE" for l in lignes.values()):
         raise ErreurSerie("Cette publication est déjà partie : elle ne se modifie plus ici.")
@@ -350,10 +424,12 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
         noter_format(db, pub.id, champs["format"])
     if "affiche" in champs:
         noter_affiche(db, pub.id, champs["affiche"])
-    for cle in ("texte", "texte_facebook", "publier_le", "photo_url"):
+    for cle in ("texte", "texte_facebook", "texte_linkedin", "publier_le", "photo_url"):
         if cle in champs:
             setattr(pub, cle, champs[cle])
     pub.reseaux = ",".join(r for r in RESEAUX if r in reseaux)
+    if champs.get("texte_linkedin") and not set(reseaux) & set(META):     # publication LinkedIn seule : son texte est celui de la publication
+        pub.texte = champs["texte_linkedin"]
     if not lignes:
         db.commit()
         return
@@ -366,12 +442,17 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
     ajoutes = [r for r in reseaux if r not in lignes]
     absents = [NOMS[r] for r in ajoutes if not pret(client, r)]
     if absents:
-        raise ErreurSerie(f"{' et '.join(absents)} : compte non connecté pour ce client.")
+        raise ErreurSerie(f"{_enumerer(absents)} : compte non connecté pour ce client.")
     affiche = affiche_de(db, pub.id)
     nouvelle_image = bool(("photo_url" in champs and champs["photo_url"] != ancienne_photo) or affiche != ancienne_affiche
                           or ((pub.photo_url or affiche) and format_de(db, pub.id) != ancien_format))
+    octets = b""
     if nouvelle_image:
-        pub.image_url = heberger(db, client, pub)
+        pub.image_url, octets = heberger(db, client, pub)
+    elif "linkedin" in ajoutes and pub.image_url:
+        octets = stories._telecharger(pub.image_url)
+        if not octets:
+            raise ErreurSerie("L'image ne se charge plus : choisis-en une autre.")
     if "instagram" in reseaux and not pub.image_url:
         raise ErreurSerie("Instagram a besoin d'une image : choisis-en une.")
     etat_lignes = "EN_PAUSE" if any(l.etat == "EN_PAUSE" for l in lignes.values()) else "EN_ATTENTE"
@@ -381,14 +462,12 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
             setattr(pub, CHAMPS_ID[reseau], None)
             continue
         ligne.texte, ligne.publier_le = texte_pour(pub, reseau), pub.publier_le
-        if nouvelle_image:
+        if nouvelle_image and reseau == "linkedin":
+            ligne.image_donnees, ligne.document_donnees = octets or None, None
+        elif nouvelle_image:
             ligne.image_url = meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else [])
     for reseau in ajoutes:
-        ligne = MODELES[reseau](client_id=client.id, texte=texte_pour(pub, reseau), image_url=meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else []),
-                                publier_le=pub.publier_le, etat=etat_lignes)
-        db.add(ligne)
-        db.flush()
-        setattr(pub, CHAMPS_ID[reseau], ligne.id)
+        _nouvelle_ligne(db, client, pub, reseau, octets, "EN_PAUSE" if champs.get("pause_ajouts") else etat_lignes)
     db.commit()
     if nouvelle_image and ancienne_image:
         stories._supprimer_en_ligne(ancienne_image)
@@ -413,40 +492,50 @@ def supprimer(db: Session, pub) -> None:
 # ------------------------------------------------------------------ redaction
 
 SCHEMA = {"type": "object", "properties": {"publications": {"type": "array", "items": {"type": "object", "properties": {
-    "numero": {"type": "integer"}, "sujet": {"type": "string"}, "instagram": {"type": "string"}, "facebook": {"type": "string"}},
-    "required": ["numero", "sujet", "instagram", "facebook"], "additionalProperties": False}}}, "required": ["publications"], "additionalProperties": False}
+    "numero": {"type": "integer"}, "sujet": {"type": "string"}, "instagram": {"type": "string"}, "facebook": {"type": "string"}, "linkedin": {"type": "string"}},
+    "required": ["numero", "sujet", "instagram", "facebook", "linkedin"], "additionalProperties": False}}}, "required": ["publications"],
+    "additionalProperties": False}
 
 
-def _propre(texte) -> str:
-    return claude_generation._nettoyer_texte_genere(str(texte or "")).strip()[:MAX_TEXTE]
+def _propre(texte, maximum: int = MAX_TEXTE) -> str:
+    return claude_generation._nettoyer_texte_genere(str(texte or "")).strip()[:maximum]
 
 
-def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: list, hashtags: str, adapter: bool) -> list:
-    """[{"sujet", "texte", "texte_facebook", "date"}] dans l'ordre des dates."""
+def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: list, hashtags: str, adapter: bool,
+            reseaux: list = META, voix: dict = None) -> list:
+    """[{"sujet", "texte", "texte_facebook", "texte_linkedin", "date"}] dans l'ordre des dates. voix : « qui parle sur chaque reseau » (charte)."""
+    meta, linkedin = [r for r in META if r in reseaux], "linkedin" in reseaux
+    bloc_voix = claude_generation.formater_bloc_voix_reseaux(voix, list(reseaux), nom)
     liste = "\n".join(f"{k}. {stories.date_lisible(d)} {d.year}" for k, d in enumerate(dates, 1))
     prompt = (
-        f"Tu es community manager. Tu rédiges les publications Instagram et Facebook de l'entreprise « {nom} », chacune accompagnée d'une photo.\n\n"
+        f"Tu es community manager. Tu rédiges les publications {_enumerer([NOMS[r] for r in reseaux])} de l'entreprise « {nom} », chacune accompagnée d'une photo.\n\n"
         f"INFORMATIONS SUR L'ENTREPRISE (seule source autorisée) :\n{(contexte or '(aucune information)')[:MAX_CONTEXTE]}\n\n"
         + (f"CONSIGNES POUR CETTE PÉRIODE (prioritaires, les faits qu'elles donnent sont vrais) :\n{consignes}\n\n" if consignes else "")
         + f"SUJETS DÉJÀ TRAITÉS (ne pas répéter) : {'; '.join(deja_traites[:60]) or '(aucun)'}\n\n"
         f"PUBLICATIONS À ÉCRIRE :\n{liste}\n\n"
         "Pour chaque publication, renvoie son numéro et :\n"
         "- sujet : 3 à 8 mots qui résument ce dont elle parle ;\n"
-        "- instagram : la légende, 300 à 700 caractères, première ligne qui donne envie de lire, paragraphes courts séparés par une ligne vide, "
-        "0 à 3 emojis, puis une dernière ligne de 5 à 10 hashtags précis ;\n"
-        + ("- facebook : le même message pour la Page Facebook, un peu plus conversationnel, SANS hashtag.\n\n" if adapter else "- facebook : chaîne vide.\n\n")
-        + (f"HASHTAGS DE LA MARQUE à toujours inclure sur Instagram : {hashtags}\n\n" if hashtags else "")
+        + ("- instagram : la légende, 300 à 700 caractères, première ligne qui donne envie de lire, paragraphes courts séparés par une ligne vide, "
+           "0 à 3 emojis, puis une dernière ligne de 5 à 10 hashtags précis ;\n" if meta else "- instagram : chaîne vide ;\n")
+        + ("- facebook : le même message pour la Page Facebook, un peu plus conversationnel, SANS hashtag ;\n" if adapter else "- facebook : chaîne vide ;\n")
+        + (f"- linkedin : le texte pour LinkedIn, écrit pour ce réseau (jamais une copie de la légende Instagram), même sujet : "
+           f"600 à 1 300 caractères, la première ligne donne envie de lire la suite. {claude_generation.TONS_RESEAUX['linkedin']}\n\n" if linkedin
+           else "- linkedin : chaîne vide.\n\n")
+        + (f"{bloc_voix}\n" if bloc_voix else "")
+        + (f"HASHTAGS DE LA MARQUE à toujours inclure sur {_enumerer([n for n, voulu in (('Instagram', meta), ('LinkedIn', linkedin)) if voulu])} : {hashtags}\n\n"
+           if hashtags and (meta or linkedin) else "")
         + "RÈGLES :\n"
         "- N'invente rien : aucun prix, date, horaire, chiffre, offre, lieu, service ou témoignage absent des informations et des consignes.\n"
         "- Un sujet différent à chaque publication. Rien de hors saison par rapport à sa date.\n"
+        "- Même à la première personne : aucune anecdote, rencontre ou expérience vécue qui ne figure pas dans les informations.\n"
         "- Ne décris pas la photo (tu ne la vois pas) et ne cite aucun avis entre guillemets.\n"
         "- Français simple et naturel. Pas de « Découvrez », « Boostez », « Plongez », ni tiret cadratin.\n"
         "- Jamais « certifié », « agréé », « officiel », « label », « garanti », de superlatif ni de promesse absolue.\n\n"
         + claude_generation.consigne_annees(min(dates).date())
     )
-    jetons = 1200 * len(dates) + 600
+    jetons = (2400 if linkedin else 1200) * len(dates) + 600
     reponse = claude_generation._json_claude(prompt, SCHEMA, max_tokens=jetons)
-    interdits = sorted({m.group(0).lower() for p in reponse.get("publications", []) for champ in ("instagram", "facebook")
+    interdits = sorted({m.group(0).lower() for p in reponse.get("publications", []) for champ in RESEAUX
                         for m in stories._MOTS_A_RISQUE.finditer(str(p.get(champ) or ""))})
     if interdits:
         reponse = claude_generation._json_claude(
@@ -456,9 +545,11 @@ def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: 
     resultat = []
     for k, quand in enumerate(dates, 1):
         p = par_numero.get(k) or {}
-        texte = _propre(p.get("instagram"))
+        pour_linkedin = _propre(p.get("linkedin"), MAX_LINKEDIN) if linkedin else ""
+        texte = _propre(p.get("instagram")) if meta else pour_linkedin
         if texte:
-            resultat.append({"sujet": _propre(p.get("sujet"))[:120], "texte": texte, "texte_facebook": _propre(p.get("facebook")) if adapter else "", "date": quand})
+            resultat.append({"sujet": _propre(p.get("sujet"))[:120], "texte": texte, "texte_facebook": _propre(p.get("facebook")) if adapter else "",
+                             "texte_linkedin": pour_linkedin, "date": quand})
     return resultat
 
 
@@ -470,17 +561,35 @@ def photos_pour(db: Session, client, publications: list) -> list:
     return stories.attribuer(photos, [{"titre": p["sujet"], "texte": p["texte"][:200]} for p in publications], deja)
 
 
+def lignes_en_file(db: Session, client, reseau: str):
+    """Requete sur la file de publication de ce reseau pour ce client (LinkedIn : le profil relie au client)."""
+    modele = MODELES[reseau]
+    if reseau == "linkedin":
+        return db.query(modele).filter(modele.compte_linkedin_id == (client.compte_linkedin_id or -1))
+    return db.query(modele).filter(modele.client_id == client.id)
+
+
 def autres_programmees(db: Session, client, suivis: set) -> list:
-    """Publications Facebook / Instagram en attente venant d'ailleurs (composeur, fiche client), regroupees quand c'est le meme contenu au meme moment."""
+    """Publications Facebook / Instagram / LinkedIn en attente venant d'ailleurs (composeur, fiche client), regroupees quand c'est le meme contenu au meme moment."""
     groupes = {}
+    # un profil LinkedIn peut servir a plusieurs clients : les publications preparees pour un autre ne s'affichent pas ici
+    suivis = suivis | {("linkedin", l.linkedin_id) for l in db.query(LinkedinPublicationSerie).filter(LinkedinPublicationSerie.compte_id == client.compte_linkedin_id,
+                                                                                                      LinkedinPublicationSerie.linkedin_id.isnot(None))}
     for reseau in RESEAUX:
-        for ligne in db.query(MODELES[reseau]).filter(MODELES[reseau].client_id == client.id, MODELES[reseau].etat.in_(("EN_ATTENTE", "EN_PAUSE", "ECHEC"))):
+        for ligne in lignes_en_file(db, client, reseau).filter(MODELES[reseau].etat.in_(("EN_ATTENTE", "EN_PAUSE", "ECHEC"))):
             if (reseau, ligne.id) in suivis:
                 continue
-            images = meta_publish.urls_depuis_champ(ligne.image_url) if ligne.image_url else []
-            cle = (ligne.publier_le.replace(second=0, microsecond=0), ligne.video_url or "|".join(images) or ligne.texte)
-            groupe = groupes.setdefault(cle, {"publier_le": ligne.publier_le, "texte": ligne.texte or "", "image": images[0] if images else (ligne.couverture_url or ""),
-                                              "video": bool(ligne.video_url), "nb_images": len(images), "ids": {}, "etat": ligne.etat})
+            quand = ligne.publier_le.replace(second=0, microsecond=0)
+            if reseau == "linkedin":                        # pas d'adresse d'image : rejoint le groupe du meme moment (meme envoi du composeur)
+                images, video, couverture = [], bool(ligne.video_donnees), ""
+                cle = next((c for c, g in groupes.items() if c[0] == quand and "linkedin" not in g["ids"]), (quand, f"linkedin-{ligne.id}"))
+            else:
+                images = meta_publish.urls_depuis_champ(ligne.image_url) if ligne.image_url else []
+                video, couverture = bool(ligne.video_url), ligne.couverture_url or ""
+                cle = (quand, ligne.video_url or "|".join(images) or ligne.texte)
+            groupe = groupes.setdefault(cle, {"publier_le": ligne.publier_le, "texte": ligne.texte or "", "image": images[0] if images else couverture,
+                                              "video": video, "nb_images": len(images), "ids": {}, "etat": ligne.etat,
+                                              "image_jointe": reseau == "linkedin" and bool(ligne.image_donnees)})
             groupe["ids"][reseau] = ligne.id
     return sorted(groupes.values(), key=lambda g: g["publier_le"])
 
@@ -534,16 +643,24 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return redirection
         espace, clients = resoudre_clients(db, etiquette_id)
         espaces = db.query(models.Etiquette).filter(models.Etiquette.isolee == True).order_by(models.Etiquette.nom).all()  # noqa: E712
-        compte, dernieres = {}, {}
+        compte, dernieres, par_profil = {}, {}, {}
+        for c in db.query(models.Client).filter(models.Client.compte_linkedin_id.isnot(None)):
+            par_profil.setdefault(c.compte_linkedin_id, []).append(c.id)
         for reseau in RESEAUX:
             for ligne in db.query(MODELES[reseau]).filter(MODELES[reseau].etat == "EN_ATTENTE"):
-                compte[ligne.client_id] = compte.get(ligne.client_id, 0) + 1
-                dernieres[ligne.client_id] = max(ligne.publier_le, dernieres.get(ligne.client_id, ligne.publier_le))
+                if reseau == "linkedin":                     # un profil partage entre plusieurs clients : on ne sait pas lequel compter
+                    ids = par_profil.get(ligne.compte_linkedin_id, [])
+                    ids = ids if len(ids) == 1 else []
+                else:
+                    ids = [ligne.client_id]
+                for i in ids:
+                    compte[i] = compte.get(i, 0) + 1
+                    dernieres[i] = max(ligne.publier_le, dernieres.get(i, ligne.publier_le))
         etats = {}
         for pub in db.query(PublicationSerie).filter(PublicationSerie.etat.in_((BROUILLON, EN_PAUSE))):
             etats.setdefault(pub.client_id, []).append(pub.etat)
         lignes = [{
-            "client": c, "reseaux": [NOMS[r] for r in RESEAUX if pret(c, r)], "programmees": compte.get(c.id, 0),
+            "client": c, "reseaux": _enumerer([NOMS[r] for r in RESEAUX if pret(c, r)]), "programmees": compte.get(c.id, 0),
             "jusquau": stories.date_lisible(dernieres[c.id]) if c.id in dernieres else "",
             "brouillons": etats.get(c.id, []).count(BROUILLON), "pauses": etats.get(c.id, []).count(EN_PAUSE),
         } for c in clients]
@@ -576,11 +693,20 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         autres = [{"autre": True, **g} for g in autres_programmees(db, client, identifiants_suivis(db, client_id))]
         cartes = sorted(cartes + autres, key=lambda c: c["publier_le"])
         a_venir = [c["publier_le"] for c in cartes if c["publier_le"] > stories.maintenant_local()]
+        profil = db.get(models.CompteLinkedIn, client.compte_linkedin_id) if client.compte_linkedin_id else None
+        expire = profil.expire_le if profil else None
+        # alerte seulement quand ca compte : connexion qui finit sous 15 jours, ou publication LinkedIn prevue apres
+        prevues = [c["publier_le"] for c in cartes if "linkedin" in (c["ids"] if c["autre"] else c["reseaux"]) and c.get("etat") != PUBLIEE]
+        alerte = bool(expire and (expire <= stories.maintenant_local() + timedelta(days=15) or any(d > expire for d in prevues)))
         depart = max([stories.maintenant_local().date()] + [d.date() for d in a_venir]) + timedelta(days=1)
         return templates.TemplateResponse(request, "studio_posts_client.html", {
             "client": client, "nom": nom_affiche(client), "cartes": cartes, "connectes": {r: pret(client, r) for r in RESEAUX},
             "depart": depart.isoformat(), "jusquau": stories.date_lisible(max(a_venir)) if a_venir else "",
             "a_programmer": sum(1 for c in cartes if not c["autre"] and c["etat"] == BROUILLON),
+            "sans_linkedin": sum(1 for c in cartes if not c["autre"] and c["etat"] == BROUILLON and "linkedin" not in c["reseaux"]),
+            "profil_linkedin": profil.libelle if profil else "", "linkedin_expire": expire.strftime("%d/%m/%Y") if expire else "",
+            "linkedin_alerte": alerte,
+            "linkedin_expiree": bool(expire and expire <= stories.maintenant_local()), "max_linkedin": MAX_LINKEDIN,
             "nb_serie": sum(1 for c in cartes if not c["autre"] and c["etat"] != PUBLIEE),
             "noms": NOMS, "formats": FORMATS, "etats": NOMS_ETATS, "fonds": affiche_visuel.FONDS, "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_texte": MAX_TEXTE,
         })
@@ -599,23 +725,24 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if not dates or len(dates) > MAX_PAR_APPEL or images not in ("photos", "ia", "aucune"):
             return refus("Réglages invalides.")
         if not reseaux:
-            return refus("Coche Instagram ou Facebook.")
+            return refus("Coche au moins un réseau.")
         if dates[0] <= stories.maintenant_local():
             return refus("La période commence dans le passé : change la date de départ.")
-        adapter = bool(corps.get("adapter")) and len(reseaux) == 2
+        adapter = bool(corps.get("adapter")) and "instagram" in reseaux and "facebook" in reseaux
         deja = [p.sujet for p in db.query(PublicationSerie).filter_by(client_id=client_id).order_by(PublicationSerie.id.desc()).limit(60) if p.sujet]
-        for modele in MODELES.values():
-            deja += [" ".join((l.texte or "").split())[:80] for l in db.query(modele).filter(modele.client_id == client_id).order_by(modele.id.desc()).limit(12)]
+        for reseau in RESEAUX:
+            deja += [" ".join((l.texte or "").split())[:80] for l in lignes_en_file(db, client, reseau).order_by(MODELES[reseau].id.desc()).limit(12)]
         try:
             redigees = rediger(nom_affiche(client), contexte_ia(client), dates, str(corps.get("consignes") or "").strip()[:2000], deja,
-                               (client.hashtags_fixes or "").strip(), adapter)
+                               (client.hashtags_fixes or "").strip(), adapter, reseaux, claude_generation.lire_voix_reseaux(client.voix_reseaux))
             if not redigees:
                 raise ErreurSerie("L'IA n'a rien proposé : réessaie.")
             photos = photos_pour(db, client, redigees) if images == "photos" else [""] * len(redigees)
         except Exception as e:
             journal.warning("Preparation des publications de %s : %s", client.nom, e)
             return refus(f"Impossible de préparer les publications : {e}", 502)
-        nouvelles = [PublicationSerie(client_id=client_id, sujet=p["sujet"], texte=p["texte"], texte_facebook=p["texte_facebook"], photo_url=photo,
+        nouvelles = [PublicationSerie(client_id=client_id, sujet=p["sujet"], texte=p["texte"], texte_facebook=p["texte_facebook"],
+                                      texte_linkedin=p["texte_linkedin"], photo_url=photo,
                                       reseaux=",".join(reseaux), publier_le=p["date"], etat=BROUILLON) for p, photo in zip(redigees, photos)]
         db.add_all(nouvelles)
         db.flush()
@@ -653,11 +780,11 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if erreur:
             return erreur
         champs = {}
-        for cle in ("texte", "texte_facebook"):
+        for cle, maximum in (("texte", MAX_TEXTE), ("texte_facebook", MAX_TEXTE), ("texte_linkedin", MAX_LINKEDIN)):
             if cle in corps:
                 valeur = str(corps[cle] or "").replace("\r\n", "\n").strip()
-                if len(valeur) > MAX_TEXTE:
-                    return refus(f"Trop long : {MAX_TEXTE} caractères au plus.")
+                if len(valeur) > maximum:
+                    return refus(f"Trop long : {maximum} caractères au plus.")
                 champs[cle] = valeur
         if corps.get("quand"):
             try:
@@ -677,6 +804,33 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             champs["photo_url"] = url
         reponse = lancer(db, lambda: modifier(db, client, pub, champs))
         return {"ok": True, "mots": mots_a_risque(pub, affiche_de(db, pub.id))} if isinstance(reponse, dict) else reponse
+
+    @routeur.post("/post/{pub_id:int}/linkedin")
+    def route_linkedin(pub_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
+        """Ajoute LinkedIn a la publication avec un texte ecrit pour ce reseau (ou le reecrit). Sur une publication programmee, il arrive en pause."""
+        pub, client, erreur = pub_ou_erreur(request, db, pub_id)
+        if erreur:
+            return erreur
+        if not pret(client, "linkedin"):
+            return refus("LinkedIn n'est pas connecté pour ce client : connecte-le depuis sa fiche.")
+        if not (pub.texte or "").strip():
+            return refus("Écris d'abord le texte de la publication.")
+        texte = pub.texte_linkedin
+        if corps.get("rediger") or not texte:
+            try:
+                texte = claude_generation.adapter_post_multi_reseaux(
+                    pub.texte, ["linkedin"], contexte_ia(client), client.hashtags_fixes or "", voix_reseaux=claude_generation.lire_voix_reseaux(client.voix_reseaux),
+                    nom_entreprise=nom_affiche(client), date_publication=pub.publier_le.date())["linkedin"].strip()[:MAX_LINKEDIN]
+            except Exception as e:
+                journal.warning("Texte LinkedIn de la publication %s : %s", pub.id, e)
+                return refus(f"L'IA n'a pas pu écrire le texte LinkedIn : {str(e)[:200]}", 502)
+        nouveau = "linkedin" not in liste_reseaux(pub)
+        en_pause = nouveau and pub.etat != BROUILLON
+        champs = {"texte_linkedin": texte, **({"reseaux": liste_reseaux(pub) + ["linkedin"], "pause_ajouts": True} if nouveau else {})}
+        reponse = lancer(db, lambda: modifier(db, client, pub, champs))
+        if not isinstance(reponse, dict):
+            return reponse
+        return {"ok": True, "texte": pub.texte_linkedin, "en_pause": en_pause, "mots": mots_a_risque(pub, affiche_de(db, pub.id))}
 
     @routeur.post("/post/{pub_id:int}/affiche")
     def route_affiche(pub_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
@@ -772,8 +926,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if erreur:
             return erreur
         ids = corps.get("ids") if isinstance(corps.get("ids"), dict) else {}
-        lignes = [db.get(MODELES[r], int(i)) for r, i in ids.items() if r in MODELES and str(i).isdigit()]
-        lignes = [l for l in lignes if l is not None and l.client_id == client_id and l.etat != "PUBLIE"]
+        lignes = [lignes_en_file(db, client, r).filter(MODELES[r].id == int(i)).first() for r, i in ids.items() if r in MODELES and str(i).isdigit()]
+        lignes = [l for l in lignes if l is not None and l.etat != "PUBLIE"]
         if not lignes:
             return refus("Publication introuvable ou déjà partie.", 404)
         for ligne in lignes:

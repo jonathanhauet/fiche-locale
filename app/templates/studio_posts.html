@@ -3,7 +3,7 @@
 {% block titre %}Programmer une période — Fiche Locale{% endblock %}
 {% block contenu %}
 <h1>Programmer une période</h1>
-<p class="texte-discret">Un mois de publications Instagram et Facebook d'un coup : choisis un client, l'IA prépare, tu relis tout sur une page et tu programmes.</p>
+<p class="texte-discret">Un mois de publications Instagram, Facebook et LinkedIn d'un coup : choisis un client, l'IA prépare, tu relis tout sur une page et tu programmes.</p>
 
 <div class="sp-outils">
   {% if espaces %}
@@ -21,7 +21,7 @@
   {% for l in lignes %}
   <li data-nom="{{ l.client.nom|lower }}">
     <div class="sp-nom"><strong>{{ l.client.nom }}</strong>
-      <span class="texte-discret">{{ l.reseaux|join(" et ") if l.reseaux else "Ni Instagram ni Facebook connectés" }}{% if l.jusquau %} · programmé jusqu'au {{ l.jusquau }}{% endif %}</span>
+      <span class="texte-discret">{{ l.reseaux or "Ni Instagram ni Facebook ni LinkedIn connectés" }}{% if l.jusquau %} · programmé jusqu'au {{ l.jusquau }}{% endif %}</span>
     </div>
     <div class="sp-etats">
       {% if l.pauses %}<span class="etiquette-avertissement">{{ l.pauses }} en pause</span>{% endif %}
