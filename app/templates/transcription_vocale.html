@@ -6,7 +6,8 @@
   <h1>Transcription vocale</h1>
 </div>
 <p class="texte-discret">
-  Déposez les vocaux reçus de vos clients (WhatsApp : fichiers .ogg ou .opus, mais aussi m4a, mp3, wav). Le texte s'affiche, vous pouvez le corriger puis le copier.
+  Déposez les vocaux ou les vidéos reçus de vos clients (WhatsApp : fichiers .ogg ou .opus, mais aussi m4a, mp3, wav ; vidéos mp4, mov, webm, mkv, avi). Pour une vidéo, seul le son est transcrit.
+  Le texte s'affiche, vous pouvez le corriger puis le copier.
   Rien n'est enregistré sur la plateforme : si vous quittez la page, les transcriptions disparaissent.
 </p>
 
@@ -16,9 +17,9 @@
 
 <div class="bloc-section">
   <div id="zone-depot" style="border:2px dashed var(--bordure, #bbb);border-radius:12px;padding:1.6rem;text-align:center;cursor:pointer">
-    <strong>Glissez vos vocaux ici</strong> ou cliquez pour les choisir
-    <div class="texte-discret">Plusieurs fichiers à la fois possible · {{ taille_max_mo }} Mo maximum par fichier</div>
-    <input type="file" id="fichiers-vocaux" multiple accept="audio/*,.ogg,.opus,.oga,.m4a,.mp3,.wav,.aac,.webm" hidden>
+    <strong>Glissez vos vocaux ou vidéos ici</strong> ou cliquez pour les choisir
+    <div class="texte-discret">Plusieurs fichiers à la fois possible · {{ taille_max_mo }} Mo maximum par audio, {{ taille_max_video_mo }} Mo par vidéo</div>
+    <input type="file" id="fichiers-vocaux" multiple accept="audio/*,video/*,.ogg,.opus,.oga,.m4a,.mp3,.wav,.aac,.webm{% for e in extensions_video %},.{{ e }}{% endfor %}" hidden>
   </div>
   <p class="texte-discret" style="margin-bottom:0">
     Sur WhatsApp : appui long sur le vocal, puis « Partager » ou « Enregistrer » pour obtenir le fichier. Sur WhatsApp Web ou Bureau : clic droit sur le vocal, « Télécharger ».
@@ -39,6 +40,13 @@
   const file = [];
   let enCours = 0;
   const MAX_PARALLELE = 2;
+  const MAX_AUDIO_MO = {{ taille_max_mo }}, MAX_VIDEO_MO = {{ taille_max_video_mo }};
+  const VIDEOS = {{ extensions_video | tojson }};
+  const AUDIOS = ["m4a", "mp3", "wav", "ogg", "oga", "opus", "aac", "caf", "mpga"];
+  function estVideo(fichier) {
+    const extension = (fichier.name.split(".").pop() || "").toLowerCase();
+    return !AUDIOS.includes(extension) && (VIDEOS.includes(extension) || (fichier.type || "").startsWith("video/"));
+  }
 
   function copier(texte, bouton) {
     const fini = () => { const avant = bouton.textContent; bouton.textContent = "Copié ✓"; setTimeout(() => { bouton.textContent = avant; }, 1500); };
@@ -69,8 +77,11 @@
 
   async function transcrire(fichier, carte) {
     const statut = carte.querySelector(".statut-transcription"), zoneTexte = carte.querySelector(".texte-transcrit"), erreur = carte.querySelector(".erreur-transcription");
-    statut.textContent = "Transcription en cours…";
+    const video = estVideo(fichier), maximum = video ? MAX_VIDEO_MO : MAX_AUDIO_MO;
+    statut.textContent = video ? "Envoi de la vidéo puis transcription…" : "Transcription en cours…";
     try {
+      // Refus immediat : inutile d'envoyer des centaines de Mo pour apprendre ensuite que c'est trop gros.
+      if (fichier.size > maximum * 1024 * 1024) throw new Error("Fichier trop volumineux (" + Math.floor(fichier.size / 1048576) + " Mo, " + maximum + " Mo maximum).");
       const donnees = new FormData(); donnees.append("fichier", fichier);
       const reponse = await fetch("/transcription-vocale/transcrire", { method: "POST", body: donnees });
       let corps = {};

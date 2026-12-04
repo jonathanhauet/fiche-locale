@@ -49,3 +49,5 @@ Jonathan travaille sur son PC fixe, son portable et claude.ai/code. Dépôt priv
 Les tests ne sont **pas** dans ce dépôt : ils sont dans `tests_plateforme/` du dépôt racine jonathanhauet/cc-fiche-locale (dossier `CC Fiche Locale`, dont ce projet est le sous-dossier `plateforme_web`).
 - Sur le PC : depuis `tests_plateforme/`, `python suite_ciblee.py "message" fichier1 fichier2…` (tests concernés + fumée, puis commit et push si tout passe). `TOUT=1` pour les gros changements. Ne jamais modifier un fichier suivi pendant qu'une suite tourne.
 - En session cloud, ces tests ne sont pas disponibles : se limiter aux petits changements sûrs, vérifier au moins que l'application s'importe (`python -c "import app.main"` avec une SECRET_KEY de test), et le dire à Jonathan.
+
+**Transcription vocale (04/12)** : la page `/transcription-vocale` accepte aussi les vidéos (800 Mo, audios 100 Mo). Une vidéo est écrite sur le disque et seule sa piste son (ffmpeg, `_son_de_video`) part à OpenAI ; rien n'est conservé.

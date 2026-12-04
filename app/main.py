@@ -15321,21 +15321,54 @@ TAILLE_MAX_VOCAL = 100 * 1024 * 1024
 SEUIL_COMPRESSION_VOCAL = 20 * 1024 * 1024     # Whisper refuse au-dela de 25 Mo : un fichier plus lourd est converti en audio leger (mono 16 kHz) avant l'envoi
 
 
-def _compresser_vocal(octets: bytes, extension: str) -> bytes:
+def _extraire_voix(source: str, dossier: str) -> bytes:
     """Piste audio seule, mono 16 kHz, 32 kb/s (largement suffisant pour la parole) : une heure ne pese qu'environ 14 Mo."""
+    sortie = os.path.join(dossier, "voix.mp3")
+    resultat = subprocess.run([montage_video.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", source, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", sortie],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    if resultat.returncode != 0 or not os.path.exists(sortie):
+        raise RuntimeError("le fichier n'a pas pu être converti en audio : " + (resultat.stderr or "")[-150:].strip())
+    with open(sortie, "rb") as f:
+        comprime = f.read()
+    if len(comprime) > 24 * 1024 * 1024:
+        raise RuntimeError("enregistrement trop long pour la transcription (plus d'une heure et demie) : découpez-le en deux.")
+    return comprime
+
+
+def _compresser_vocal(octets: bytes, extension: str) -> bytes:
+    """Gros fichier audio : converti en audio leger avant l'envoi."""
     with tempfile.TemporaryDirectory() as dossier:
-        source, sortie = os.path.join(dossier, "source." + (extension or "bin")), os.path.join(dossier, "voix.mp3")
+        source = os.path.join(dossier, "source." + (extension or "bin"))
         with open(source, "wb") as f:
             f.write(octets)
-        resultat = subprocess.run([montage_video.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", source, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", sortie],
-                                  capture_output=True, text=True, timeout=900)
-        if resultat.returncode != 0 or not os.path.exists(sortie):
-            raise RuntimeError("le fichier n'a pas pu être converti en audio : " + (resultat.stderr or "")[-150:].strip())
-        with open(sortie, "rb") as f:
-            comprime = f.read()
-    if len(comprime) > 24 * 1024 * 1024:
-        raise RuntimeError("enregistrement trop long pour la transcription (plus de 2 heures) : découpez-le en deux.")
-    return comprime
+        return _extraire_voix(source, dossier)
+
+
+# Videos deposees sur la page Transcription vocale : « webm » et « mpeg » existent en audio comme en video, c'est alors le type annonce qui tranche.
+EXTENSIONS_VIDEO_VOCALE = {"mp4", "mov", "m4v", "mkv", "avi", "3gp", "wmv", "mpg", "mts", "m2ts"}
+EXTENSIONS_AUDIO_VOCALE = {"m4a", "mp3", "wav", "ogg", "oga", "opus", "aac", "caf", "mpga"}
+TAILLE_MAX_VIDEO_VOCALE = 800 * 1024 * 1024
+
+
+def _est_video_deposee(extension: str, mime: str) -> bool:
+    if extension in EXTENSIONS_AUDIO_VOCALE:                  # un .ogg annonce « video/ogg » par certains navigateurs reste un vocal
+        return False
+    return extension in EXTENSIONS_VIDEO_VOCALE or mime.startswith("video/")
+
+
+def _son_de_video(flux, extension: str) -> bytes:
+    """Video : ecrite sur le disque par blocs (jamais entiere en memoire), seule sa piste audio part a la transcription."""
+    with tempfile.TemporaryDirectory() as dossier:
+        source = os.path.join(dossier, "video." + (extension if extension in EXTENSIONS_VIDEO_VOCALE else "bin"))
+        flux.seek(0)
+        with open(source, "wb") as f:
+            shutil.copyfileobj(flux, f, 1024 * 1024)
+        infos = montage_video.sonde_ffmpeg(source)
+        if not infos["audio"]:
+            if infos["largeur"]:
+                raise ValueError("Cette vidéo n'a pas de son : il n'y a rien à transcrire.")
+            raise ValueError("Cette vidéo est illisible (fichier incomplet ou format inconnu).")
+        return _extraire_voix(source, dossier)
 
 
 def _normaliser_nom(texte: str) -> str:
@@ -15414,34 +15447,44 @@ def page_transcription_vocale(request: Request):
         return redirection
     return templates.TemplateResponse(request, "transcription_vocale.html", {
         "transcription_configuree": bool(whatsapp_business.CLE_OPENAI), "taille_max_mo": TAILLE_MAX_VOCAL // (1024 * 1024),
+        "taille_max_video_mo": TAILLE_MAX_VIDEO_VOCALE // (1024 * 1024), "extensions_video": sorted(EXTENSIONS_VIDEO_VOCALE),
     })
 
 
 @app.post("/transcription-vocale/transcrire")
 async def transcrire_vocal_depose(request: Request, fichier: UploadFile = File(...)):
-    """Transcrit un fichier audio depose (vocal WhatsApp .ogg/.opus, m4a, mp3...) et renvoie le texte. Le fichier et le texte ne sont pas enregistres."""
+    """Transcrit un audio (vocal WhatsApp .ogg/.opus, m4a, mp3...) ou le son d'une video et renvoie le texte. Le fichier et le texte ne sont pas enregistres."""
     if not utilisateur_connecte(request):
         return JSONResponse({"erreur": "Session expirée, rechargez la page."}, status_code=401)
-    octets = await fichier.read()
-    if not octets:
-        return JSONResponse({"erreur": "Le fichier est vide."}, status_code=400)
-    if len(octets) > TAILLE_MAX_VOCAL:
-        return JSONResponse({"erreur": f"Fichier trop volumineux ({len(octets) // (1024 * 1024)} Mo, {TAILLE_MAX_VOCAL // (1024 * 1024)} Mo maximum)."}, status_code=400)
     extension = os.path.splitext(fichier.filename or "")[1].lstrip(".").lower()
     mime = (fichier.content_type or "").lower()
-    if extension and extension not in EXTENSIONS_VOCAL_IMPORT and not mime.startswith(("audio/", "video/")):
-        return JSONResponse({"erreur": "Format non pris en charge (ogg, opus, m4a, mp3, wav, webm, aac)."}, status_code=400)
+    video = _est_video_deposee(extension, mime)
+    fichier.file.seek(0, os.SEEK_END)
+    taille = fichier.file.tell()
+    fichier.file.seek(0)
+    maximum = TAILLE_MAX_VIDEO_VOCALE if video else TAILLE_MAX_VOCAL
+    if not taille:
+        return JSONResponse({"erreur": "Le fichier est vide."}, status_code=400)
+    if taille > maximum:
+        return JSONResponse({"erreur": f"Fichier trop volumineux ({taille // (1024 * 1024)} Mo, {maximum // (1024 * 1024)} Mo maximum)."}, status_code=400)
+    if extension and not video and extension not in EXTENSIONS_VOCAL_IMPORT and not mime.startswith("audio/"):
+        return JSONResponse({"erreur": "Format non pris en charge (audio : ogg, opus, m4a, mp3, wav, aac ; vidéo : mp4, mov, webm, mkv, avi)."}, status_code=400)
+    octets = b"" if video else await fichier.read()
     mime_extension = {"m4a": "audio/m4a", "mp4": "audio/mp4", "wav": "audio/wav", "ogg": "audio/ogg", "oga": "audio/ogg", "opus": "audio/ogg", "webm": "audio/webm", "aac": "audio/aac", "caf": "audio/x-caf"}
     if extension in ("ogg", "oga", "opus") or not mime or mime == "application/octet-stream":     # un vocal WhatsApp .opus est un ogg : Whisper ne connait que « ogg »
         mime = mime_extension.get(extension, "audio/mpeg")
     try:
-        if len(octets) > SEUIL_COMPRESSION_VOCAL:
+        if video:
+            octets, mime = await asyncio.to_thread(_son_de_video, fichier.file, extension), "audio/mpeg"
+        elif len(octets) > SEUIL_COMPRESSION_VOCAL:
             octets, mime = await asyncio.to_thread(_compresser_vocal, octets, extension), "audio/mpeg"
         texte = (await asyncio.to_thread(whatsapp_business.transcrire_audio, octets, mime)).strip()
+    except ValueError as erreur:
+        return JSONResponse({"erreur": str(erreur)}, status_code=422)
     except Exception as erreur:
         return JSONResponse({"erreur": f"Transcription impossible : {erreur}"}, status_code=502)
     if not texte:
-        return JSONResponse({"erreur": "Aucune parole détectée dans ce vocal."}, status_code=422)
+        return JSONResponse({"erreur": "Aucune parole détectée dans cet enregistrement."}, status_code=422)
     return JSONResponse({"texte": texte})
 
 
