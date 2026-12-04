@@ -1,0 +1,454 @@
+{% extends "base.html" %}
+{% set page_actuelle = "mois_google" %}
+{% block titre %}Posts Google — {{ espace.nom }}{% endblock %}
+{% block contenu %}
+<p><a href="/mois-google">‹ Tous les espaces</a></p>
+<h1>Posts Google de {{ espace.nom }}</h1>
+<p class="texte-discret">{{ nb_fiches }} fiche{{ "s" if nb_fiches != 1 }} · {{ langues[langue] }}. Un même texte pour toutes les fiches, avec le nom de leur ville.</p>
+<p class="mg-info" id="mg-message" role="status"></p>
+
+<details class="mg-etape" id="charte" {% if not banque and not cartes %}open{% endif %}>
+  <summary><span class="mg-num">1</span> La charte de l'espace <small>{{ banque|length }} image{{ "s" if banque|length != 1 }} dans la banque · {{ couleurs|length }} couleur{{ "s" if couleurs|length != 1 }}</small></summary>
+
+  <div class="mg-reprise">
+    <label>S'inspirer de la charte d'une fiche
+      <select id="mg-ref-fiche">
+        <option value="">Choisir une fiche…</option>
+        {% for c in references %}<option value="{{ c.id }}">{{ "★ " if c.id in ids_espace }}{{ c.nom }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="button" class="bouton-secondaire" id="mg-reprendre-fiche">Reprendre</button>
+    {% if autres_espaces %}
+    <label>Reprendre la charte d'un autre espace
+      <select id="mg-ref-espace">
+        <option value="">Choisir un espace…</option>
+        {% for e in autres_espaces %}<option value="{{ e.id }}">{{ e.nom }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="button" class="bouton-secondaire" id="mg-reprendre-espace">Reprendre</button>
+    {% endif %}
+  </div>
+
+  <h3>Banque d'images</h3>
+  <p class="texte-discret">Elles ne sont jamais publiées telles quelles : l'IA s'en inspire pour les couleurs, l'ambiance et le style.</p>
+  <p><label class="bouton-secondaire mg-fichier">➕ Ajouter des images<input type="file" accept="image/*" id="mg-banque-ajout" multiple hidden></label></p>
+  <div class="mg-banque">
+    {% for image in banque %}
+    <figure><img src="{{ image.image_url }}" alt="Image de la banque" loading="lazy" referrerpolicy="no-referrer"><button type="button" data-image="{{ image.id }}" aria-label="Retirer cette image">✕</button></figure>
+    {% endfor %}
+  </div>
+
+  <h3>Couleurs de la marque</h3>
+  <div class="mg-couleurs">
+    {% for i in range(3) %}
+    <label><input type="checkbox" class="mg-couleur-oui" {% if couleurs|length > i %}checked{% endif %}> {{ "Principale" if i == 0 else "Secondaire " ~ i }}
+      <input type="color" class="mg-couleur" value="{{ couleurs[i] if couleurs|length > i else '#c9a227' }}"></label>
+    {% endfor %}
+  </div>
+  <label class="mg-large">Consignes pour les visuels (facultatif)
+    <textarea data-charte="consignes_visuel" rows="2" maxlength="1000" placeholder="Ex. : bijoux en or en gros plan, ambiance claire, fond bleu nuit…">{{ charte.consignes_visuel }}</textarea></label>
+
+  <h3>Pour les textes</h3>
+  <div class="mg-formulaire">
+    <label>Nom de la marque <input type="text" data-charte="marque" value="{{ charte.marque }}" maxlength="80"></label>
+    <label>Langue des posts <select data-charte="langue">{% for code, libelle in langues.items() %}<option value="{{ code }}" {% if code == langue %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
+    <label>Bouton sous le post <select data-charte="type_appel_action">{% for valeur, libelle in actions %}<option value="{{ valeur }}" {% if valeur == charte.type_appel_action %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
+    <label>Lien du bouton <input type="url" data-charte="url_appel_action" value="{{ charte.url_appel_action }}" placeholder="Inutile pour « Appeler »"></label>
+  </div>
+  <label class="mg-large">Ce que fait la marque (l'IA ne s'appuie que là-dessus : services, ce qui est vrai pour toutes les agences)
+    <textarea data-charte="presentation" rows="7" maxlength="14000">{{ charte.presentation }}</textarea></label>
+</details>
+
+<details class="mg-etape" id="fiches" {% if sans_ville %}open{% endif %}>
+  <summary><span class="mg-num">2</span> Les fiches <small>{{ nb_fiches }} cochée{{ "s" if nb_fiches != 1 }}{% if sans_ville %} · <strong>{{ sans_ville }} sans ville</strong>{% endif %}</small></summary>
+  <p class="texte-discret">La ville remplace {ville} dans les textes. Corrige-la si besoin ; décoche les fiches à laisser de côté.</p>
+  {% if sans_ville %}<p><button type="button" class="bouton-secondaire" id="mg-lire-villes">📍 Lire les villes manquantes sur Google</button></p>{% endif %}
+  <div class="mg-fiches">
+    {% for f in fiches %}
+    <div class="mg-fiche{{ ' mg-sans-ville' if not f.ville }}">
+      <label><input type="checkbox" class="mg-incluse" value="{{ f.id }}" {% if not f.exclue %}checked{% endif %}> <span>{{ f.nom }}{% if f.validation %} <em title="Fiche non validée : le post attendra">⚠️</em>{% endif %}</span></label>
+      <input type="text" class="mg-ville" data-id="{{ f.id }}" value="{{ f.ville }}" placeholder="Ville ?" maxlength="80" aria-label="Ville de {{ f.nom }}">
+    </div>
+    {% endfor %}
+  </div>
+</details>
+
+<section class="mg-etape" id="preparer">
+  <h2><span class="mg-num">3</span> Préparer une période</h2>
+  <div class="mg-formulaire">
+    <label>À partir du <input type="date" id="mg-depart" value="{{ depart }}"></label>
+    <label>Pendant <select id="mg-duree">
+      <option value="7">1 semaine</option><option value="14">2 semaines</option><option value="mois1" selected>1 mois</option>
+      <option value="42">6 semaines</option><option value="mois2">2 mois</option><option value="mois3">3 mois</option>
+    </select></label>
+    <label>Heure (de Paris) <input type="time" id="mg-heure" value="{{ heure }}"></label>
+  </div>
+  <fieldset class="mg-choix"><legend>Quels jours ?</legend>
+    {% for jour in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}<label class="mg-jour"><input type="checkbox" name="mg-jour" value="{{ loop.index0 }}" {% if loop.index0 in (1, 4) %}checked{% endif %}><span>{{ jour }}</span></label>{% endfor %}
+  </fieldset>
+  <label class="mg-large">Sujets ou événements de la période (facultatif, en français)
+    <textarea id="mg-consignes" rows="2" maxlength="2000" placeholder="Ex. : fêtes de fin d'année, estimation gratuite, bijoux cassés…"></textarea></label>
+  {% if hors_page %}<p class="mg-attention">Ces fiches ont déjà {{ hors_page }} post(s) Google programmé(s) ailleurs, jusqu'au {{ hors_page_jusquau }}.</p>{% endif %}
+  <p><button type="button" class="bouton" id="mg-preparer">✨ Préparer</button></p>
+  <p class="mg-info" id="mg-etat-preparer"></p>
+</section>
+
+<section class="mg-etape" id="posts">
+  <h2><span class="mg-num">4</span> Relire et programmer</h2>
+  <p class="texte-discret">Tout s'enregistre dès que tu quittes un champ. Rien n'est publié tant que tu n'as pas programmé.</p>
+  {% set sans_image = cartes|selectattr("post.etat", "equalto", "BROUILLON")|rejectattr("post.image_url")|list|length %}
+  {% if a_programmer %}
+  <p class="mg-actions">
+    <button type="button" class="bouton" id="mg-programmer" data-posts="{{ a_programmer }}" data-fiches="{{ nb_fiches }}">🚀 Programmer les {{ a_programmer }} posts sur les {{ nb_fiches }} fiches</button>
+    {% if sans_image %}<button type="button" class="bouton-secondaire" id="mg-images">🎨 Créer les {{ sans_image }} images manquantes</button>{% endif %}
+    <button type="button" class="bouton-secondaire" id="mg-vider">🗑️ Supprimer les brouillons</button>
+  </p>
+  <p class="texte-discret">Les fiches partent par groupes de {{ par_creneau }} tous les quarts d'heure, à partir de l'heure choisie.</p>
+  {% endif %}
+  <p class="mg-info" id="mg-etat-tout"></p>
+  {% if not cartes %}<p class="texte-vide">Aucun post préparé.</p>{% endif %}
+  <div class="mg-grille">
+    {% for c in cartes %}
+    {% set p = c.post %}
+    <article class="mg-carte mg-{{ p.etat|lower }}" id="post-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ p.etat }}" data-image="{{ 1 if p.image_url else '' }}">
+      <div class="mg-visuel">{% if p.image_url %}<a href="{{ p.image_url }}" target="_blank" rel="noopener"><img src="{{ p.image_url }}" alt="Image du {{ date_lisible(p.prevu_le) }}" loading="lazy" referrerpolicy="no-referrer"></a>{% else %}<span>Sans image</span>{% endif %}</div>
+      <p class="mg-quand">{{ date_lisible(p.prevu_le)|capitalize }}</p>
+      <p><span class="mg-badge">{{ "Programmé" if p.etat == "PROGRAMME" else "À relire" }}</span> <span class="texte-discret">{{ p.sujet }}</span></p>
+      {% if p.avertissement and p.etat == "BROUILLON" %}<p class="mg-attention">{{ p.avertissement }}</p>{% endif %}
+      {% if c.mots and p.etat == "BROUILLON" %}<p class="mg-attention">Mot à vérifier : « {{ c.mots|join(" », « ") }} ».</p>{% endif %}
+      <p class="mg-erreur" data-role="message" hidden></p>
+      {% if p.etat == "BROUILLON" %}
+      <label class="mg-champ">Texte{% if c.exemple %} <small>({ville} deviendra « {{ c.exemple }} », etc.)</small>{% endif %}
+        <textarea name="texte" rows="10" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
+      <label class="mg-champ">Date et heure <input type="datetime-local" name="quand" value="{{ p.prevu_le.strftime('%Y-%m-%dT%H:%M') }}"></label>
+      <details class="mg-scene"><summary>L'image demandée à l'IA</summary>
+        <textarea name="scene" rows="3" maxlength="900" aria-label="Description de l'image">{{ p.scene }}</textarea>
+        <small>Tu peux l'écrire en français, puis « Refaire l'image ».</small></details>
+      <p class="mg-info" data-role="enregistre"></p>
+      {% else %}
+      <p class="mg-extrait">{{ p.texte }}</p>
+      <p>{{ c.bilan.publies }} publié(s) · {{ c.bilan.attente }} en attente{% if c.bilan.echecs %} · <strong class="mg-rouge">{{ c.bilan.echecs }} échec(s)</strong> (voir <a href="/historique">l'historique</a>){% endif %}</p>
+      {% if not c.bilan.total %}<p class="mg-attention">Les posts Google ont été supprimés ailleurs.</p>{% endif %}
+      {% endif %}
+      <p class="mg-traduction" data-role="traduction" hidden></p>
+      <div class="mg-actions">
+        {% if p.etat == "BROUILLON" %}
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="image-ia">🎨 {{ "Refaire l'image" if p.image_url else "Créer l'image" }}</button>
+        <label class="bouton-secondaire bouton-mini mg-fichier">🖼️ Mon image<input type="file" accept="image/*" data-role="fichier" hidden></label>
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer">Supprimer</button>
+        {% else %}
+        {% if c.bilan.attente %}<button type="button" class="bouton-secondaire bouton-mini" data-action="deprogrammer">Déprogrammer ({{ c.bilan.attente }})</button>
+        {% else %}<button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer">Retirer de la page</button>{% endif %}
+        {% endif %}
+        {% if langue != "fr" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="traduire">🇫🇷 En français</button>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<style>
+  .mg-etape{margin:1.4rem 0;padding-top:1rem;border-top:1px solid var(--carte-bordure)}
+  .mg-etape summary{cursor:pointer;font-size:1.15rem;font-weight:700}
+  .mg-etape summary small{font-weight:400;font-size:.85rem;color:var(--texte-discret);margin-left:.4rem}
+  .mg-scene summary{font-size:.86rem;font-weight:400}
+  .mg-num{display:inline-flex;align-items:center;justify-content:center;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--accent,#4f46e5);color:#fff;font-size:.95rem;margin-right:.3rem}
+  .mg-formulaire,.mg-reprise,.mg-couleurs{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:flex-end;margin:.6rem 0}
+  .mg-formulaire label,.mg-reprise label,.mg-large,.mg-champ{display:flex;flex-direction:column;gap:.2rem}
+  .mg-reprise select{max-width:20rem}
+  .mg-large{max-width:46rem;margin:.6rem 0}
+  .mg-large textarea,.mg-champ textarea,.mg-champ input,.mg-scene textarea{width:100%}
+  .mg-couleurs label{display:flex;flex-direction:row;align-items:center;gap:.4rem}
+  .mg-couleurs input[type=checkbox],.mg-fiche input[type=checkbox]{width:auto;margin:0}
+  .mg-couleurs input[type=color]{width:3rem;height:2rem;padding:0;border:1px solid var(--carte-bordure)}
+  .mg-fichier{display:inline-block;cursor:pointer}
+  .mg-banque{display:grid;grid-template-columns:repeat(auto-fill,minmax(6rem,1fr));gap:.4rem;max-height:20rem;overflow:auto}
+  .mg-banque figure{margin:0;position:relative}
+  .mg-banque img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;display:block}
+  .mg-banque button{position:absolute;top:.2rem;right:.2rem;width:1.6rem;height:1.6rem;padding:0;border:0;border-radius:50%;background:rgba(17,24,39,.8);color:#fff;cursor:pointer}
+  .mg-fiches{max-height:24rem;overflow:auto;border:1px solid var(--carte-bordure);border-radius:8px;padding:.3rem .6rem}
+  .mg-fiche{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center;justify-content:space-between;padding:.25rem 0;border-bottom:1px solid var(--carte-bordure)}
+  .mg-fiche label{display:flex;flex-direction:row;align-items:center;gap:.5rem;flex:1 1 16rem;margin:0}
+  .mg-fiche .mg-ville{flex:0 1 14rem;margin:0}
+  .mg-sans-ville .mg-ville{border:2px solid #d97706}
+  .mg-choix{border:0;padding:0;margin:.6rem 0;display:flex;flex-wrap:wrap;gap:.4rem}
+  .mg-choix legend{padding:0;margin-bottom:.3rem}
+  .mg-jour{cursor:pointer}
+  .mg-jour input{position:absolute;opacity:0;width:1px;height:1px}
+  .mg-jour span{display:inline-block;padding:.35rem .8rem;border:1px solid var(--carte-bordure);border-radius:99px;background:var(--carte);color:var(--texte)}
+  .mg-jour input:checked+span{background:var(--accent,#4f46e5);border-color:var(--accent,#4f46e5);color:#fff}
+  .mg-jour input:focus-visible+span{outline:2px solid var(--accent,#4f46e5);outline-offset:2px}
+  .mg-info{font-size:.9rem;color:var(--texte-discret);margin:.3rem 0;min-height:1em}
+  .mg-attention{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
+  .mg-erreur{color:#991b1b;background:#fee2e2;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
+  .mg-rouge{color:#dc2626}
+  .mg-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:1rem;align-items:start}
+  .mg-carte{border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);padding:.6rem;scroll-margin-top:1rem;min-width:0}
+  .mg-carte p{margin:.4rem 0}
+  .mg-visuel{aspect-ratio:4/3;border-radius:8px;overflow:hidden;background:rgba(127,127,127,.18);display:flex;align-items:center;justify-content:center;color:var(--texte-discret)}
+  .mg-visuel a,.mg-visuel img{width:100%;height:100%;display:block;object-fit:cover}
+  .mg-quand{font-weight:700}
+  .mg-badge{display:inline-block;padding:.1rem .55rem;border-radius:99px;font-size:.78rem;font-weight:700;background:#e5e7eb;color:#1f2937}
+  .mg-programme .mg-badge{background:#d1fae5;color:#065f46}
+  .mg-champ{font-size:.86rem;margin:.5rem 0}
+  .mg-extrait,.mg-traduction{white-space:pre-line;font-size:.88rem;max-height:14rem;overflow:auto}
+  .mg-traduction{border-left:3px solid var(--accent,#4f46e5);padding-left:.6rem}
+  .mg-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+</style>
+<script>
+(function () {
+  const base = "/mois-google/{{ espace.id }}", CLE = "mg-messages-{{ espace.id }}";
+  const MAX_PAR_APPEL = {{ max_par_appel }}, MAX_POSTS = {{ max_posts }};
+  const tous = (s, racine) => Array.from((racine || document).querySelectorAll(s));
+  const el = (id) => document.getElementById(id);
+
+  async function envoyer(chemin, corps) {
+    const options = { method: "POST" };
+    if (corps instanceof FormData) options.body = corps;
+    else { options.headers = { "Content-Type": "application/json" }; options.body = JSON.stringify(corps || {}); }
+    const reponse = await fetch(chemin, options);
+    let donnees = {};
+    try { donnees = await reponse.json(); } catch (e) { /* reponse illisible */ }
+    if (!reponse.ok) {
+      const erreur = new Error(donnees.erreur || "Action impossible (erreur " + reponse.status + ").");
+      erreur.mot = donnees.mot;
+      erreur.image = donnees.image;
+      throw erreur;
+    }
+    return donnees;
+  }
+  // les messages a montrer apres le rechargement de la page
+  const garder = (messages) => sessionStorage.setItem(CLE, JSON.stringify(messages));
+  function recharger(ancre) {
+    sessionStorage.setItem(CLE + "-ouverts", JSON.stringify(tous("details.mg-etape").filter((d) => d.open).map((d) => d.id)));
+    if (ancre) history.replaceState(null, "", "#" + ancre);
+    location.reload();
+  }
+  try {
+    JSON.parse(sessionStorage.getItem(CLE + "-ouverts") || "[]").forEach((id) => { el(id).open = true; });
+    Object.entries(JSON.parse(sessionStorage.getItem(CLE) || "{}")).forEach(([id, texte]) => {
+      const zone = id === "preparer" ? el("mg-etat-preparer") : id === "tout" ? el("mg-etat-tout") : id === "page" ? el("mg-message") : document.querySelector("#post-" + id + " [data-role=message]");
+      if (zone) { zone.textContent = texte; zone.hidden = false; }
+    });
+  } catch (e) { /* rien a montrer */ }
+  sessionStorage.removeItem(CLE);
+  sessionStorage.removeItem(CLE + "-ouverts");
+
+  // ---------- 1 et 2 : charte et fiches
+  let enRoute = Promise.resolve();                      // enregistrements en cours : on les attend avant de preparer ou programmer
+  let echec = "";
+  function suivre(action) {
+    enRoute = enRoute.then(action).then(() => { echec = ""; el("mg-message").textContent = "Enregistré ✓"; }, (e) => { echec = e.message; el("mg-message").textContent = "Non enregistré : " + e.message; });
+    return enRoute;
+  }
+  const enregistrerCharte = (corps) => suivre(() => envoyer(base + "/charte", corps));
+  tous("[data-charte]").forEach((champ) => champ.addEventListener("change", async () => {
+    await enregistrerCharte({ [champ.dataset.charte]: champ.value });
+    if (champ.dataset.charte === "langue" && !echec) recharger();
+  }));
+  tous(".mg-couleur, .mg-couleur-oui").forEach((champ) => champ.addEventListener("change", () => {
+    if (champ.type === "color") champ.parentElement.querySelector(".mg-couleur-oui").checked = true;
+    enregistrerCharte({ couleurs: tous(".mg-couleur").filter((c) => c.parentElement.querySelector(".mg-couleur-oui").checked).map((c) => c.value) });
+  }));
+  tous(".mg-ville").forEach((champ) => champ.addEventListener("change", () => {
+    champ.closest(".mg-fiche").classList.toggle("mg-sans-ville", !champ.value.trim());
+    enregistrerCharte({ ville: { id: champ.dataset.id, nom: champ.value } });
+  }));
+  tous(".mg-incluse").forEach((c) => c.addEventListener("change", async () => {
+    await enregistrerCharte({ exclus: tous(".mg-incluse").filter((i) => !i.checked).map((i) => +i.value) });
+    if (!echec) recharger();
+  }));
+
+  async function reprendre(bouton, chemin, corps) {
+    const avant = bouton.textContent;
+    bouton.disabled = true; bouton.textContent = "Reprise…";
+    try { const r = await envoyer(base + chemin, corps); garder({ page: r.message }); recharger(); }
+    catch (e) { el("mg-message").textContent = e.message; bouton.disabled = false; bouton.textContent = avant; }
+  }
+  el("mg-reprendre-fiche").addEventListener("click", (e) => { if (el("mg-ref-fiche").value) reprendre(e.target, "/reprendre-fiche", { client_id: +el("mg-ref-fiche").value }); });
+  const parEspace = el("mg-reprendre-espace");
+  if (parEspace) parEspace.addEventListener("click", () => { if (el("mg-ref-espace").value) reprendre(parEspace, "/reprendre-espace", { etiquette_id: +el("mg-ref-espace").value }); });
+
+  el("mg-banque-ajout").addEventListener("change", async (evenement) => {
+    const fichiers = Array.from(evenement.target.files), zone = el("mg-message");
+    let n = 0;
+    try {
+      for (const fichier of fichiers) {
+        zone.textContent = "Envoi de l'image " + (n + 1) + " sur " + fichiers.length + "…";
+        const donnees = new FormData(); donnees.append("fichiers", fichier);
+        await envoyer(base + "/banque", donnees);
+        n += 1;
+      }
+    } catch (e) { if (!n) { zone.textContent = e.message; return; } garder({ page: n + " image(s) ajoutée(s) sur " + fichiers.length + ". " + e.message }); }
+    recharger();
+  });
+  tous("[data-image]").forEach((bouton) => bouton.addEventListener("click", async () => {
+    bouton.disabled = true;
+    try { await envoyer(base + "/banque/" + bouton.dataset.image + "/supprimer"); bouton.closest("figure").remove(); }
+    catch (e) { el("mg-message").textContent = e.message; bouton.disabled = false; }
+  }));
+
+  const lireVilles = el("mg-lire-villes");
+  if (lireVilles) lireVilles.addEventListener("click", async () => {
+    lireVilles.disabled = true;
+    let total = 0, reste = 0;
+    try {
+      for (;;) {
+        lireVilles.textContent = "Lecture sur Google… " + total + " trouvée(s)";
+        const r = await envoyer(base + "/villes/lire");
+        total += r.trouvees; reste = r.restantes;
+        if (!r.trouvees || !r.restantes) break;
+      }
+    } catch (e) { el("mg-message").textContent = e.message; }
+    garder({ page: total + " ville(s) trouvée(s)" + (reste ? ", " + reste + " à saisir à la main." : ".") });
+    recharger();
+  });
+
+  // ---------- 3. preparer
+  function datesChoisies() {
+    const depart = el("mg-depart").value, duree = el("mg-duree").value, heure = el("mg-heure").value || "09:00";
+    if (!depart) return [];
+    const jour = new Date(depart + "T12:00:00"), fin = new Date(jour);
+    if (duree.startsWith("mois")) fin.setMonth(fin.getMonth() + +duree.slice(4));
+    else fin.setDate(fin.getDate() + +duree);
+    const coches = new Set(tous("[name=mg-jour]:checked").map((c) => +c.value)), dates = [], deux = (n) => String(n).padStart(2, "0");
+    for (; jour < fin; jour.setDate(jour.getDate() + 1)) {
+      if (coches.has((jour.getDay() + 6) % 7)) dates.push(jour.getFullYear() + "-" + deux(jour.getMonth() + 1) + "-" + deux(jour.getDate()) + "T" + heure);
+    }
+    return dates;
+  }
+  const preparer = el("mg-preparer");
+  function compter() {
+    const n = datesChoisies().length;
+    preparer.disabled = !n || n > MAX_POSTS;
+    preparer.textContent = !n ? "Choisis au moins un jour" : n > MAX_POSTS ? n + " posts : " + MAX_POSTS + " au plus à la fois" : "✨ Préparer " + n + " post" + (n > 1 ? "s" : "") + " et leurs images";
+  }
+  ["mg-depart", "mg-duree", "mg-heure"].forEach((id) => el(id).addEventListener("change", compter));
+  tous("[name=mg-jour]").forEach((c) => c.addEventListener("change", compter));
+  compter();
+
+  async function creerImages(ids, zone) {
+    let faites = 0;
+    for (const id of ids) {
+      zone.textContent = "Création des images… " + faites + " sur " + ids.length + " (garde cette page ouverte)";
+      try { await envoyer("/mois-google/post/" + id + "/image-ia"); faites += 1; }
+      catch (e) { return "Images créées : " + faites + " sur " + ids.length + ". " + e.message; }
+    }
+    return "";
+  }
+  preparer.addEventListener("click", async () => {
+    const dates = datesChoisies(), zone = el("mg-etat-preparer"), consignes = el("mg-consignes").value;
+    preparer.disabled = true;
+    await enRoute;
+    if (echec) { zone.textContent = "Corrige d'abord ce qui n'est pas enregistré : " + echec; compter(); return; }
+    const ids = [];
+    let souci = "";
+    try {
+      for (let i = 0; i < dates.length; i += MAX_PAR_APPEL) {
+        zone.textContent = "L'IA écrit les posts… " + i + " sur " + dates.length + " (garde cette page ouverte)";
+        const r = await envoyer(base + "/preparer", { consignes, dates: dates.slice(i, i + MAX_PAR_APPEL) });
+        ids.push(...r.ids);
+      }
+      souci = await creerImages(ids, zone);
+    } catch (e) {
+      if (!ids.length) { zone.textContent = e.message; compter(); return; }
+      souci = ids.length + " posts préparés sur " + dates.length + ". " + e.message;
+    }
+    garder(souci ? { preparer: souci } : {});
+    recharger("posts");
+  });
+
+  // ---------- 4. relire et programmer
+  function enregistrer(carte, corps) {
+    const info = carte.querySelector("[data-role=enregistre]"), message = carte.querySelector("[data-role=message]");
+    info.textContent = "Enregistrement…";
+    return suivre(async () => {
+      try {
+        const r = await envoyer("/mois-google/post/" + carte.dataset.id, corps);
+        info.textContent = "Enregistré ✓" + (r.mots && r.mots.length ? " · mot à vérifier : « " + r.mots.join(" », « ") + " »" : "");
+        message.hidden = true;
+      } catch (e) {
+        info.textContent = "";
+        message.textContent = "Non enregistré : " + e.message; message.hidden = false;
+        throw e;
+      }
+    });
+  }
+
+  const programmer = el("mg-programmer");
+  if (programmer) programmer.addEventListener("click", async () => {
+    const zone = el("mg-etat-tout");
+    await enRoute;
+    if (echec) { zone.textContent = "Corrige d'abord ce qui n'est pas enregistré : " + echec; return; }
+    const n = programmer.dataset.posts, f = programmer.dataset.fiches;
+    if (!confirm("Programmer " + n + " post(s) sur " + f + " fiche(s), soit " + n * f + " publications Google ?")) return;
+    programmer.disabled = true; zone.textContent = "Programmation…";
+    const options = {};
+    for (;;) {
+      try {
+        const r = await envoyer(base + "/programmer", options);
+        garder({ tout: r.nombre + " post(s) programmé(s) sur " + r.fiches + " fiche(s)." });
+        return recharger("posts");
+      } catch (e) {
+        if (e.mot && !options.forcer && confirm(e.message + " Programmer quand même ?")) { options.forcer = true; continue; }
+        if (e.image && !options.sans_image && confirm(e.message + " Programmer quand même, sans image pour ceux-là ?")) { options.sans_image = true; continue; }
+        zone.textContent = "Rien n'a été programmé. " + e.message;
+        programmer.disabled = false;
+        return;
+      }
+    }
+  });
+
+  const manquantes = el("mg-images");
+  if (manquantes) manquantes.addEventListener("click", async () => {
+    manquantes.disabled = true;
+    await enRoute;
+    const souci = await creerImages(tous(".mg-carte[data-etat=BROUILLON]").filter((c) => !c.dataset.image).map((c) => c.dataset.id), el("mg-etat-tout"));
+    garder(souci ? { tout: souci } : {});
+    recharger("posts");
+  });
+
+  const vider = el("mg-vider");
+  if (vider) vider.addEventListener("click", async () => {
+    if (!confirm("Supprimer tous les brouillons de cet espace ? C'est définitif. Les posts déjà programmés ne bougent pas.")) return;
+    vider.disabled = true;
+    try { await envoyer(base + "/supprimer-brouillons"); recharger("posts"); }
+    catch (e) { el("mg-etat-tout").textContent = e.message; vider.disabled = false; }
+  });
+
+  tous(".mg-carte").forEach((carte) => {
+    const id = carte.dataset.id, message = carte.querySelector("[data-role=message]");
+    const dire = (texte) => { message.textContent = texte; message.hidden = false; };
+    tous("textarea, input[name=quand]", carte).forEach((champ) => champ.addEventListener("change", () => enregistrer(carte, { [champ.name]: champ.value })));
+    const fichier = carte.querySelector("[data-role=fichier]");
+    if (fichier) fichier.addEventListener("change", async () => {
+      const donnees = new FormData(); donnees.append("fichier", fichier.files[0]);
+      dire("Envoi de l'image…");
+      try { await envoyer("/mois-google/post/" + id + "/image", donnees); recharger("post-" + id); }
+      catch (e) { dire(e.message); fichier.value = ""; }
+    });
+    tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
+      const action = bouton.dataset.action, avant = bouton.textContent;
+      if (action === "supprimer" && !confirm("Supprimer ce post de la page ?")) return;
+      if (action === "deprogrammer" && !confirm("Retirer les publications pas encore parties, sur toutes les fiches ?")) return;
+      bouton.disabled = true; bouton.textContent = action === "image-ia" ? "Création de l'image…" : "…";
+      message.hidden = true;
+      try {
+        await enRoute;
+        const r = await envoyer("/mois-google/post/" + id + "/" + action);
+        if (action === "traduire") {
+          const zone = carte.querySelector("[data-role=traduction]");
+          zone.textContent = r.francais; zone.hidden = false;
+          bouton.disabled = false; bouton.textContent = avant;
+          return;
+        }
+        recharger(action === "supprimer" ? "posts" : "post-" + id);
+      } catch (e) {
+        dire(e.message);
+        bouton.disabled = false; bouton.textContent = avant;
+      }
+    }));
+  });
+})();
+</script>
+{% endblock %}

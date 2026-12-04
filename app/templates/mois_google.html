@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% set page_actuelle = "mois_google" %}
+{% block titre %}Mois de posts Google — Fiche Locale{% endblock %}
+{% block contenu %}
+<h1>Mois de posts Google</h1>
+<p class="texte-discret">Prépare un mois de posts pour un espace, relis tout sur une page, puis programme-le d'un coup sur toutes ses fiches.</p>
+
+{% if not lignes %}
+<p class="texte-vide">Aucun espace pour l'instant : coche « Isoler dans un espace séparé » sur la page <a href="/etiquettes">Étiquettes</a>.</p>
+{% else %}
+<ul class="mg-liste">
+  {% for l in lignes %}
+  <li>
+    <a href="/mois-google/{{ l.etiquette.id }}">
+      <strong>{{ l.etiquette.nom }}</strong>
+      <span>{{ l.fiches }} fiche{{ "s" if l.fiches != 1 }} · {{ l.langue }}</span>
+      <small>{% if l.brouillons %}{{ l.brouillons }} brouillon{{ "s" if l.brouillons != 1 }} à relire{% if l.jusquau %} · {% endif %}{% endif %}{% if l.jusquau %}programmé jusqu'au {{ l.jusquau }}{% elif not l.brouillons %}rien de préparé{% endif %}</small>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<style>
+  .mg-liste{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.8rem;max-width:60rem}
+  .mg-liste a{display:flex;flex-direction:column;gap:.3rem;padding:1rem;border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);color:var(--texte);text-decoration:none;height:100%}
+  .mg-liste a:hover,.mg-liste a:focus-visible{border-color:var(--accent,#4f46e5)}
+  .mg-liste small{color:var(--texte-discret)}
+</style>
+{% endblock %}

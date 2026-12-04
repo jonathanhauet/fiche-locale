@@ -136,6 +136,7 @@ from . import (
     atelier_fiches,
     stories,
     publications_serie,
+    mois_google,
     compression_routes,
     audit_fiche,
     audit_fiche_routes,
@@ -8589,6 +8590,9 @@ app.include_router(stories.creer_routeur(templates, lambda request: utilisateur_
 app.include_router(publications_serie.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: nom_affiche_carrousel(client),
     lambda *args: _generer_image_ia_pour_client(*args)))
+# Mois de posts Google par espace : charte et banque d'images de l'espace, brouillons relus sur une page, programmes d'un coup sur toutes les fiches (voir mois_google.py)
+app.include_router(mois_google.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
+    lambda client: variables_fiche(client), lambda db, client: _references_fiche_google(db, client)))
 app.include_router(pipette_routes.creer_routeur(templates, lambda request: rediriger_si_non_connecte(request)))
 app.include_router(carte_prospect.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 app.include_router(audit_fiche_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
