@@ -182,6 +182,12 @@ def publier_photo(token_instagram: str, instagram_id: str, image_url: str, capti
     return _media_publish(token_instagram, instagram_id, conteneur_id, "du conteneur Instagram")
 
 
+def verifier_video_story(token_instagram: str, instagram_id: str, video_url: str) -> None:
+    """Fait examiner la video par Instagram (conteneur cree puis traite) SANS rien publier : leve une erreur avec sa reponse s'il la refuse."""
+    conteneur_id = _creer_conteneur(instagram_id, {"media_type": "STORIES", "video_url": video_url, "access_token": token_instagram}, "de la story Instagram", attentes=())
+    _attendre_conteneur_pret(instagram_id, conteneur_id, token_instagram, tentatives=24, attente_secondes=ATTENTE_CONTENEUR_VIDEO_SECONDES)
+
+
 def publier_story(token_instagram: str, instagram_id: str, image_url: str = "", video_url: str = "") -> dict:
     """
     Publie une story : la video animee (MP4) si elle est fournie, sinon l'image (JPEG 1080x1920) ; adresses accessibles publiquement. L'API ne permet ni

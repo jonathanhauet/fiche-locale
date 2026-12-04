@@ -1076,6 +1076,29 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 echecs.append(f"{quand} : {e}")
         return {"ok": not echecs, "nombre": faites, "echecs": echecs[:5]}
 
+    @routeur.post("/story/{story_id:int}/verifier-instagram")
+    def verifier_instagram(story_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        """Instagram examine l'animation sans rien publier ; sa reponse est affichee sur la story."""
+        story, client, erreur = story_ou_erreur(request, db, story_id)
+        if erreur:
+            return erreur
+        if not instagram_pret(client):
+            return refus("Instagram n'est pas connecté pour ce client.")
+        try:
+            video = video_de(db, story)
+            if not video:
+                with _verrou_rendu:
+                    video = video_de(db, story) or fabriquer_video(db, story)
+            instagram_publish.verifier_video_story(client.token_instagram, client.instagram_id_meta, video)
+            message = "Test : Instagram accepte l'animation. Rien n'a été publié."
+        except Exception as e:
+            db.rollback()
+            message = f"Test : {e}"[:1000]
+        story = db.get(Story, story_id)
+        story.erreur = message
+        db.commit()
+        return {"ok": True, "message": message}
+
     @routeur.post("/story/{story_id:int}/pause")
     def pause(story_id: int, request: Request, db: Session = Depends(obtenir_session)):
         story, client, erreur = story_ou_erreur(request, db, story_id)

@@ -111,6 +111,7 @@
       <div class="st-actions">
         <button type="button" class="bouton-secondaire bouton-mini" data-action="animer">▶ Voir animée</button>
         {% if s.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if s.etat == "BROUILLON" else "Reprogrammer" }}</button>{% endif %}
+        {% if s.etat in ("ECHEC", "EN_PAUSE", "PROGRAMMEE") %}<button type="button" class="bouton-secondaire bouton-mini" data-action="verifier-instagram" title="Instagram examine l'animation, rien n'est publié (jusqu'à 2 minutes)">🔎 Tester sur Instagram</button>{% endif %}
         {% if s.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
         {% if s.etat != "EN_COURS" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer">Supprimer</button>{% endif %}
       </div>
