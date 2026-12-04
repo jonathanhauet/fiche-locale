@@ -42,12 +42,35 @@ CONSIGNE_STYLE_NATUREL = (
 )
 
 
+def consigne_date_du_jour(aujourdhui: date = None) -> str:
+    """Date du jour, donnee a CHAQUE appel : sans elle, l'IA ecrit par reflexe l'annee de ses connaissances (« pour 2025 » en 2026)."""
+    jour = aujourdhui or date.today()
+    return (
+        f"DATE : nous sommes le {jour.strftime('%d/%m/%Y')}. L'année en cours est {jour.year}, l'an prochain {jour.year + 1}. Dans un texte que tu rédiges, "
+        f"ne présente jamais une année passée ({jour.year - 1}, {jour.year - 2}...) comme l'année en cours ou à venir, et n'ajoute pas d'année quand rien ne "
+        "l'exige. Si la demande donne une date de publication, c'est elle la référence. Un texte à recopier ou à transcrire reste tel quel."
+    )
+
+
+def _avec_consignes_communes(systeme):
+    """Message systeme de la demande, suivi de la date du jour puis de la regle des accents."""
+    date_du_jour = consigne_date_du_jour()
+    if systeme is None:
+        return date_du_jour + "\n\n" + CONSIGNE_ACCENTS
+    if isinstance(systeme, str):
+        return systeme + "\n\n" + date_du_jour + "\n\n" + CONSIGNE_ACCENTS
+    if isinstance(systeme, list):
+        return systeme + [{"type": "text", "text": date_du_jour}, {"type": "text", "text": CONSIGNE_ACCENTS}]
+    return systeme
+
+
 class Anthropic(_AnthropicSDK):
-    """Client Anthropic qui ajoute CONSIGNE_ACCENTS (message systeme) a chaque appel de messages.create."""
+    """Client Anthropic qui ajoute la date du jour et CONSIGNE_ACCENTS (message systeme) a chaque appel (messages.create et messages.stream)."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         creer_origine = self.messages.create
+        flux_origine = self.messages.stream
 
         def creer(*a, **k):
             messages = k.get("messages")
@@ -58,16 +81,15 @@ class Anthropic(_AnthropicSDK):
                 elif isinstance(dernier.get("content"), list):
                     dernier["content"] = list(dernier["content"]) + [{"type": "text", "text": RAPPEL_ACCENTS.strip()}]
                 k["messages"] = list(messages[:-1]) + [dernier]
-            systeme = k.get("system")
-            if systeme is None:
-                k["system"] = CONSIGNE_ACCENTS
-            elif isinstance(systeme, str):
-                k["system"] = systeme + "\n\n" + CONSIGNE_ACCENTS
-            elif isinstance(systeme, list):
-                k["system"] = systeme + [{"type": "text", "text": CONSIGNE_ACCENTS}]
+            k["system"] = _avec_consignes_communes(k.get("system"))
             return creer_origine(*a, **k)
 
+        def flux(*a, **k):
+            k["system"] = _avec_consignes_communes(k.get("system"))
+            return flux_origine(*a, **k)
+
         self.messages.create = creer
+        self.messages.stream = flux
 
 
 DOSSIER_APP = os.path.dirname(os.path.abspath(__file__))
@@ -2249,8 +2271,15 @@ def prompt_image_avec_auteur(prompt_image: str, texte_post: str = "") -> str:
     return _nettoyer_texte_genere(texte)
 
 
+def _annees_ajoutees(variantes: dict, source: str, reference: date) -> list:
+    """Annees presentes ou passees ecrites par l'IA alors qu'elles ne sont pas dans le texte fourni."""
+    trouvees = {a for texte in variantes.values() for a in re.findall(r"(?<!\d)20\d\d(?!\d)", str(texte))}
+    return sorted(a for a in trouvees - set(re.findall(r"(?<!\d)20\d\d(?!\d)", source)) if reference.year - 4 <= int(a) <= reference.year)
+
+
 def adapter_post_multi_reseaux(
     texte_base: str, reseaux: list[str], contenu_site: str = "", hashtags_fixes: str = "", voix_reseaux: dict = None, nom_entreprise: str = "",
+    date_publication: date = None,
 ) -> dict[str, str]:
     """
     A partir d'un texte de post de base, genere une variante adaptee au ton
@@ -2310,6 +2339,11 @@ def adapter_post_multi_reseaux(
         "Phrases courtes, un paragraphe = une seule idee (1 a 3 phrases max), et passe des lignes entre "
         "chaque paragraphe (\\n\\n) plutot qu'un bloc compact : c'est ce qui rend un post lisible sur mobile."
     )
+    reference = date_publication or date.today()
+    prompt += (
+        "\n\n" + consigne_annees(reference) + "N'ajoute AUCUNE année qui ne figure pas dans le texte de base : écris « la nouvelle année » ou "
+        "« l'an prochain » plutôt qu'un millésime.\n"
+    )
 
     schema = {
         "type": "object",
@@ -2319,25 +2353,30 @@ def adapter_post_multi_reseaux(
     }
 
     client = Anthropic(api_key=CLE_API)
-    reponse = client.messages.create(
-        model=MODELE_CLAUDE,
-        # 2048 etait trop juste avec 4 reseaux et un texte de base long (ex. le
-        # generateur expert produit jusqu'a 1300 caracteres) : la reponse JSON
-        # se faisait tronquer en plein milieu d'une chaine ("Unterminated
-        # string" au parsing). Large marge plutot que de recalculer un budget
-        # precis par nombre de reseaux/longueur, le cout supplementaire est
-        # negligeable pour du texte.
-        max_tokens=6144,
-        thinking={"type": "disabled"},
-        output_config={"format": {"type": "json_schema", "schema": schema}},
-        messages=[{"role": "user", "content": prompt}],
-    )
 
-    bloc_texte = next((bloc.text for bloc in reponse.content if bloc.type == "text"), None)
-    if not bloc_texte:
-        raise RuntimeError("L'IA n'a renvoye aucun texte exploitable.")
+    def demander(demande: str) -> dict:
+        reponse = client.messages.create(
+            model=MODELE_CLAUDE,
+            # 2048 etait trop juste avec 4 reseaux et un texte de base long (ex. le
+            # generateur expert produit jusqu'a 1300 caracteres) : la reponse JSON
+            # se faisait tronquer en plein milieu d'une chaine ("Unterminated
+            # string" au parsing). Large marge plutot que de recalculer un budget
+            # precis par nombre de reseaux/longueur, le cout supplementaire est
+            # negligeable pour du texte.
+            max_tokens=6144,
+            thinking={"type": "disabled"},
+            output_config={"format": {"type": "json_schema", "schema": schema}},
+            messages=[{"role": "user", "content": demande}],
+        )
+        bloc_texte = next((bloc.text for bloc in reponse.content if bloc.type == "text"), None)
+        if not bloc_texte:
+            raise RuntimeError("L'IA n'a renvoye aucun texte exploitable.")
+        return json.loads(bloc_texte)
 
-    variantes = json.loads(bloc_texte)
+    variantes = demander(prompt)
+    ajoutees = _annees_ajoutees(variantes, f"{texte_base} {hashtags_fixes}", reference)
+    if ajoutees:                                                          # deuxieme essai en le disant
+        variantes = demander(f"{prompt}\nATTENTION : une première version ajoutait l'année {', '.join(ajoutees)}, absente du texte de base. N'écris aucune année.")
     resultat = {r: _nettoyer_texte_genere(variantes[r]) for r in reseaux}
     if "google" in resultat:
         resultat["google"] = nettoyer_texte_google(resultat["google"])      # filet de securite si l'IA a garde un contact

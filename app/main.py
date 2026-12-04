@@ -13464,9 +13464,11 @@ async def publication_multi_adapter(client_id: int, request: Request, db: Sessio
 
     try:
         # Contenu de marque : les hashtags fixes de cette agence (souvent locaux) ne sont pas ajoutes.
+        prevue = _date_publication_demandee(donnees)
         variantes = claude_generation.adapter_post_multi_reseaux(
             texte_base, reseaux, _contexte_ia_client(client, marque=marque), "" if marque else client.hashtags_fixes,
             voix_reseaux=None if marque else claude_generation.lire_voix_reseaux(client.voix_reseaux), nom_entreprise=client.nom_affiche_carrousel or client.nom,
+            **({"date_publication": prevue} if prevue else {}),
         )
     except Exception as e:
         return JSONResponse({"erreur": f"Echec de l'adaptation IA : {e}"}, status_code=500)

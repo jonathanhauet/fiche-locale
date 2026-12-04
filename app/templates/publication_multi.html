@@ -3151,7 +3151,7 @@
   if (commune) commune.addEventListener("change", majInfo);
   document.addEventListener("change", (e) => { if (e.target && e.target.classList && e.target.classList.contains("champ-date-reseau")) majInfo(); });
   // Les appels de generation recoivent la date automatiquement (corps JSON, ou corps cree pour les appels qui n'en avaient pas).
-  const CIBLES = ["/generer_texte", "/generer_article", "/carrousel/textes", "/avis/texte", "/sujets_evergreen", "/idees_articles"];
+  const CIBLES = ["/adapter", "/generer_texte", "/generer_article", "/carrousel/textes", "/avis/texte", "/sujets_evergreen", "/idees_articles"];
   const racine = "/publication-multi/{{ client.id }}";
   const fetchOrigine = window.fetch.bind(window);
   window.fetch = (url, options) => {
