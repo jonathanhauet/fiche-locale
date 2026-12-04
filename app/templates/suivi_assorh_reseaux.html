@@ -10,7 +10,11 @@
 .post-tete { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
 .quand { font-family: var(--f-display); font-weight: 700; font-size: 1rem; color: var(--ink); }
 .reseaux { display: flex; flex-wrap: wrap; gap: 6px; }
-.reseau { font-size: .75rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.reseau { font-size: .78rem; font-weight: 700; padding: 3px 11px; border-radius: 999px; border: 1px solid transparent; }
+/* une couleur par reseau, qui fixe aussi sa couleur de texte (lisible en mode clair comme en mode sombre) */
+.reseau.linkedin { background: #0A66C2; color: #FFFFFF; }
+.reseau.facebook { background: #E7F0FE; color: #1453A8; border-color: #9DBDF2; }
+.reseau.instagram { background: #C13584; color: #FFFFFF; }
 .pause { font-size: .75rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--note-bg); color: var(--note-ink); border: 1px solid var(--note-line); }
 .visuel { background: var(--bg); border-radius: 8px; display: grid; place-items: center; overflow: hidden; }
 .visuel img { max-width: 100%; max-height: 380px; width: auto; height: auto; display: block; }
@@ -28,7 +32,7 @@ details.suite[open] summary { margin-bottom: 6px; }
 <article class="post {{ classe }}">
   <div class="post-tete">
     <span class="quand">{{ p.quand }}</span>
-    <span class="reseaux">{% for r in p.reseaux %}<span class="reseau">{{ r }}</span>{% endfor %}{% if p.pause %}<span class="pause">En pause</span>{% endif %}</span>
+    <span class="reseaux">{% for r in p.reseaux %}<span class="reseau {{ r|lower }}">{{ r }}</span>{% endfor %}{% if p.pause %}<span class="pause">En pause</span>{% endif %}</span>
   </div>
   {% if p.image %}<div class="visuel"><img src="{{ p.image }}" alt="Visuel de la publication" loading="lazy"></div>
   {% elif p.video %}<p class="sans-image">Vidéo</p>{% endif %}
