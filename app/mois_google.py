@@ -302,6 +302,8 @@ def rediger(reglages, langue: str, nb_fiches: int, dates: list, consignes: str, 
         "- Écris {ville} (exactement ainsi, entre accolades, sans le traduire) une ou deux fois à la place du nom de la ville, après la préposition qui "
         "convient dans la langue (en français : « à {ville} »). Aucune autre variable, aucune ville, adresse ou région citée en clair, même si les informations en citent.\n"
         f"- Adapte la saison, les fêtes et les usages à ce pays ({pays}) et à la date de publication. Jamais la date en toutes lettres, ni « aujourd'hui », « cette semaine ».\n"
+        "- Chaque post est lu à SA date : un événement, une promotion ou une opération datés d'avant (sur le site ou dans les posts d'inspiration) sont passés, ne les présente jamais comme à venir. "
+        "« Cette année » est l'année de la date du post, « l'an prochain » la suivante.\n"
         "- N'invente rien : aucun prix, cours, chiffre, horaire, offre, délai, service ou témoignage absent des informations, du site et des consignes.\n"
         "- Un sujet différent à chaque post.\n"
         f"- {REGLES_GOOGLE_POST}\n"
