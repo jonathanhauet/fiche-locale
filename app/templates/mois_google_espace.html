@@ -54,7 +54,15 @@
     <label>Langue des posts <select data-charte="langue">{% for code, libelle in langues.items() %}<option value="{{ code }}" {% if code == langue %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
     <label>Bouton sous le post <select data-charte="type_appel_action">{% for valeur, libelle in actions %}<option value="{{ valeur }}" {% if valeur == charte.type_appel_action %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
     <label>Lien du bouton <input type="url" data-charte="url_appel_action" value="{{ charte.url_appel_action }}" placeholder="Inutile pour « Appeler »"></label>
+    <label>Quel lien ? <select id="mg-par-fiche">
+      <option value="0">Le même pour toutes les fiches</option>
+      <option value="1" {% if liens.par_fiche %}selected{% endif %}>La page de chaque agence</option>
+    </select></label>
   </div>
+  {% if liens.par_fiche %}
+  <label class="mg-coche"><input type="checkbox" id="mg-suivi" {% if liens.suivi %}checked{% endif %}> Marquer les liens pour compter les clics (ils se lisent dans Google Analytics du site)</label>
+  <p class="texte-discret">Les adresses de chaque agence se règlent à l'étape 2. Le « Lien du bouton » ci-dessus sert de secours aux fiches qui n'en ont pas.</p>
+  {% endif %}
   <div class="mg-formulaire">
     <label class="mg-site">Adresse du site internet (pour les idées de posts)
       <input type="text" id="mg-site-url" value="{{ site.url if site else site_suggere }}" placeholder="www.exemple.com" maxlength="300"></label>
@@ -69,11 +77,17 @@
   <summary><span class="mg-num">2</span> Les fiches <small>{{ nb_fiches }} cochée{{ "s" if nb_fiches != 1 }}{% if sans_ville %} · <strong>{{ sans_ville }} sans ville</strong>{% endif %}</small></summary>
   <p class="texte-discret">La ville remplace {ville} dans les textes. Corrige-la si besoin ; décoche les fiches à laisser de côté.</p>
   {% if sans_ville %}<p><button type="button" class="bouton-secondaire" id="mg-lire-villes">📍 Lire les villes manquantes sur Google</button></p>{% endif %}
+  {% if liens.par_fiche %}
+  <p class="texte-discret">Sous chaque fiche, l'adresse ouverte par le bouton du post.{% if sans_lien %} <strong>{{ sans_lien }} fiche(s) sans adresse.</strong>{% endif %}</p>
+  {% if sans_lien %}<p><button type="button" class="bouton-secondaire" id="mg-lire-liens">🔗 Lire les liens sur Google</button></p>{% endif %}
+  {% if liens_identiques %}<p class="mg-attention">Toutes les fiches pointent vers la même adresse : sur Google, aucune n'a sa propre page. Saisis les pages des agences à la main si elles existent.</p>{% endif %}
+  {% endif %}
   <div class="mg-fiches">
     {% for f in fiches %}
     <div class="mg-fiche{{ ' mg-sans-ville' if not f.ville }}">
       <label><input type="checkbox" class="mg-incluse" value="{{ f.id }}" {% if not f.exclue %}checked{% endif %}> <span>{{ f.nom }}{% if f.validation %} <em title="Fiche non validée : le post attendra">⚠️</em>{% endif %}</span></label>
       <input type="text" class="mg-ville" data-id="{{ f.id }}" value="{{ f.ville }}" placeholder="Ville ?" maxlength="80" aria-label="Ville de {{ f.nom }}">
+      {% if liens.par_fiche %}<input type="text" class="mg-lien" data-id="{{ f.id }}" value="{{ f.lien }}" placeholder="https://… page de cette agence" maxlength="500" aria-label="Lien de {{ f.nom }}">{% endif %}
     </div>
     {% endfor %}
   </div>
@@ -125,6 +139,7 @@
   </p>
   <p class="texte-discret">Les fiches partent par groupes de {{ par_creneau }} tous les quarts d'heure, à partir de l'heure choisie.</p>
   {% endif %}
+  {% if posts_en_echec > 1 %}<p><button type="button" class="bouton-secondaire" id="mg-relancer-tout">🔁 Relancer les {{ total_echecs }} échecs</button></p>{% endif %}
   <p class="mg-info" id="mg-etat-tout"></p>
   {% if not cartes %}<p class="texte-vide">Aucun post préparé.</p>{% endif %}
   <div class="mg-grille">
@@ -132,7 +147,7 @@
     {% set p = c.post %}
     <article class="mg-carte mg-{{ p.etat|lower }}" id="post-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ p.etat }}" data-image="{{ 1 if p.image_url else '' }}">
       <div class="mg-visuel">{% if p.image_url %}<a href="{{ p.image_url }}" target="_blank" rel="noopener"><img src="{{ p.image_url }}" alt="Image du {{ date_lisible(p.prevu_le) }}" loading="lazy" referrerpolicy="no-referrer"></a>{% else %}<span>Sans image</span>{% endif %}</div>
-      {% if p.etat == "BROUILLON" or c.bilan.attente %}
+      {% if p.etat == "BROUILLON" or c.bilan.attente or c.bilan.echecs %}
       <div class="mg-actions mg-actions-image">
         <button type="button" class="bouton-secondaire bouton-mini" data-action="image-ia">🎨 {{ "Nouvelle image IA" if p.image_url else "Créer l'image" }}</button>
         {% if p.image_url %}<button type="button" class="bouton-secondaire bouton-mini" data-role="ouvrir-retouche">✏️ Modifier avec l'IA</button>{% endif %}
@@ -152,14 +167,39 @@
       {% if p.etat == "BROUILLON" %}
       <label class="mg-champ">Texte{% if c.exemple %} <small>({ville} deviendra « {{ c.exemple }} », etc.)</small>{% endif %}
         <textarea name="texte" rows="10" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
+      <div class="mg-actions">
+        <button type="button" class="bouton-secondaire bouton-mini" data-role="ouvrir-reecriture">✨ Réécrire avec l'IA</button>
+        <button type="button" class="bouton-secondaire bouton-mini" data-role="texte-precedent" hidden>↩ Texte précédent</button>
+      </div>
+      <div class="mg-retouche" data-role="reecriture" hidden>
+        <textarea rows="2" maxlength="600" aria-label="Ce que tu veux changer dans le texte" placeholder="Ex. : plus court, parle plutôt des pièces, ton plus chaleureux…"></textarea>
+        <button type="button" class="bouton bouton-mini" data-role="reecrire">Appliquer</button>
+      </div>
       <label class="mg-champ">Date et heure <input type="datetime-local" name="quand" value="{{ p.prevu_le.strftime('%Y-%m-%dT%H:%M') }}"></label>
       <details class="mg-scene"><summary>L'image demandée à l'IA</summary>
         <textarea name="scene" rows="3" maxlength="900" aria-label="Description de l'image">{{ p.scene }}</textarea>
         <small>Tu peux l'écrire en français, puis « Refaire l'image ».</small></details>
       <p class="mg-info" data-role="enregistre"></p>
+      {% for e in c.essais %}
+      {% if e.parti %}<p class="mg-essai">✅ Essai publié sur {{ e.fiche }}{% if e.url %} · <a href="{{ e.url }}" target="_blank" rel="noopener">Voir sur Google</a>{% endif %}. Cette fiche ne le recevra pas une 2e fois.</p>
+      {% else %}<p class="mg-erreur">Essai refusé sur {{ e.fiche }}. {{ e.raison }}</p>{% endif %}
+      {% endfor %}
+      <details class="mg-scene"><summary>🧪 Tester sur une fiche</summary>
+        <p>Publie ce post tout de suite sur une seule fiche, pour voir le rendu sur Google avant de lancer les autres.</p>
+        <select data-role="essai-fiche" aria-label="Fiche d'essai"><option value="">Choisir une fiche…</option>
+          {% for f in fiches %}{% if not f.exclue and f.ville and not f.validation %}<option value="{{ f.id }}">{{ f.nom }} ({{ f.ville }})</option>{% endif %}{% endfor %}
+        </select>
+        <button type="button" class="bouton-secondaire bouton-mini" data-role="essayer">Publier sur cette fiche</button>
+      </details>
       {% else %}
       <p class="mg-extrait">{{ p.texte }}</p>
-      <p>{{ c.bilan.publies }} publié(s) · {{ c.bilan.attente }} en attente{% if c.bilan.echecs %} · <strong class="mg-rouge">{{ c.bilan.echecs }} échec(s)</strong> (voir <a href="/historique">l'historique</a>){% endif %}</p>
+      <p>{{ c.bilan.publies }} publié(s) · {{ c.bilan.attente }} en attente{% if c.bilan.echecs %} · <strong class="mg-rouge">{{ c.bilan.echecs }} échec(s)</strong>{% endif %}</p>
+      {% if c.bilan.echecs %}
+      <details class="mg-scene mg-echecs"><summary>Pourquoi ?</summary>
+        {% for raison, concernees in c.echecs %}<p>{{ raison }}<br><small>{{ concernees|join(", ") }}</small></p>{% endfor %}
+      </details>
+      <p><button type="button" class="bouton bouton-mini" data-role="relancer">🔁 Relancer les {{ c.bilan.echecs }} échec(s)</button></p>
+      {% endif %}
       {% if not c.bilan.total %}<p class="mg-attention">Les posts Google ont été supprimés ailleurs.</p>{% endif %}
       {% endif %}
       <p class="mg-traduction" data-role="traduction" hidden></p>
@@ -238,6 +278,13 @@
   .mg-actions button[hidden],.mg-retouche[hidden]{display:none}
   .mg-retouche{display:flex;flex-direction:column;gap:.4rem;align-items:flex-start;margin:.4rem 0}
   .mg-retouche textarea{width:100%}
+  .mg-coche{display:flex;flex-direction:row;gap:.5rem;align-items:flex-start;margin:.5rem 0;max-width:46rem}
+  .mg-coche input{width:auto;margin:.2rem 0 0;flex:none}
+  .mg-fiche .mg-lien{flex:1 1 100%;margin:0;font-size:.86rem}
+  .mg-essai{background:#d1fae5;color:#065f46;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
+  .mg-essai a{color:#065f46;text-decoration:underline}
+  .mg-scene select{width:100%;margin:.3rem 0}
+  .mg-echecs small{color:var(--texte-discret);overflow-wrap:anywhere}
 </style>
 <script>
 (function () {
@@ -348,6 +395,30 @@
     } catch (e) { el("mg-message").textContent = e.message; }
     garder({ page: total + " ville(s) trouvée(s)" + (reste ? ", " + reste + " à saisir à la main." : ".") });
     recharger();
+  });
+
+  // ---------- liens propres a chaque agence
+  const parFiche = el("mg-par-fiche"), suivi = el("mg-suivi");
+  parFiche.addEventListener("change", async () => {
+    await enRoute;
+    try { const r = await envoyer(base + "/liens", { par_fiche: parFiche.value === "1" }); if (r.message) garder({ page: r.message }); recharger("charte"); }
+    catch (e) { el("mg-message").textContent = e.message; }
+  });
+  if (suivi) suivi.addEventListener("change", () => suivre(() => envoyer(base + "/liens", { suivi: suivi.checked })));
+  tous(".mg-lien").forEach((champ) => champ.addEventListener("change", () => suivre(() => envoyer(base + "/liens", { lien: { id: champ.dataset.id, url: champ.value } }))));
+  const lireLiens = el("mg-lire-liens");
+  if (lireLiens) lireLiens.addEventListener("click", async () => {
+    lireLiens.disabled = true;
+    let total = 0, reste = 0, depuis = 0;
+    try {
+      while (depuis !== null) {
+        lireLiens.textContent = "Lecture sur Google… " + total + " trouvé(s)";
+        const r = await envoyer(base + "/liens/lire", { depuis });
+        total += r.trouves; reste = r.restants; depuis = r.suivant;
+      }
+    } catch (e) { el("mg-message").textContent = e.message; }
+    garder({ page: total + " lien(s) trouvé(s)" + (reste ? ", " + reste + " fiche(s) sans adresse sur Google." : ".") });
+    recharger("fiches");
   });
 
   // ---------- site de la marque
@@ -503,6 +574,13 @@
     }
   });
 
+  const relancerTout = el("mg-relancer-tout");
+  if (relancerTout) relancerTout.addEventListener("click", async () => {
+    relancerTout.disabled = true;
+    try { const r = await envoyer(base + "/relancer"); garder({ tout: r.nombre + " publication(s) relancée(s), dans quelques minutes." }); recharger("posts"); }
+    catch (e) { el("mg-etat-tout").textContent = e.message; relancerTout.disabled = false; }
+  });
+
   const manquantes = el("mg-images");
   if (manquantes) manquantes.addEventListener("click", async () => {
     manquantes.disabled = true;
@@ -557,6 +635,58 @@
         catch (e) { dire(e.message); }
       });
     }
+
+    // ----- reecrire le texte avec une consigne, et revenir au precedent
+    const cleTexte = CLE + "-texte-" + id;
+    const ouvrirTexte = carte.querySelector("[data-role=ouvrir-reecriture]"), reecriture = carte.querySelector("[data-role=reecriture]");
+    if (ouvrirTexte) ouvrirTexte.addEventListener("click", () => { reecriture.hidden = !reecriture.hidden; if (!reecriture.hidden) reecriture.querySelector("textarea").focus(); });
+    const reecrire = carte.querySelector("[data-role=reecrire]");
+    if (reecrire) reecrire.addEventListener("click", async () => {
+      const demande = reecriture.querySelector("textarea").value.trim();
+      if (!demande) { dire("Écris ce que tu veux changer."); return; }
+      reecrire.disabled = true; reecrire.textContent = "L'IA réécrit…"; message.hidden = true;
+      try {
+        await enRoute;
+        const r = await envoyer("/mois-google/post/" + id + "/reecrire", { demande });
+        sessionStorage.setItem(cleTexte, JSON.stringify(r.precedent)); recharger("post-" + id);
+      } catch (e) { dire(e.message); reecrire.disabled = false; reecrire.textContent = "Appliquer"; }
+    });
+    const ancienTexte = carte.querySelector("[data-role=texte-precedent]");
+    if (ancienTexte && sessionStorage.getItem(cleTexte)) {
+      ancienTexte.hidden = false;
+      ancienTexte.addEventListener("click", async () => {
+        try { await envoyer("/mois-google/post/" + id, JSON.parse(sessionStorage.getItem(cleTexte))); sessionStorage.removeItem(cleTexte); recharger("post-" + id); }
+        catch (e) { dire(e.message); }
+      });
+    }
+
+    // ----- essai sur une seule fiche
+    const essayer = carte.querySelector("[data-role=essayer]");
+    if (essayer) essayer.addEventListener("click", async () => {
+      const liste = carte.querySelector("[data-role=essai-fiche]");
+      if (!liste.value) { dire("Choisis une fiche."); return; }
+      await enRoute;
+      if (echec) { dire("Corrige d'abord ce qui n'est pas enregistré : " + echec); return; }
+      if (!confirm("Publier ce post maintenant sur « " + liste.options[liste.selectedIndex].text + " » ? Il sera visible sur Google tout de suite.")) return;
+      essayer.disabled = true; essayer.textContent = "Publication… (30 secondes)"; message.hidden = true;
+      const options = { client_id: +liste.value };
+      for (;;) {
+        try { await envoyer("/mois-google/post/" + id + "/essayer", options); return recharger("post-" + id); }
+        catch (e) {
+          if (e.mot && !options.forcer && confirm(e.message + " Publier quand même ?")) { options.forcer = true; continue; }
+          if (e.image && !options.sans_image && confirm(e.message + " Publier quand même, sans image ?")) { options.sans_image = true; continue; }
+          garder({ [id]: e.message }); return recharger("post-" + id);
+        }
+      }
+    });
+
+    // ----- relancer les echecs
+    const relancer = carte.querySelector("[data-role=relancer]");
+    if (relancer) relancer.addEventListener("click", async () => {
+      relancer.disabled = true;
+      try { const r = await envoyer("/mois-google/post/" + id + "/relancer"); garder({ [id]: r.nombre + " publication(s) relancée(s), dans quelques minutes." }); recharger("post-" + id); }
+      catch (e) { dire(e.message); relancer.disabled = false; }
+    });
 
     tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
       const action = bouton.dataset.action, avant = bouton.textContent;

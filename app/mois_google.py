@@ -7,6 +7,9 @@ par post, identique sur toutes les fiches de l'espace, ou seul le nom de la vill
 
 Les posts prepares sont des brouillons (table posts_google_espace). « Programmer » cree un post Google (models.Post, A_PUBLIER, un lot_id par date) sur
 chaque fiche : le planificateur habituel les publie. Rien ne part sans le clic de Jonathan.
+
+Ajouts du 04/12 : reecriture d'un seul texte avec une consigne, essai d'un post sur une seule fiche avant les autres (elle ne le recoit pas deux fois),
+relance des echecs en un clic, et un lien propre a chaque agence sous le post, marque pour compter les clics.
 """
 
 import io
@@ -16,9 +19,11 @@ import random
 import re
 import secrets
 import threading
+import unicodedata
 import uuid
 from collections import Counter
 from datetime import date, datetime, timedelta
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
 from fastapi import APIRouter, Body, Depends, File, Request, UploadFile
@@ -34,6 +39,7 @@ from .texte_google import REGLES_GOOGLE_POST, nettoyer_texte_google
 journal = logging.getLogger("mois_google")
 
 BROUILLON, PROGRAMME = "BROUILLON", "PROGRAMME"
+ECHEC, REJETE = "ECHEC_PUBLICATION", "PUBLIE_REJECTED"      # statuts de models.Post qu'on peut relancer
 MAX_PAR_APPEL = 6                 # posts rediges en une demande : le navigateur enchaine les demandes
 MAX_PAR_ESPACE = 60
 MAX_TEXTE = 1500                  # limite Google
@@ -146,6 +152,30 @@ class SiteEspace(Base):
     texte = Column(Text, default="")
     nb_pages = Column(Integer, default=0)
     lu_le = Column(DateTime, default=datetime.utcnow)
+
+
+class LiensEspace(Base):
+    """Lien propre a chaque agence sous les posts (sinon le lien commun de la charte)."""
+
+    __tablename__ = "liens_espaces"
+
+    id = Column(Integer, primary_key=True)
+    etiquette_id = Column(Integer, nullable=False, unique=True, index=True)
+    par_fiche = Column(Integer, default=0)
+    suivi = Column(Integer, default=1)                # ajoute les reperes utm_ qui permettent de compter les clics
+    liens_json = Column(Text, default="")             # {client_id: adresse de la page de l'agence}
+
+
+class EssaiPostEspace(Base):
+    """Publication d'essai d'un post sur une seule fiche, avant de programmer les autres."""
+
+    __tablename__ = "essais_posts_espaces"
+
+    id = Column(Integer, primary_key=True)
+    post_id = Column(Integer, nullable=False, index=True)          # PostEspace
+    publication_id = Column(Integer, nullable=False)               # models.Post
+    url = Column(String, default="")                               # le post vu sur Google
+    cree_le = Column(DateTime, default=datetime.utcnow)
 
 
 def _json(texte, defaut):
@@ -277,11 +307,57 @@ def historique_fiche(db: Session, client) -> list:
     return [{"texte": p["texte"], "date": p["date"], "image": p["image"]} for p in posts[:MAX_HISTORIQUE]]
 
 
+# ------------------------------------------------------------------ liens
+
+def reglage_liens(db: Session, etiquette_id: int) -> LiensEspace:
+    """Reglage des liens de l'espace (non enregistre tant que rien n'a ete choisi)."""
+    return (db.query(LiensEspace).filter_by(etiquette_id=etiquette_id).first()
+            or LiensEspace(etiquette_id=etiquette_id, par_fiche=0, suivi=1, liens_json=""))
+
+
+def marquer(url: str, repere: str) -> str:
+    """Ajoute les reperes utm_ : Google Analytics du site compte ainsi les clics venus des posts, agence par agence."""
+    simple = unicodedata.normalize("NFKD", repere or "").encode("ascii", "ignore").decode().lower()
+    morceaux = urlsplit(url)
+    garde = [(c, v) for c, v in parse_qsl(morceaux.query, keep_blank_values=True) if not c.lower().startswith("utm_")]
+    garde += [("utm_source", "google"), ("utm_medium", "organic"), ("utm_campaign", "post-fiche-google")]
+    contenu = re.sub(r"[^a-z0-9]+", "-", simple).strip("-")
+    if contenu:
+        garde.append(("utm_content", contenu))
+    return urlunsplit(morceaux._replace(query=urlencode(garde)))
+
+
+def lien_pour(reglages, liens, client, ville: str) -> str:
+    """Adresse du bouton pour cette fiche ; "" quand le bouton n'a pas de lien (« Appeler » ou aucun)."""
+    if (reglages.type_appel_action or "") in ("", "CALL"):
+        return ""
+    commun = (reglages.url_appel_action or "").strip()
+    if liens is None or not liens.par_fiche:
+        return commun
+    adresse = _json(liens.liens_json, {}).get(str(client.id)) or commun
+    return marquer(adresse, ville or client.nom) if adresse and liens.suivi else adresse
+
+
 # ------------------------------------------------------------------ redaction
 
 SCHEMA = {"type": "object", "properties": {"posts": {"type": "array", "items": {"type": "object", "properties": {
     "numero": {"type": "integer"}, "sujet": {"type": "string"}, "texte": {"type": "string"}, "scene": {"type": "string"}},
     "required": ["numero", "sujet", "texte", "scene"], "additionalProperties": False}}}, "required": ["posts"], "additionalProperties": False}
+
+
+def _regles(pays: str) -> str:
+    return (
+        "RÈGLES POUR LE TEXTE :\n"
+        "- Écris {ville} (exactement ainsi, entre accolades, sans le traduire) une ou deux fois à la place du nom de la ville, après la préposition qui "
+        "convient dans la langue (en français : « à {ville} »). Aucune autre variable, aucune ville, adresse ou région citée en clair, même si les informations en citent.\n"
+        f"- Adapte la saison, les fêtes et les usages à ce pays ({pays}) et à la date de publication. Jamais la date en toutes lettres, ni « aujourd'hui », « cette semaine ».\n"
+        "- Chaque post est lu à SA date : un événement, une promotion ou une opération datés d'avant (sur le site ou dans les posts d'inspiration) sont passés, ne les présente jamais comme à venir. "
+        "« Cette année » est l'année de la date du post, « l'an prochain » la suivante.\n"
+        "- N'invente rien : aucun prix, cours, chiffre, horaire, offre, délai, service ou témoignage absent des informations, du site et des consignes.\n"
+        f"- {REGLES_GOOGLE_POST}\n"
+        "- Pas de hashtag, pas de tiret cadratin. Ni « certifié », « agréé », « officiel », « label », « garanti », ni superlatif ni promesse absolue, dans la langue du post comme en français.\n"
+        f"- {claude_generation.CONSIGNE_STYLE_NATUREL}\n"
+    )
 
 
 def rediger(reglages, langue: str, nb_fiches: int, dates: list, consignes: str, deja_traites: list, site: str = "", inspirations: list = None) -> list:
@@ -304,17 +380,8 @@ def rediger(reglages, langue: str, nb_fiches: int, dates: list, consignes: str, 
         f"- texte : le post, EN {nom_langue.upper()}, entre 600 et 1100 caractères, paragraphes courts séparés par une ligne vide ;\n"
         "- scene : en anglais, la description en 1 à 3 phrases d'une image qui l'illustre (sujet concret, décor, lumière), sans aucun texte, logo ni enseigne"
         + (f" ; elle respecte ces consignes visuelles : {reglages.consignes_visuel[:600]}" if reglages.consignes_visuel.strip() else "") + ".\n\n"
-        "RÈGLES POUR LE TEXTE :\n"
-        "- Écris {ville} (exactement ainsi, entre accolades, sans le traduire) une ou deux fois à la place du nom de la ville, après la préposition qui "
-        "convient dans la langue (en français : « à {ville} »). Aucune autre variable, aucune ville, adresse ou région citée en clair, même si les informations en citent.\n"
-        f"- Adapte la saison, les fêtes et les usages à ce pays ({pays}) et à la date de publication. Jamais la date en toutes lettres, ni « aujourd'hui », « cette semaine ».\n"
-        "- Chaque post est lu à SA date : un événement, une promotion ou une opération datés d'avant (sur le site ou dans les posts d'inspiration) sont passés, ne les présente jamais comme à venir. "
-        "« Cette année » est l'année de la date du post, « l'an prochain » la suivante.\n"
-        "- N'invente rien : aucun prix, cours, chiffre, horaire, offre, délai, service ou témoignage absent des informations, du site et des consignes.\n"
-        "- Un sujet différent à chaque post.\n"
-        f"- {REGLES_GOOGLE_POST}\n"
-        "- Pas de hashtag, pas de tiret cadratin. Ni « certifié », « agréé », « officiel », « label », « garanti », ni superlatif ni promesse absolue, dans la langue du post comme en français.\n"
-        f"- {claude_generation.CONSIGNE_STYLE_NATUREL}\n"
+        + _regles(pays)
+        + "- Un sujet différent à chaque post.\n"
     )
     jetons = 1500 * len(dates) + 600
     reponse = claude_generation._json_claude(prompt, SCHEMA, max_tokens=jetons)
@@ -332,6 +399,34 @@ def rediger(reglages, langue: str, nb_fiches: int, dates: list, consignes: str, 
             resultat.append({"sujet": claude_generation._nettoyer_texte_genere(str(p.get("sujet") or "")).strip()[:120], "texte": texte,
                              "scene": str(p.get("scene") or "").strip()[:900], "date": quand})
     return resultat
+
+
+def reecrire(reglages, langue: str, post, demande: str, site: str = "") -> dict:
+    """Un seul post reecrit selon la consigne de Jonathan : {"sujet", "texte"}."""
+    _, nom_langue, pays = LANGUES[langue]
+    schema = {"type": "object", "properties": {"sujet": {"type": "string"}, "texte": {"type": "string"}}, "required": ["sujet", "texte"], "additionalProperties": False}
+    prompt = (
+        f"Tu réécris un Google Post du réseau « {reglages.marque} » ({pays}), publié à l'identique sur toutes ses agences ; seul le nom de la ville change.\n\n"
+        f"INFORMATIONS SUR L'ENTREPRISE (source de vérité) :\n{reglages.presentation[:8000] or '(voir le site ci-dessous)'}\n\n"
+        + (f"CONTENU DU SITE INTERNET de la marque (autre source de vérité) :\n{extrait_site(site, 12000)}\n\n" if site.strip() else "")
+        + f"DATE DE PUBLICATION : {stories.date_lisible(post.prevu_le)} {post.prevu_le.year}\n\n"
+        f"POST ACTUEL :\n{post.texte}\n\n"
+        f"CONSIGNE DE RÉÉCRITURE (prioritaire, les faits qu'elle donne sont vrais) :\n{demande}\n\n"
+        "Applique la consigne et garde le reste. Renvoie :\n"
+        "- sujet : 3 à 8 mots EN FRANÇAIS qui résument le nouveau post ;\n"
+        f"- texte : le post réécrit, EN {nom_langue.upper()}, {MAX_TEXTE - 200} caractères au plus, paragraphes courts séparés par une ligne vide.\n\n"
+        + _regles(pays)
+    )
+    reponse = claude_generation._json_claude(prompt, schema, max_tokens=2500)
+    interdits = mots_a_risque(str(reponse.get("texte") or ""))
+    if interdits:
+        reponse = claude_generation._json_claude(
+            f"{prompt}\n\nATTENTION : une première version utilisait des mots interdits ({', '.join(interdits)}). N'en utilise aucun, ni leurs variantes.",
+            schema, max_tokens=2500)
+    texte = nettoyer_texte_google(claude_generation._nettoyer_texte_genere(str(reponse.get("texte") or ""))).strip()
+    if not texte:
+        raise ErreurMois("L'IA n'a rien proposé : réessaie.")
+    return {"sujet": claude_generation._nettoyer_texte_genere(str(reponse.get("sujet") or "")).strip()[:120] or post.sujet, "texte": texte[:MAX_TEXTE]}
 
 
 def traduire(texte: str) -> str:
@@ -425,9 +520,11 @@ def retoucher_image(db: Session, post, demande: str) -> None:
 
 
 def modifiable_image(db: Session, post) -> None:
-    """L'image se change tant qu'au moins une publication n'est pas partie."""
-    if post.etat == PROGRAMME and not bilan_lot(db, post.lot_id)["attente"]:
-        raise ErreurMois("Ce post est déjà parti : son image ne se change plus ici.")
+    """L'image se change tant qu'au moins une publication reste a faire (en attente ou en echec)."""
+    if post.etat == PROGRAMME:
+        bilan = bilan_lot(db, post.lot_id)
+        if not bilan["attente"] and not bilan["echecs"]:
+            raise ErreurMois("Ce post est déjà parti : son image ne se change plus ici.")
 
 
 def changer_image(db: Session, post, url: str, avertissement: str = "") -> None:
@@ -455,14 +552,21 @@ def _heures_etalees(db: Session, quand: datetime, nombre: int) -> list:
     return heures
 
 
-def verifier(posts: list, clients: list, villes_connues: dict, reglages, langue: str, forcer: bool, sans_image: bool) -> None:
+def verifier(posts: list, clients: list, villes_connues: dict, reglages, langue: str, forcer: bool, sans_image: bool, liens=None, date_requise: bool = True) -> None:
     """Tout est verifie avant de creer le moindre post : un seul refus et rien n'est programme."""
     if not clients:
         raise ErreurMois("Aucune fiche cochée dans cet espace.")
     if not posts:
         raise ErreurMois("Aucun brouillon à programmer.")
     action = reglages.type_appel_action or ""
-    if action not in ("", "CALL") and not reglages.url_appel_action.strip().startswith(("http://", "https://")):
+    if liens is not None and liens.par_fiche:
+        if action in ("", "CALL"):
+            raise ErreurMois("Pour un lien par agence, choisis un bouton comme « En savoir plus » : « Appeler » n'a pas de lien.")
+        sans_lien = [c.nom for c in clients if not lien_pour(reglages, liens, c, villes_connues.get(c.id, "")).startswith(("http://", "https://"))]
+        if sans_lien:
+            raise ErreurMois(f"Lien manquant pour {len(sans_lien)} fiche(s) : {', '.join(sans_lien[:5])}{'…' if len(sans_lien) > 5 else ''}. "
+                             "Complète-le dans « Les fiches », ou mets un lien commun dans la charte.")
+    elif action not in ("", "CALL") and not reglages.url_appel_action.strip().startswith(("http://", "https://")):
         raise ErreurMois("Le bouton choisi a besoin d'un lien (https://…) : ajoute-le dans la charte.")
     maintenant = stories.maintenant_local()
     sans_ville = [c.nom for c in clients if not villes_connues.get(c.id)]
@@ -470,7 +574,7 @@ def verifier(posts: list, clients: list, villes_connues: dict, reglages, langue:
         jour = stories.date_lisible(post.prevu_le)
         if not post.texte.strip():
             raise ErreurMois(f"{jour} : le texte est vide.")
-        if post.prevu_le <= maintenant:
+        if date_requise and post.prevu_le <= maintenant:
             raise ErreurMois(f"{jour} : la date est passée, choisis-en une nouvelle.")
         autres = [v for v in re.findall(r"\{[^{}]*\}", post.texte) if v != "{ville}"]
         if autres:
@@ -488,6 +592,23 @@ def verifier(posts: list, clients: list, villes_connues: dict, reglages, langue:
         raise SansImage("Des posts n'ont pas d'image.")
 
 
+def _contenu(post, client, reglages, langue: str, ville: str, liens) -> dict:
+    """Ce qui est publie sur une fiche, d'apres le post et les reglages actuels."""
+    return {"titre": post.sujet[:80], "texte": avec_ville(post.texte, ville, langue), "image_url": post.image_url,
+            "type_appel_action": reglages.type_appel_action or "", "url_appel_action": lien_pour(reglages, liens, client, ville)}
+
+
+def _est_parti(publication) -> bool:
+    """La fiche a deja ce post sur Google (un echec ou un rejet ne compte pas)."""
+    return bool(publication is not None and publication.statut not in (ECHEC, REJETE)
+                and (publication.id_post_google or publication.statut.startswith("PUBLIE")))
+
+
+def _retirer_publication(db: Session, publication) -> None:
+    db.query(EssaiPostEspace).filter_by(publication_id=publication.id).delete()
+    db.delete(publication)
+
+
 def programmer(db: Session, etiquette, variables_fiche, forcer: bool = False, sans_image: bool = False) -> tuple:
     """Cree les posts Google (A_PUBLIER) de tous les brouillons sur toutes les fiches cochees. Renvoie (posts prepares, fiches)."""
     with _verrou_programmation:                        # un double clic ne programme pas deux fois
@@ -498,46 +619,127 @@ def programmer(db: Session, etiquette, variables_fiche, forcer: bool = False, sa
         langue = langue_de(db, etiquette, reglages, toutes)
         brouillons = db.query(PostEspace).filter_by(etiquette_id=etiquette.id, etat=BROUILLON).order_by(PostEspace.prevu_le).all()
         connues = villes(db, reglages, clients, variables_fiche)
-        verifier(brouillons, clients, connues, reglages, langue, forcer, sans_image)
-        action = reglages.type_appel_action or ""
+        liens = reglage_liens(db, etiquette.id)
+        verifier(brouillons, clients, connues, reglages, langue, forcer, sans_image, liens)
         for post in brouillons:
-            post.lot_id, post.etat = uuid.uuid4().hex[:12], PROGRAMME
-            for client, heure in zip(clients, _heures_etalees(db, post.prevu_le, len(clients))):
-                db.add(models.Post(
-                    client_id=client.id, lot_id=post.lot_id, titre=post.sujet[:80], texte=avec_ville(post.texte, connues.get(client.id, ""), langue),
-                    image_url=post.image_url, type_appel_action=action, url_appel_action=reglages.url_appel_action.strip() if action not in ("", "CALL") else "",
-                    statut="A_PUBLIER", date_prevue=post.prevu_le.date(), heure_prevue=heure))
+            existantes = {p.client_id: p for p in db.query(models.Post).filter(models.Post.lot_id == post.lot_id)} if post.lot_id else {}
+            a_faire = [c for c in clients if not _est_parti(existantes.get(c.id))]       # la fiche d'essai ne le recoit pas deux fois
+            post.lot_id, post.etat = post.lot_id or uuid.uuid4().hex[:12], PROGRAMME
+            for client, heure in zip(a_faire, _heures_etalees(db, post.prevu_le, len(a_faire))):
+                if client.id in existantes:
+                    _retirer_publication(db, existantes[client.id])                      # essai refuse : remplace
+                db.add(models.Post(client_id=client.id, lot_id=post.lot_id, statut="A_PUBLIER", date_prevue=post.prevu_le.date(), heure_prevue=heure,
+                                   **_contenu(post, client, reglages, langue, connues.get(client.id, ""), liens)))
             db.flush()
         db.commit()
         return len(brouillons), len(clients)
 
 
+def essayer(db: Session, etiquette, post, client_id: int, variables_fiche, expliquer, forcer: bool = False, sans_image: bool = False) -> dict:
+    """Publie tout de suite un brouillon sur UNE fiche, pour voir le rendu sur Google avant de programmer les autres."""
+    with _verrou_programmation:
+        db.refresh(post)
+        if post.etat != BROUILLON:
+            raise ErreurMois("Ce post est déjà programmé.")
+        toutes = fiches(db, etiquette.id)
+        client = next((c for c in toutes if c.id == client_id), None)
+        if client is None:
+            raise ErreurMois("Choisis une fiche de cet espace.")
+        if client.dernier_statut_validation in ("non_valide", "inaccessible"):
+            raise ErreurMois("Cette fiche n'est pas validée par Google : choisis-en une autre.")
+        reglages, liens = charte(db, etiquette), reglage_liens(db, etiquette.id)
+        langue, connues = langue_de(db, etiquette, reglages, toutes), villes(db, reglages, [client], variables_fiche)
+        verifier([post], [client], connues, reglages, langue, forcer, sans_image, liens, date_requise=False)
+        existante = db.query(models.Post).filter(models.Post.lot_id == post.lot_id, models.Post.client_id == client.id).first() if post.lot_id else None
+        if _est_parti(existante):
+            raise ErreurMois("Ce post est déjà publié sur cette fiche.")
+        identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+        if not identifiants:
+            raise ErreurMois("Google n'est pas connecté pour cette fiche.")
+        if existante:
+            _retirer_publication(db, existante)
+        post.lot_id = post.lot_id or uuid.uuid4().hex[:12]
+        maintenant = stories.maintenant_local()
+        publication = models.Post(client_id=client.id, lot_id=post.lot_id, statut="BROUILLON", date_prevue=maintenant.date(), heure_prevue=maintenant.strftime("%H:%M"),
+                                  **_contenu(post, client, reglages, langue, connues.get(client.id, ""), liens))
+        db.add(publication)
+        db.flush()
+        essai = EssaiPostEspace(post_id=post.id, publication_id=publication.id)
+        db.add(essai)
+        db.commit()
+        try:
+            etat = google_publish.publier_et_verifier(db, identifiants, publication)
+        except Exception as e:
+            raise ErreurMois(f"Google a refusé l'essai. {expliquer(str(e))}")
+        try:
+            essai.url = google_publish.verifier_etat_post(identifiants, publication.id_post_google).get("searchUrl", "")
+        except Exception as e:
+            journal.warning("Lien de l'essai du post %s illisible : %s", post.id, e)
+        db.commit()
+        return {"etat": etat, "url": essai.url or ""}
+
+
 def bilan_lot(db: Session, lot_id: str) -> dict:
     statuts = [s for (s,) in db.query(models.Post.statut).filter(models.Post.lot_id == lot_id)]
-    return {"total": len(statuts), "attente": statuts.count("A_PUBLIER"), "publies": sum(1 for s in statuts if s.startswith("PUBLIE")),
-            "echecs": statuts.count("ECHEC_PUBLICATION")}
+    return {"total": len(statuts), "attente": statuts.count("A_PUBLIER"), "publies": sum(1 for s in statuts if s.startswith("PUBLIE") and s != REJETE),
+            "echecs": statuts.count(ECHEC) + statuts.count(REJETE)}
+
+
+def echecs_detail(db: Session, lot_id: str, noms: dict, expliquer) -> list:
+    """[(raison en clair, [fiches])] pour les publications refusees d'un lot."""
+    raisons = {}
+    for p in db.query(models.Post).filter(models.Post.lot_id == lot_id, models.Post.statut.in_((ECHEC, REJETE))).order_by(models.Post.client_id):
+        raison = ("Google a rejeté le post après publication (texte ou image contraires à ses règles)." if p.statut == REJETE
+                  else expliquer(p.erreur_publication) or "Raison non précisée.")
+        raisons.setdefault(raison, []).append(noms.get(p.client_id) or f"fiche {p.client_id}")
+    return list(raisons.items())
+
+
+def relancer(db: Session, etiquette, post, variables_fiche) -> int:
+    """Remet en file les publications refusees d'un post, dans quelques minutes, avec les reglages et l'image actuels."""
+    with _verrou_programmation:
+        lignes = db.query(models.Post).filter(models.Post.lot_id == post.lot_id, models.Post.statut.in_((ECHEC, REJETE))).all()
+        if not lignes:
+            return 0
+        reglages, liens, toutes = charte(db, etiquette), reglage_liens(db, etiquette.id), fiches(db, etiquette.id)
+        clients = {c.id: c for c in toutes}
+        langue, connues = langue_de(db, etiquette, reglages, toutes), villes(db, reglages, toutes, variables_fiche)
+        quand = stories.maintenant_local().replace(second=0, microsecond=0)
+        quand += timedelta(minutes=5 - quand.minute % 5)
+        for ligne, heure in zip(lignes, _heures_etalees(db, quand, len(lignes))):
+            client = clients.get(ligne.client_id)
+            if client:
+                for champ, valeur in _contenu(post, client, reglages, langue, connues.get(client.id, ""), liens).items():
+                    setattr(ligne, champ, valeur)
+            ligne.statut, ligne.erreur_publication, ligne.id_post_google = "A_PUBLIER", "", ""
+            ligne.date_prevue, ligne.heure_prevue = quand.date(), heure
+        db.commit()
+        return len(lignes)
 
 
 def deprogrammer(db: Session, post) -> int:
-    """Retire les posts Google pas encore partis. Si aucun n'est parti, le post redevient un brouillon."""
+    """Retire les posts Google pas encore partis. Si aucun n'est parti (hors essai), le post redevient un brouillon."""
     with _verrou_programmation:
+        essais = {e.publication_id for e in db.query(EssaiPostEspace).filter_by(post_id=post.id)}
         retires = 0
         restants = 0
         for ligne in db.query(models.Post).filter(models.Post.lot_id == post.lot_id).all():
             if ligne.statut == "A_PUBLIER" and not ligne.id_post_google:
-                db.delete(ligne)
+                _retirer_publication(db, ligne)
                 retires += 1
-            else:
+            elif ligne.id not in essais:
                 restants += 1
         if not restants:
-            post.etat, post.lot_id = BROUILLON, ""
+            post.etat = BROUILLON
+            if not db.query(EssaiPostEspace).filter_by(post_id=post.id).count():
+                post.lot_id = ""
         db.commit()
         return retires
 
 
 # ------------------------------------------------------------------ routes
 
-def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, variables_fiche, references_fiche_google) -> APIRouter:
+def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, variables_fiche, references_fiche_google, expliquer) -> APIRouter:
     routeur = APIRouter(prefix="/mois-google")
 
     def refus(message: str, code: int = 400, **plus):
@@ -597,12 +799,21 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         langue = langue_de(db, etiquette, reglages, clients)
         connues, exclus = villes(db, reglages, clients, variables_fiche), set(_json(reglages.exclus_json, []))
         cartes, limite = [], stories.maintenant_local() - timedelta(days=15)
+        liens = reglage_liens(db, etiquette_id)
+        adresses, noms = _json(liens.liens_json, {}), {c.id: c.nom for c in clients}
         for post in db.query(PostEspace).filter_by(etiquette_id=etiquette_id).order_by(PostEspace.prevu_le, PostEspace.id):
             bilan = bilan_lot(db, post.lot_id) if post.etat == PROGRAMME else None
             if bilan and not bilan["attente"] and not bilan["echecs"] and post.prevu_le < limite:
                 continue
             exemple = next((c for c in clients if c.id not in exclus and connues.get(c.id)), None)
-            cartes.append({"post": post, "bilan": bilan, "mots": mots_a_risque(post.texte),
+            essais = []
+            for essai in db.query(EssaiPostEspace).filter_by(post_id=post.id).order_by(EssaiPostEspace.id):
+                publication = db.get(models.Post, essai.publication_id)
+                if publication:
+                    raison = "" if _est_parti(publication) else "Google l'a rejeté." if publication.statut == REJETE else expliquer(publication.erreur_publication)
+                    essais.append({"fiche": noms.get(publication.client_id, ""), "parti": _est_parti(publication), "url": essai.url, "raison": raison})
+            cartes.append({"post": post, "bilan": bilan, "mots": mots_a_risque(post.texte), "essais": essais,
+                           "echecs": echecs_detail(db, post.lot_id, noms, expliquer) if bilan and bilan["echecs"] else [],
                            "exemple": connues.get(exemple.id) if exemple else ""})
         autres = {s.id for s in db.query(models.Etiquette).filter(models.Etiquette.isolee == True)} - {etiquette_id}  # noqa: E712
         ids = [c.id for c in clients]
@@ -619,7 +830,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
             "site": db.query(SiteEspace).filter_by(etiquette_id=etiquette_id).first(),
             "site_suggere": next((c.site_web for c in clients if (c.site_web or "").strip()), ""),
             "couleurs": couleurs_valides(reglages.couleurs), "banque": db.query(ImageBanqueEspace).filter_by(etiquette_id=etiquette_id).order_by(ImageBanqueEspace.id).all(),
-            "fiches": [{"id": c.id, "nom": c.nom, "ville": connues.get(c.id, ""), "exclue": c.id in exclus,
+            "liens": liens, "sans_lien": sum(1 for c in clients if c.id not in exclus and not adresses.get(str(c.id))),
+            "liens_identiques": len(adresses) > 1 and len(set(adresses.values())) == 1,
+            "total_echecs": sum(c["bilan"]["echecs"] for c in cartes if c["bilan"]), "posts_en_echec": sum(1 for c in cartes if c["echecs"]),
+            "fiches": [{"id": c.id, "nom": c.nom, "ville": connues.get(c.id, ""), "exclue": c.id in exclus, "lien": adresses.get(str(c.id), ""),
                         "validation": c.dernier_statut_validation in ("non_valide", "inaccessible")} for c in clients],
             "nb_fiches": sum(1 for c in clients if c.id not in exclus), "sans_ville": sum(1 for c in clients if c.id not in exclus and not connues.get(c.id)),
             "references": sorted(toutes_fiches, key=lambda c: (c.id not in ids_espace, c.nom.lower())), "ids_espace": ids_espace,
@@ -773,6 +987,68 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         db.commit()
         return {"ok": True, "trouvees": trouvees, "restantes": sum(1 for v in villes(db, reglages, clients, variables_fiche).values() if not v)}
 
+    # ---------- liens propres a chaque agence
+
+    def liens_enregistres(db, etiquette_id: int) -> LiensEspace:
+        ligne = reglage_liens(db, etiquette_id)
+        if ligne.id is None:
+            db.add(ligne)
+        return ligne
+
+    @routeur.post("/{etiquette_id:int}/liens")
+    def enregistrer_liens(etiquette_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+        etiquette, erreur = espace_ou_erreur(request, db, etiquette_id)
+        if erreur:
+            return erreur
+        reglages, ligne, message = charte(db, etiquette), liens_enregistres(db, etiquette_id), ""
+        if "par_fiche" in corps:
+            ligne.par_fiche = 1 if corps["par_fiche"] else 0
+            if ligne.par_fiche and (reglages.type_appel_action or "") in ("", "CALL"):
+                reglages.type_appel_action = "LEARN_MORE"
+                message = "Bouton passé à « En savoir plus » : c'est lui qui porte le lien."
+        if "suivi" in corps:
+            ligne.suivi = 1 if corps["suivi"] else 0
+        if "lien" in corps:                                            # {"id": 12, "url": "https://…"}
+            saisie = corps["lien"] if isinstance(corps["lien"], dict) else {}
+            toutes = _json(ligne.liens_json, {})
+            cle, adresse = str(saisie.get("id")), str(saisie.get("url") or "").strip()[:500]
+            if adresse and not adresse.startswith(("http://", "https://")):
+                adresse = "https://" + adresse
+            toutes[cle] = adresse
+            if not adresse:
+                toutes.pop(cle, None)
+            ligne.liens_json = json.dumps(toutes, ensure_ascii=False)
+        db.commit()
+        return {"ok": True, "message": message}
+
+    @routeur.post("/{etiquette_id:int}/liens/lire")
+    def lire_liens(etiquette_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
+        """Reprend le site indique sur chaque fiche Google (souvent la page de l'agence), par petits paquets."""
+        _, erreur = espace_ou_erreur(request, db, etiquette_id)
+        if erreur:
+            return erreur
+        ligne, clients = liens_enregistres(db, etiquette_id), fiches(db, etiquette_id)
+        toutes, identifiants, trouves = _json(ligne.liens_json, {}), {}, 0
+        depart = max(0, int(corps.get("depuis") or 0))
+        for client in clients[depart:depart + MAX_VILLES_PAR_APPEL]:
+            if toutes.get(str(client.id)):
+                continue
+            try:
+                if client.compte_google_id not in identifiants:
+                    identifiants[client.compte_google_id] = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+                adresse = str(google_location.obtenir_infos_fiche(identifiants[client.compte_google_id], client.location_id).get("websiteUri") or "").strip()
+            except Exception as e:
+                journal.warning("Site de la fiche %s illisible : %s", client.nom, e)
+                continue
+            if adresse.startswith(("http://", "https://")):
+                toutes[str(client.id)] = adresse[:500]
+                trouves += 1
+        ligne.liens_json = json.dumps(toutes, ensure_ascii=False)
+        db.commit()
+        suivant = depart + MAX_VILLES_PAR_APPEL
+        return {"ok": True, "trouves": trouves, "suivant": suivant if suivant < len(clients) else None,
+                "restants": sum(1 for c in clients if not toutes.get(str(c.id)))}
+
     # ---------- site et historique, sources d'idees
 
     @routeur.post("/{etiquette_id:int}/site")
@@ -858,6 +1134,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
             if len(texte) > MAX_TEXTE:
                 return refus(f"Trop long : {MAX_TEXTE} caractères au plus.")
             post.texte = texte
+        if "sujet" in corps:
+            post.sujet = str(corps["sujet"] or "").strip()[:120]
         if "scene" in corps:
             post.scene = str(corps["scene"] or "").strip()[:900]
         if corps.get("quand"):
@@ -867,6 +1145,58 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
                 return refus("Date invalide.")
         db.commit()
         return {"ok": True, "mots": mots_a_risque(post.texte)}
+
+    @routeur.post("/post/{post_id:int}/reecrire")
+    def reecriture(post_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+        post, etiquette, erreur = post_ou_erreur(request, db, post_id)
+        if erreur:
+            return erreur
+        if post.etat != BROUILLON:
+            return refus("Ce post est programmé : déprogramme-le pour le modifier.")
+        demande = " ".join(str(corps.get("demande") or "").split())[:600]
+        if len(demande) < 3:
+            return refus("Écris ce que tu veux changer.")
+        reglages, site = charte(db, etiquette), db.query(SiteEspace).filter_by(etiquette_id=etiquette.id).first()
+        try:
+            nouveau = reecrire(reglages, langue_de(db, etiquette, reglages, fiches(db, etiquette.id)), post, demande, site.texte if site else "")
+        except Exception as e:
+            journal.warning("Reecriture du post d'espace %s : %s", post_id, e)
+            return refus(f"Réécriture impossible : {e}", 502)
+        precedent = {"texte": post.texte, "sujet": post.sujet}
+        post.texte, post.sujet = nouveau["texte"], nouveau["sujet"]
+        db.commit()
+        return {"ok": True, "precedent": precedent}
+
+    @routeur.post("/post/{post_id:int}/essayer")
+    def essai_sur_une_fiche(post_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+        post, etiquette, erreur = post_ou_erreur(request, db, post_id)
+        if erreur:
+            return erreur
+        try:
+            resultat = essayer(db, etiquette, post, int(corps.get("client_id") or 0), variables_fiche, expliquer,
+                               bool(corps.get("forcer")), bool(corps.get("sans_image")))
+        except MotARisque as e:
+            db.rollback()
+            return refus(str(e), mot=True)
+        except ErreurMois as e:
+            db.rollback()
+            return refus(str(e), image=isinstance(e, SansImage))
+        return {"ok": True, **resultat}
+
+    @routeur.post("/post/{post_id:int}/relancer")
+    def relance(post_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        post, etiquette, erreur = post_ou_erreur(request, db, post_id)
+        if erreur:
+            return erreur
+        return {"ok": True, "nombre": relancer(db, etiquette, post, variables_fiche)}
+
+    @routeur.post("/{etiquette_id:int}/relancer")
+    def relance_espace(etiquette_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        etiquette, erreur = espace_ou_erreur(request, db, etiquette_id)
+        if erreur:
+            return erreur
+        posts = db.query(PostEspace).filter_by(etiquette_id=etiquette_id, etat=PROGRAMME).all()
+        return {"ok": True, "nombre": sum(relancer(db, etiquette, p, variables_fiche) for p in posts)}
 
     @routeur.post("/post/{post_id:int}/image-ia")
     def image_ia(post_id: int, request: Request, db: Session = Depends(obtenir_session)):
@@ -958,6 +1288,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
             return erreur
         if post.etat == PROGRAMME and bilan_lot(db, post.lot_id)["attente"]:
             return refus("Déprogramme-le d'abord.")
+        db.query(EssaiPostEspace).filter_by(post_id=post.id).delete()
         db.delete(post)
         db.commit()
         return {"ok": True}
@@ -991,7 +1322,9 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         etiquette, erreur = espace_ou_erreur(request, db, etiquette_id)
         if erreur:
             return erreur
-        nombre = db.query(PostEspace).filter_by(etiquette_id=etiquette_id, etat=BROUILLON).delete()
+        brouillons = db.query(PostEspace).filter_by(etiquette_id=etiquette_id, etat=BROUILLON)
+        db.query(EssaiPostEspace).filter(EssaiPostEspace.post_id.in_([p.id for p in brouillons] or [0])).delete(synchronize_session=False)
+        nombre = brouillons.delete()
         db.commit()
         return {"ok": True, "nombre": nombre}
 
