@@ -6,10 +6,14 @@ L'IA ecrit les textes et attribue les photos ; ce sont des brouillons, visibles 
 Facebook et Instagram habituelles (PostMetaProgramme, PostInstagramProgramme) : le meme planificateur les publie et le client les voit sur sa page de
 suivi. S'il demande une modification, la publication est mise en pause (etat EN_PAUSE, que le planificateur ignore) jusqu'a ce que Jonathan la reprogramme.
 La page montre aussi les publications programmees depuis le composeur multi-reseaux, pour tout voir d'un coup.
+
+« Affiche de marque » (04/12/2026) : au lieu de la photo seule, l'image peut etre mise en page comme une publicite (voir affiche_visuel) ; la photo,
+s'il y en a une, en occupe le haut.
 """
 
 import hashlib
 import io
+import json
 import logging
 import re
 import secrets
@@ -21,7 +25,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import claude_generation, meta_publish, models, ovh_upload, photos_posts, stories
+from . import affiche_visuel, claude_generation, meta_publish, models, ovh_upload, photos_posts, stories
 from .database import Base, obtenir_session
 
 journal = logging.getLogger("publications_serie")
@@ -40,6 +44,8 @@ RATIO_MIN, RATIO_MAX = 4 / 5, 1.91      # formats acceptes par le fil Instagram
 # « » : la photo telle quelle (recadree seulement si le fil la refuse), image IA en carre
 FORMATS = {"": "Automatique", "1:1": "Carré (1:1)", "4:5": "Portrait (4:5)", "4:3": "Paysage (4:3)", "16:9": "Paysage large (16:9)"}
 JOURS_PUBLIEES_AFFICHEES = 15
+CHAMPS_AFFICHE = ("surtitre", "titre", "titre_accent", "texte", "pastilles", "bouton", "site")
+DESSINER_AFFICHE = None                 # (client, affiche, photo en octets, format) -> JPEG : fourni par main, qui connait la charte du client
 
 
 class ErreurSerie(RuntimeError):
@@ -95,6 +101,43 @@ def noter_format(db: Session, pub_id: int, valeur: str) -> None:
     db.flush()
 
 
+class AffichePublicationSerie(Base):
+    """Mise en page « affiche de marque » d'une publication : sa presence l'active."""
+
+    __tablename__ = "affiches_publications_serie"
+
+    id = Column(Integer, primary_key=True)
+    publication_id = Column(Integer, nullable=False, unique=True, index=True)
+    contenu = Column(Text, default="")                # JSON : surtitre, titre, titre_accent, texte, pastilles, bouton, site
+    fond = Column(String, default="clair")
+
+
+def affiche_de(db: Session, pub_id: int):
+    """{"contenu": {...}, "fond": ...} ou None."""
+    ligne = db.query(AffichePublicationSerie).filter_by(publication_id=pub_id).first()
+    if ligne is None:
+        return None
+    try:
+        contenu = json.loads(ligne.contenu or "{}")
+    except ValueError:
+        return None
+    return {"contenu": {c: str(contenu.get(c) or "") for c in CHAMPS_AFFICHE}, "fond": ligne.fond if ligne.fond in affiche_visuel.FONDS else "clair"}
+
+
+def noter_affiche(db: Session, pub_id: int, affiche) -> None:
+    ligne = db.query(AffichePublicationSerie).filter_by(publication_id=pub_id).first()
+    if not affiche:
+        if ligne is not None:
+            db.delete(ligne)
+            db.flush()
+        return
+    if ligne is None:
+        ligne = AffichePublicationSerie(publication_id=pub_id)
+        db.add(ligne)
+    ligne.contenu, ligne.fond = json.dumps(affiche["contenu"], ensure_ascii=False), affiche["fond"]
+    db.flush()
+
+
 def pret(client, reseau: str) -> bool:
     if reseau == "instagram":
         return bool(client.instagram_id_meta and client.token_instagram)
@@ -110,8 +153,9 @@ def texte_pour(pub, reseau: str) -> str:
     return (pub.texte_facebook if reseau == "facebook" and pub.texte_facebook else pub.texte) or ""
 
 
-def mots_a_risque(pub) -> list:
-    return sorted({m.group(0).lower() for t in (pub.texte, pub.texte_facebook) for m in stories._MOTS_A_RISQUE.finditer(t or "")})
+def mots_a_risque(pub, affiche: dict = None) -> list:
+    textes = [pub.texte, pub.texte_facebook] + (list(affiche["contenu"].values()) if affiche else [])
+    return sorted({m.group(0).lower() for t in textes for m in stories._MOTS_A_RISQUE.finditer(t or "")})
 
 
 def lignes_liees(db: Session, pub) -> dict:
@@ -191,13 +235,25 @@ def cadrer(octets: bytes, format_voulu: str = "") -> bytes:
     return tampon.getvalue()
 
 
-def heberger(pub, format_voulu: str = "") -> str:
-    if not pub.photo_url:
-        return ""
-    octets = stories._telecharger(pub.photo_url)
-    if not octets:
-        raise ErreurSerie("La photo ne se charge plus : choisis-en une autre.")
-    return ovh_upload.envoyer_octets(cadrer(octets, format_voulu), f"serie-{pub.client_id}-{pub.id}-{secrets.token_hex(4)}.jpg")
+def rendu(db: Session, client, pub) -> bytes:
+    """L'image telle qu'elle partira : l'affiche de marque si elle est activee, sinon la photo cadree ; b"" sans l'une ni l'autre."""
+    affiche, format_voulu, photo = affiche_de(db, pub.id), format_de(db, pub.id), b""
+    if pub.photo_url:
+        photo = stories._telecharger(pub.photo_url)
+        if not photo:
+            raise ErreurSerie("La photo ne se charge plus : choisis-en une autre.")
+    if affiche:
+        try:
+            return DESSINER_AFFICHE(client, affiche, photo, "1:1" if format_voulu == "1:1" else "4:5")
+        except Exception as e:
+            journal.warning("Affiche de la publication %s : %s", pub.id, e)
+            raise ErreurSerie("L'affiche n'a pas pu être dessinée : vérifie la photo.")
+    return cadrer(photo, format_voulu) if photo else b""
+
+
+def heberger(db: Session, client, pub) -> str:
+    octets = rendu(db, client, pub)
+    return ovh_upload.envoyer_octets(octets, f"serie-{pub.client_id}-{pub.id}-{secrets.token_hex(4)}.jpg") if octets else ""
 
 
 # ------------------------------------------------------------------ actions
@@ -229,12 +285,14 @@ def programmer(db: Session, client, pub, forcer: bool = False) -> None:
         raise ErreurSerie(f"{' et '.join(absents)} : compte non connecté pour ce client. Connecte-le, ou décoche ce réseau.")
     if any(not texte_pour(pub, r).strip() for r in reseaux):
         raise ErreurSerie("Le texte est vide.")
-    if "instagram" in reseaux and not pub.photo_url:
+    affiche = affiche_de(db, pub.id)
+    if "instagram" in reseaux and not pub.photo_url and not affiche:
         raise ErreurSerie("Instagram a besoin d'une image : choisis-en une.")
     _verifier_date(pub.publier_le)
-    if mots_a_risque(pub) and not forcer:
-        raise MotARisque(f"Mot à vérifier : « {' », « '.join(mots_a_risque(pub))} ».")
-    pub.image_url = heberger(pub, format_de(db, pub.id))
+    mots = mots_a_risque(pub, affiche)
+    if mots and not forcer:
+        raise MotARisque(f"Mot à vérifier : « {' », « '.join(mots)} ».")
+    pub.image_url = heberger(db, client, pub)
     for reseau in reseaux:
         ligne = MODELES[reseau](client_id=client.id, texte=texte_pour(pub, reseau), image_url=meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else []),
                                 publier_le=pub.publier_le)
@@ -281,15 +339,17 @@ def identifiants_suivis(db: Session, client_id: int) -> set:
 
 
 def modifier(db: Session, client, pub, champs: dict) -> None:
-    """champs : texte, texte_facebook, publier_le (datetime), reseaux (liste), photo_url, format ; seuls ceux presents changent."""
+    """champs : texte, texte_facebook, publier_le (datetime), reseaux (liste), photo_url, format, affiche (ou None) ; seuls ceux presents changent."""
     lignes = {} if pub.etat == BROUILLON else lignes_liees(db, pub)
     if any(l.etat == "PUBLIE" for l in lignes.values()):
         raise ErreurSerie("Cette publication est déjà partie : elle ne se modifie plus ici.")
     reseaux = champs.get("reseaux", liste_reseaux(pub))
     ancienne_photo, ancienne_date, ancienne_image = pub.photo_url, pub.publier_le, pub.image_url
-    ancien_format = format_de(db, pub.id)
+    ancien_format, ancienne_affiche = format_de(db, pub.id), affiche_de(db, pub.id)
     if "format" in champs:
         noter_format(db, pub.id, champs["format"])
+    if "affiche" in champs:
+        noter_affiche(db, pub.id, champs["affiche"])
     for cle in ("texte", "texte_facebook", "publier_le", "photo_url"):
         if cle in champs:
             setattr(pub, cle, champs[cle])
@@ -307,10 +367,11 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
     absents = [NOMS[r] for r in ajoutes if not pret(client, r)]
     if absents:
         raise ErreurSerie(f"{' et '.join(absents)} : compte non connecté pour ce client.")
-    nouvelle_image = bool(("photo_url" in champs and champs["photo_url"] != ancienne_photo)
-                          or (pub.photo_url and format_de(db, pub.id) != ancien_format))
+    affiche = affiche_de(db, pub.id)
+    nouvelle_image = bool(("photo_url" in champs and champs["photo_url"] != ancienne_photo) or affiche != ancienne_affiche
+                          or ((pub.photo_url or affiche) and format_de(db, pub.id) != ancien_format))
     if nouvelle_image:
-        pub.image_url = heberger(pub, format_de(db, pub.id))
+        pub.image_url = heberger(db, client, pub)
     if "instagram" in reseaux and not pub.image_url:
         raise ErreurSerie("Instagram a besoin d'une image : choisis-en une.")
     etat_lignes = "EN_PAUSE" if any(l.etat == "EN_PAUSE" for l in lignes.values()) else "EN_ATTENTE"
@@ -342,6 +403,7 @@ def supprimer(db: Session, pub) -> None:
             db.delete(ligne)
     image = pub.image_url
     db.query(FormatPublicationSerie).filter_by(publication_id=pub.id).delete()
+    db.query(AffichePublicationSerie).filter_by(publication_id=pub.id).delete()
     db.delete(pub)
     db.commit()
     if image and not partie:
@@ -425,7 +487,10 @@ def autres_programmees(db: Session, client, suivis: set) -> list:
 
 # ------------------------------------------------------------------ routes
 
-def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, contexte_ia, resoudre_clients, nom_affiche, generer_image_ia) -> APIRouter:
+def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, contexte_ia, resoudre_clients, nom_affiche, generer_image_ia,
+                  dessiner_affiche, rediger_affiche) -> APIRouter:
+    global DESSINER_AFFICHE
+    DESSINER_AFFICHE = dessiner_affiche
     routeur = APIRouter(prefix="/studio-posts")
 
     def refus(message: str, code: int = 400, **plus):
@@ -500,11 +565,13 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             etat = etat_affiche(pub, lignes)
             if etat == PUBLIEE and pub.publier_le < limite:
                 continue
+            affiche = affiche_de(db, pub.id)
             cartes.append({
-                "autre": False, "pub": pub, "etat": etat, "publier_le": pub.publier_le, "reseaux": liste_reseaux(pub), "mots": mots_a_risque(pub),
+                "autre": False, "pub": pub, "etat": etat, "publier_le": pub.publier_le, "reseaux": liste_reseaux(pub), "mots": mots_a_risque(pub, affiche),
+                "affiche": affiche,
                 "erreur": " ".join(f"{NOMS[r]} : {l.erreur}" for r, l in lignes.items() if l.etat == "ECHEC" and l.erreur),
                 "format": format_de(db, pub.id),
-                "version": hashlib.md5(f"{pub.image_url or pub.photo_url or ''}{format_de(db, pub.id)}".encode()).hexdigest()[:10],
+                "version": hashlib.md5(f"{pub.image_url or pub.photo_url or ''}{format_de(db, pub.id)}{affiche}".encode()).hexdigest()[:10],
             })
         autres = [{"autre": True, **g} for g in autres_programmees(db, client, identifiants_suivis(db, client_id))]
         cartes = sorted(cartes + autres, key=lambda c: c["publier_le"])
@@ -515,7 +582,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             "depart": depart.isoformat(), "jusquau": stories.date_lisible(max(a_venir)) if a_venir else "",
             "a_programmer": sum(1 for c in cartes if not c["autre"] and c["etat"] == BROUILLON),
             "nb_serie": sum(1 for c in cartes if not c["autre"] and c["etat"] != PUBLIEE),
-            "noms": NOMS, "formats": FORMATS, "etats": NOMS_ETATS, "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_texte": MAX_TEXTE,
+            "noms": NOMS, "formats": FORMATS, "etats": NOMS_ETATS, "fonds": affiche_visuel.FONDS, "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_texte": MAX_TEXTE,
         })
 
     @routeur.post("/{client_id:int}/preparer")
@@ -564,11 +631,15 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         pub, client, erreur = pub_ou_erreur(request, db, pub_id)
         if erreur:
             return erreur
-        octets = stories._telecharger(pub.image_url or pub.photo_url)
-        if not octets:
-            return refus("Image indisponible.", 404)
         try:
-            apercu = Image.open(io.BytesIO(cadrer(octets, format_de(db, pub.id))))
+            if affiche_de(db, pub.id):                       # l'affiche deja hebergee, sinon dessinee a la demande
+                octets = stories._telecharger(pub.image_url) if pub.image_url else rendu(db, client, pub)
+            else:
+                octets = stories._telecharger(pub.image_url or pub.photo_url)
+                octets = cadrer(octets, format_de(db, pub.id)) if octets else b""
+            if not octets:
+                return refus("Image indisponible.", 404)
+            apercu = Image.open(io.BytesIO(octets))
         except ErreurSerie as e:
             return refus(str(e), 404)
         apercu.thumbnail((640, 640))
@@ -605,7 +676,41 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 return refus("Photo invalide.")
             champs["photo_url"] = url
         reponse = lancer(db, lambda: modifier(db, client, pub, champs))
-        return {"ok": True, "mots": mots_a_risque(pub)} if isinstance(reponse, dict) else reponse
+        return {"ok": True, "mots": mots_a_risque(pub, affiche_de(db, pub.id))} if isinstance(reponse, dict) else reponse
+
+    @routeur.post("/post/{pub_id:int}/affiche")
+    def route_affiche(pub_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
+        """Active, modifie ou retire l'affiche de marque. Sans contenu (ou avec « rediger »), l'IA l'ecrit d'apres le texte de la publication."""
+        pub, client, erreur = pub_ou_erreur(request, db, pub_id)
+        if erreur:
+            return erreur
+        champs = {"affiche": None}
+        if not corps.get("retirer"):
+            actuelle = affiche_de(db, pub.id)
+            fond = corps.get("fond") if corps.get("fond") in affiche_visuel.FONDS else (actuelle["fond"] if actuelle else "clair")
+            contenu = corps.get("contenu") if isinstance(corps.get("contenu"), dict) and not corps.get("rediger") else None
+            if contenu is None and (corps.get("rediger") or not actuelle):
+                if not (pub.texte or "").strip():
+                    return refus("Écris d'abord le texte de la publication.")
+                try:
+                    contenu = rediger_affiche(client, pub.texte)
+                except Exception as e:
+                    journal.warning("Redaction de l'affiche %s : %s", pub.id, e)
+                    return refus(f"L'IA n'a pas pu écrire l'affiche : {str(e)[:200]}", 502)
+            elif contenu is None:
+                contenu = actuelle["contenu"]
+            contenu = {c: " ".join(str(contenu.get(c) or "").split())[:260] for c in CHAMPS_AFFICHE}
+            if not (contenu["titre"] or contenu["titre_accent"]):
+                return refus("L'affiche a besoin d'un titre.")
+            champs["affiche"] = {"contenu": contenu, "fond": fond}
+            if format_de(db, pub.id) not in ("", "1:1", "4:5"):        # une affiche est en portrait ou en carre
+                champs["format"] = ""
+        reponse = lancer(db, lambda: modifier(db, client, pub, champs))
+        if not isinstance(reponse, dict):
+            return reponse
+        affiche = affiche_de(db, pub.id)
+        return {"ok": True, "affiche": affiche, "format": format_de(db, pub.id), "image": bool(affiche or pub.photo_url or pub.image_url),
+                "mots": mots_a_risque(pub, affiche)}
 
     @routeur.post("/post/{pub_id:int}/programmer")
     def route_programmer(pub_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
@@ -637,11 +742,12 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if recu.get("sans_personne"):                       # la case de l'etape 1
             recu["options"] = {**(recu.get("options") or {}), "distribution": claude_generation.AUCUNE_PERSONNE}
         choisi = recu.get("format") if recu.get("format") in FORMATS else ""
-        format_image = choisi or format_de(db, pub.id) or "1:1"
+        en_affiche = affiche_de(db, pub.id) is not None
+        format_image = "16:9" if en_affiche else choisi or format_de(db, pub.id) or "1:1"      # dans l'affiche, la photo est un bandeau large
         charge, code = await generer_image_ia(db, client, recu, pub.texte, format_image, "serie-ia")
         if code != 200:
             return JSONResponse(charge, status_code=code)
-        champs = {"photo_url": charge["url"], **({"format": choisi} if choisi else {})}
+        champs = {"photo_url": charge["url"], **({"format": choisi} if choisi and (not en_affiche or choisi in ("1:1", "4:5")) else {})}
         reponse = lancer(db, lambda: modifier(db, client, pub, champs))
         if not isinstance(reponse, dict):
             return reponse

@@ -51,3 +51,5 @@ Les tests ne sont **pas** dans ce dépôt : ils sont dans `tests_plateforme/` du
 - En session cloud, ces tests ne sont pas disponibles : se limiter aux petits changements sûrs, vérifier au moins que l'application s'importe (`python -c "import app.main"` avec une SECRET_KEY de test), et le dire à Jonathan.
 
 **Transcription vocale (04/12)** : la page `/transcription-vocale` accepte aussi les vidéos (800 Mo, audios 100 Mo). Une vidéo est écrite sur le disque et seule sa piste son (ffmpeg, `_son_de_video`) part à OpenAI ; rien n'est conservé.
+
+**Affiche de marque (04/12)** : dans « Programmer une période », l'image d'une publication peut être mise en page comme une publicité (demande de Jonathan : « comme les pubs AssoRH » de `AssoRH/pubs/generer_visuels.py`). `affiche_visuel.py` la dessine par le code (jamais une IA d'images pour le logo et les textes) avec la charte du client ; photo facultative en haut ; portrait 4:5 ou carré ; table `affiches_publications_serie` ; texte écrit par le modèle « annonce » à partir de la publication, modifiable.

@@ -46,6 +46,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import (
     acces_masse,
+    affiche_visuel,
     photos_posts,
     audit_backlinks,
     audit_prospect,
@@ -8646,7 +8647,8 @@ app.include_router(stories.creer_routeur(templates, lambda request: utilisateur_
     lambda client: couleurs_secondaires_client(client), lambda client: nom_affiche_carrousel(client)))
 app.include_router(publications_serie.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: nom_affiche_carrousel(client),
-    lambda *args: _image_ia_selon_choix(*args, securite_sans_bibliotheque="defaut")))
+    lambda *args: _image_ia_selon_choix(*args, securite_sans_bibliotheque="defaut"),
+    lambda *args: _dessiner_affiche_client(*args), lambda client, texte: _rediger_affiche_client(client, texte)))
 # Mois de posts Google par espace : charte et banque d'images de l'espace, brouillons relus sur une page, programmes d'un coup sur toutes les fiches (voir mois_google.py)
 app.include_router(mois_google.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: variables_fiche(client), lambda db, client: _references_fiche_google(db, client), lambda erreur: explication_echec_publication(erreur)))
@@ -14057,6 +14059,36 @@ def _contenu_modele_visuel(modele, texte_base, contexte, nb):
     return claude_generation.contenu_modele_visuel(modele, texte_base, contexte, nb)
 
 
+def _completer_site_annonce(element: dict, client) -> None:
+    """Le site du client, a defaut de celui trouve par l'IA."""
+    adresse = (client.site_web or client.wordpress_url or "").strip()
+    if adresse and not element.get("site"):
+        element["site"] = re.sub(r"^(https?://)?(www\.)?", "", adresse, flags=re.IGNORECASE).split("/")[0][:40]
+
+
+def _rediger_affiche_client(client, texte: str) -> dict:
+    """Contenu d'une affiche de marque (« Programmer une periode ») d'apres le texte de la publication."""
+    brut = _contenu_modele_visuel("annonce", " ".join(texte.split()), _contexte_ia_client(client), 1)
+    element = modeles_visuels.valider_contenu("annonce", brut)["elements"][0]
+    _completer_site_annonce(element, client)
+    return element
+
+
+def _dessiner_affiche_client(client, affiche: dict, photo: bytes, format_voulu: str) -> bytes:
+    """Affiche de marque aux couleurs, polices, logo et decor de la charte du client, en JPEG."""
+    couleur, secondaires = _couleurs_demandees({}, client)
+
+    def fabriquer():
+        image = affiche_visuel.dessiner(
+            affiche["contenu"], affiche["fond"], couleur, secondaires, style_decor_client(client), client.id, _image_depuis_url_publique(client.logo_url),
+            ImageOps.exif_transpose(Image.open(io.BytesIO(photo))) if photo else None, format_voulu, logo_style_client(client), logo_couleur_fond_client(client))
+        tampon = io.BytesIO()
+        image.save(tampon, "JPEG", quality=92, subsampling=0)
+        return tampon.getvalue()
+
+    return _avec_polices_client(client, fabriquer)()
+
+
 @app.post("/publication-multi/{client_id}/modeles/remplir")
 async def publication_multi_modele_remplir(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
     """Redige le contenu d'un modele de visuel (mythe ou realite, avant / apres, pas a pas...) a partir du texte de base."""
@@ -14092,10 +14124,8 @@ async def publication_multi_modele_remplir(client_id: int, request: Request, db:
             "temoignage": "Aucun avis client dans votre texte de base : collez un vrai avis, ou utilisez le panneau « Avis ». Rien n'est inventé.",
         }.get(modele, "L'IA n'a pas trouvé de quoi remplir ce modèle : précisez le sujet dans le texte de base.")
         return JSONResponse({"erreur": explication}, status_code=422)
-    if modele == "annonce" and not contenu["elements"][0].get("site"):              # le site du client, a defaut de celui trouve par l'IA
-        adresse = (client.site_web or client.wordpress_url or "").strip()
-        if adresse:
-            contenu["elements"][0]["site"] = re.sub(r"^(https?://)?(www\.)?", "", adresse, flags=re.IGNORECASE).split("/")[0][:40]
+    if modele == "annonce":
+        _completer_site_annonce(contenu["elements"][0], client)
     return JSONResponse({"contenu": contenu})
 
 

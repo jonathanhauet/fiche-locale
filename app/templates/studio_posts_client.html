@@ -34,6 +34,7 @@
   <div class="sp-formulaire">
     <label>Texte <select id="sp-adapter"><option value="">Le même sur les deux réseaux</option><option value="1">Adapté à chaque réseau</option></select></label>
     <label>Images <select id="sp-images"><option value="photos">Photos du client</option><option value="ia">Images créées par l'IA</option><option value="aucune">Sans image, je les choisis après</option></select></label>
+    <label>Mise en page <select id="sp-affiche"><option value="">Photo seule</option><option value="clair">Affiche de marque, fond clair</option><option value="plein">Affiche de marque, fond couleur</option><option value="alterner">Affiche de marque, en alternant les fonds</option></select></label>
     <label>Format des images <select id="sp-format">{% for valeur, libelle in formats.items() %}<option value="{{ valeur }}">{{ libelle }}</option>{% endfor %}</select></label>
     <label class="sp-case" id="sp-sans-personne-ligne" hidden><input type="checkbox" id="sp-sans-personne"> Sans personne sur les images</label>
   </div>
@@ -47,7 +48,10 @@
 <section class="sp-etape" id="publications">
   <h2><span class="sp-num">2</span> Relire et programmer</h2>
   <p class="texte-discret">Tout s'enregistre dès que tu quittes un champ. Rien n'est visible par le client ni publié tant que tu n'as pas programmé.</p>
-  {% if a_programmer %}<p><button type="button" class="bouton" id="sp-tout">Programmer les {{ a_programmer }} publications à relire</button></p>{% endif %}
+  {% if a_programmer %}<p><button type="button" class="bouton" id="sp-tout">Programmer les {{ a_programmer }} publications à relire</button></p>
+  <p class="sp-formulaire"><label>Affiche de marque sur les publications à relire
+      <select id="sp-tout-fond"><option value="clair">Fond clair</option><option value="plein">Fond couleur de la marque</option><option value="alterner" selected>En alternant les deux</option></select></label>
+    <button type="button" class="bouton-secondaire" id="sp-tout-affiche">🪧 Mettre en affiche</button></p>{% endif %}
   {% if nb_serie > 1 %}<p><button type="button" class="bouton-secondaire" id="sp-tout-supprimer" data-nb="{{ nb_serie }}">🗑️ Tout supprimer ({{ nb_serie }})</button></p>{% endif %}
   <p class="sp-info" id="sp-etat-tout"></p>
   {% if not cartes %}<p class="texte-vide">Aucune publication à venir.</p>{% endif %}
@@ -68,8 +72,8 @@
     </article>
     {% else %}
     {% set p = c.pub %}
-    <article class="sp-carte sp-{{ c.etat|lower }}" id="pub-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ c.etat }}">
-      <div class="sp-visuel">{% if p.photo_url or p.image_url %}<img src="/studio-posts/post/{{ p.id }}/image.jpg?v={{ c.version }}" alt="Image du {{ date_lisible(c.publier_le) }}" loading="lazy">{% else %}<span>Sans image</span>{% endif %}</div>
+    <article class="sp-carte sp-{{ c.etat|lower }}" id="pub-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ c.etat }}" data-affiche='{{ c.affiche|tojson }}'>
+      <div class="sp-visuel">{% if p.photo_url or p.image_url or c.affiche %}<img src="/studio-posts/post/{{ p.id }}/image.jpg?v={{ c.version }}" alt="Image du {{ date_lisible(c.publier_le) }}" loading="lazy">{% else %}<span>Sans image</span>{% endif %}</div>
       <p class="sp-quand">{{ date_lisible(c.publier_le)|capitalize }}</p>
       <p><span class="sp-badge">{{ etats[c.etat] }}</span> <span class="texte-discret">{{ p.sujet }}</span></p>
       {% if p.demande %}<p class="sp-demande"><strong>Le client demande :</strong> {{ p.demande }}</p>{% endif %}
@@ -88,6 +92,7 @@
       <div class="sp-actions">
         {% if c.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if c.etat == "BROUILLON" else "Reprogrammer" }}</button>{% endif %}
         {% if c.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
+        <button type="button" class="bouton-secondaire bouton-mini" data-action="affiche">🪧 Affiche de marque</button>
         <button type="button" class="bouton-secondaire bouton-mini" data-action="photos">🖼️ Changer la photo</button>
         <button type="button" class="bouton-secondaire bouton-mini" data-action="image-ia">✨ Image IA</button>
         <button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer">Supprimer</button>
@@ -114,7 +119,38 @@
   </div>
 </dialog>
 
+<dialog id="sp-affiche-dialogue" class="sp-dialogue" aria-labelledby="sp-affiche-titre">
+  <h3 id="sp-affiche-titre">🪧 Affiche de marque</h3>
+  <p class="texte-discret" id="sp-affiche-pour"></p>
+  <p class="texte-discret">Aux couleurs, au logo et aux polices de la <a href="/publication-multi?client_id={{ client.id }}">charte du client</a>. La photo de la publication, s'il y en a une, se place en haut.</p>
+  <div class="sp-affiche-colonnes">
+    <div class="sp-affiche-apercu"><img id="sp-affiche-image" alt="Aperçu de l'affiche" hidden><span id="sp-affiche-vide" class="texte-discret">Pas encore d'affiche.</span></div>
+    <div>
+      <label class="sp-champ">Fond <select data-affiche="fond">{% for valeur, libelle in fonds.items() %}<option value="{{ valeur }}">{{ libelle }}</option>{% endfor %}</select></label>
+      <label class="sp-champ">Surtitre <input type="text" data-affiche="surtitre" maxlength="60"></label>
+      <label class="sp-champ">Titre <input type="text" data-affiche="titre" maxlength="80"></label>
+      <label class="sp-champ">Suite du titre, en couleur <input type="text" data-affiche="titre_accent" maxlength="80"></label>
+      <label class="sp-champ">Texte <textarea data-affiche="texte" rows="3" maxlength="260"></textarea></label>
+      <label class="sp-champ">Atouts en pastilles, séparés par des virgules <input type="text" data-affiche="pastilles" maxlength="120"></label>
+      <label class="sp-champ">Bouton <input type="text" data-affiche="bouton" maxlength="30"></label>
+      <label class="sp-champ">Site affiché <input type="text" data-affiche="site" maxlength="40"></label>
+    </div>
+  </div>
+  <p class="sp-info" id="sp-affiche-etat"></p>
+  <div class="sp-actions sp-dialogue-boutons">
+    <button type="button" class="bouton" id="sp-affiche-valider">Mettre à jour l'aperçu</button>
+    <button type="button" class="bouton-secondaire" id="sp-affiche-rediger">✨ Réécrire avec l'IA</button>
+    <button type="button" class="bouton-secondaire" id="sp-affiche-retirer">Retirer l'affiche</button>
+    <button type="button" class="bouton-secondaire" id="sp-affiche-fermer">Fermer</button>
+  </div>
+</dialog>
+
 <style>
+  .sp-affiche-colonnes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;align-items:start}
+  .sp-affiche-apercu img{width:100%;border-radius:8px;display:block}
+  .sp-affiche-apercu img[hidden]{display:none}
+  .sp-dialogue input[type=text]{width:100%}
+  @media (max-width:640px){.sp-affiche-colonnes{grid-template-columns:1fr}}
   .sp-dialogue{width:min(46rem,94vw);max-height:90vh;overflow:auto;border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);color:var(--texte);padding:1rem 1.2rem}
   .sp-dialogue::backdrop{background:rgba(0,0,0,.55)}
   .sp-dialogue h3{margin:.2rem 0 .4rem}
@@ -228,6 +264,7 @@
     const dates = datesChoisies(), zone = el("sp-etat-preparer");
     const reglages = { reseaux: tous("[name=sp-reseau]:checked").map((c) => c.value), adapter: !!el("sp-adapter").value,
                        images: el("sp-images").value, format: el("sp-format").value, consignes: el("sp-consignes").value };
+    const miseEnPage = el("sp-affiche").value;
     const sansPersonne = el("sp-sans-personne").checked;
     preparer.disabled = true;
     const ids = [];
@@ -237,6 +274,10 @@
         zone.textContent = "L'IA écrit les publications… " + i + " sur " + dates.length + " (garde cette page ouverte)";
         const r = await envoyer(base + "/preparer", { ...reglages, dates: dates.slice(i, i + MAX_PAR_APPEL) });
         ids.push(...r.ids);
+      }
+      if (miseEnPage) {                                    // avant les images IA : elles sont alors creees en bandeau large
+        const souciAffiche = await mettreEnAffiche(ids, miseEnPage, zone);
+        if (souciAffiche) souci = souciAffiche;
       }
       if (reglages.images === "ia") {
         let faites = 0;
@@ -251,6 +292,28 @@
       souci = ids.length + " publications préparées sur " + dates.length + ". " + e.message;
     }
     garder(souci ? { preparer: souci } : {});
+    recharger("publications");
+  });
+
+  // une affiche par publication, ecrite par l'IA d'apres son texte ; renvoie le message d'un souci, sinon ""
+  async function mettreEnAffiche(ids, choix, zone) {
+    let faites = 0;
+    for (const id of ids) {
+      zone.textContent = "Mise en affiche… " + faites + " sur " + ids.length + " (garde cette page ouverte)";
+      const fond = choix === "alterner" ? (faites % 2 ? "plein" : "clair") : choix;
+      try { await envoyer("/studio-posts/post/" + id + "/affiche", { fond, rediger: true }); faites += 1; }
+      catch (e) { return "Affiches créées : " + faites + " sur " + ids.length + ". " + e.message; }
+    }
+    return "";
+  }
+
+  const toutAffiche = el("sp-tout-affiche");
+  if (toutAffiche) toutAffiche.addEventListener("click", async () => {
+    const ids = tous(".sp-carte[data-etat=BROUILLON]").filter((c) => c.dataset.affiche === "null").map((c) => c.dataset.id), zone = el("sp-etat-tout");
+    if (!ids.length) { zone.textContent = "Toutes les publications à relire ont déjà leur affiche."; return; }
+    toutAffiche.disabled = true;
+    const souci = await mettreEnAffiche(ids, el("sp-tout-fond").value, zone);
+    garder(souci ? { tout: souci } : {});
     recharger("publications");
   });
 
@@ -339,6 +402,7 @@
       const action = bouton.dataset.action, avant = bouton.textContent;
       if (action === "photos") return choisirPhoto(carte);
       if (action === "image-ia") return ouvrirIA(carte, bouton);
+      if (action === "affiche") return ouvrirAffiche(carte);
       if (action === "supprimer" && !confirm("Supprimer cette publication ?")) return;
       bouton.disabled = true; bouton.textContent = "…";
       message.hidden = true;
@@ -369,6 +433,68 @@
     if (!image) { zone.textContent = ""; image = document.createElement("img"); image.alt = "Image de la publication"; zone.append(image); }
     image.src = "/studio-posts/post/" + carte.dataset.id + "/image.jpg?v=" + Date.now();
   }
+
+  // ---------- affiche de marque : une seule fenetre pour toutes les publications
+  const dialogueAffiche = el("sp-affiche-dialogue"), champsAffiche = tous("[data-affiche]", dialogueAffiche);
+  const boutonsAffiche = ["sp-affiche-valider", "sp-affiche-rediger", "sp-affiche-retirer"].map(el);
+  let carteAffiche = null;
+  function remplirAffiche(affiche) {
+    champsAffiche.forEach((champ) => {
+      const nom = champ.dataset.affiche;
+      champ.value = nom === "fond" ? (affiche ? affiche.fond : champ.value || "clair") : affiche ? affiche.contenu[nom] || "" : "";
+    });
+    el("sp-affiche-retirer").hidden = !affiche;
+    el("sp-affiche-image").hidden = !affiche;
+    el("sp-affiche-vide").hidden = !!affiche;
+    if (affiche) el("sp-affiche-image").src = "/studio-posts/post/" + carteAffiche.dataset.id + "/image.jpg?v=" + Date.now();
+  }
+  async function agirAffiche(corps, attente) {
+    const carte = carteAffiche, id = carte.dataset.id, etat = el("sp-affiche-etat");
+    boutonsAffiche.forEach((b) => { b.disabled = true; });
+    etat.textContent = attente;
+    try {
+      if (enCours[id]) await enCours[id];
+      const r = await envoyer("/studio-posts/post/" + id + "/affiche", corps);
+      carte.dataset.affiche = JSON.stringify(r.affiche);
+      carte.querySelector("[name=format]").value = r.format;
+      ajusterFormats(carte);
+      if (r.image) montrerImage(carte);
+      else { const zone = carte.querySelector(".sp-visuel"); zone.innerHTML = "<span>Sans image</span>"; }
+      if (carteAffiche === carte) {
+        remplirAffiche(r.affiche);
+        etat.textContent = "Enregistré ✓" + (r.mots.length ? " · mot à vérifier : « " + r.mots.join(" », « ") + " »" : "");
+      }
+    } catch (e) { etat.textContent = e.message; }
+    boutonsAffiche.forEach((b) => { b.disabled = false; });
+  }
+  function contenuSaisi() {
+    const contenu = {};
+    champsAffiche.forEach((champ) => { if (champ.dataset.affiche !== "fond") contenu[champ.dataset.affiche] = champ.value.trim(); });
+    return contenu;
+  }
+  const fondSaisi = () => champsAffiche.find((c) => c.dataset.affiche === "fond").value;
+  // une affiche est en portrait ou en carre : les formats paysage sont grises
+  function ajusterFormats(carte) {
+    const enAffiche = carte.dataset.affiche !== "null";
+    tous("[name=format] option", carte).forEach((o) => { o.disabled = enAffiche && (o.value === "4:3" || o.value === "16:9"); });
+  }
+  tous(".sp-carte[data-id]").forEach((carte) => { if (carte.querySelector("[name=format]")) ajusterFormats(carte); });
+  function ouvrirAffiche(carte) {
+    carteAffiche = carte;
+    const affiche = JSON.parse(carte.dataset.affiche);
+    el("sp-affiche-pour").textContent = carte.querySelector(".sp-quand").textContent;
+    el("sp-affiche-etat").textContent = "";
+    remplirAffiche(affiche);
+    dialogueAffiche.showModal();
+    if (!affiche) agirAffiche({ rediger: true, fond: fondSaisi() }, "L'IA écrit l'affiche…");
+  }
+  el("sp-affiche-valider").addEventListener("click", () => agirAffiche({ contenu: contenuSaisi(), fond: fondSaisi() }, "Dessin de l'affiche…"));
+  el("sp-affiche-rediger").addEventListener("click", () => agirAffiche({ rediger: true, fond: fondSaisi() }, "L'IA écrit l'affiche…"));
+  el("sp-affiche-retirer").addEventListener("click", () => agirAffiche({ retirer: true }, "Retrait de l'affiche…").then(() => dialogueAffiche.close()));
+  el("sp-affiche-fermer").addEventListener("click", () => dialogueAffiche.close());
+  champsAffiche.find((c) => c.dataset.affiche === "fond").addEventListener("change", () => {
+    if (JSON.parse(carteAffiche.dataset.affiche)) el("sp-affiche-valider").click();
+  });
 
   // ---------- image IA : une seule fenetre d'options pour toutes les publications
   const dialogueIA = el("sp-ia");
