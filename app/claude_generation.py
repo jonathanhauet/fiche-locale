@@ -4781,6 +4781,50 @@ def associer_photos_posts(posts: list, vignettes: list) -> list:
     return choix
 
 
+SCHEMA_LEGENDES = {"type": "object", "properties": {"legendes": {"type": "array", "items": {
+    "type": "object", "properties": {"photo": {"type": "integer"}, "legende": {"type": "string"}}, "required": ["photo", "legende"], "additionalProperties": False}}},
+    "required": ["legendes"], "additionalProperties": False}
+MAX_LEGENDE_PHOTO = 200
+
+
+def legender_photos(nom: str, contexte: str, ville: str, pays: str, mots_cles: list, vignettes: list, deja: list = None) -> list:
+    """
+    Une legende par photo de fiche Google (vignettes JPEG en base64, l'IA les REGARDE), pensee pour le referencement local : ce qu'on voit, avec
+    l'activite et la ville. Renvoie une liste de textes dans l'ordre des photos ("" si l'IA n'en donne pas).
+    """
+    if not CLE_API:
+        raise RuntimeError("ANTHROPIC_API_KEY manquant dans plateforme_web/.env.")
+    consigne = (
+        f"Voici {len(vignettes)} photos qui vont être ajoutées à la fiche Google de « {(nom or '').strip()[:120]} », numérotées de 0 à {len(vignettes) - 1}.\n\n"
+        f"INFORMATIONS SUR L'ENTREPRISE :\n{(contexte or '(aucune)')[:5000]}\n\n"
+        f"VILLE : {ville or '(inconnue : n’en cite aucune)'}\n"
+        + (f"RECHERCHES VISÉES : {', '.join(mots_cles[:15])}\n" if mots_cles else "")
+        + (f"LÉGENDES DÉJÀ UTILISÉES (ne pas répéter) : {' | '.join(deja[:30])}\n" if deja else "")
+        + "\nÉcris une légende par photo, pour le référencement local :\n"
+        f"- dans la langue des clients de l'établissement (pays : {pays or 'France'} ; français en cas de doute) ;\n"
+        "- une seule phrase naturelle de 60 à 160 caractères, qui dit d'abord ce qu'on voit réellement sur la photo ;\n"
+        "- avec l'activité (le mot qu'un client taperait) et la ville, intégrés naturellement, sans liste de mots-clés ; varie la tournure et la place de la ville d'une photo à l'autre ;\n"
+        "- une recherche visée n'est reprise que si elle correspond à ce que montre la photo ;\n"
+        "- n'invente rien (équipement, service, prix, vue, lieu) et ne désigne personne par son nom, son âge ou son origine ;\n"
+        "- ni hashtag, ni emoji, ni téléphone, ni adresse web ; jamais « certifié », « agréé », « officiel », « label », « garanti » ni superlatif."
+    )
+    contenu = [{"type": "text", "text": consigne}]
+    for k, vignette in enumerate(vignettes):
+        contenu += [{"type": "text", "text": f"Photo {k} :"}, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": vignette}}]
+    client = Anthropic(api_key=CLE_API)
+    reponse = client.messages.create(model=MODELE_CLAUDE, max_tokens=200 * len(vignettes) + 300, thinking={"type": "disabled"},
+                                     output_config={"format": {"type": "json_schema", "schema": SCHEMA_LEGENDES}}, messages=[{"role": "user", "content": contenu}])
+    bloc = next((b.text for b in reponse.content if b.type == "text"), None)
+    if not bloc:
+        raise RuntimeError("L'IA n'a renvoye aucune legende.")
+    legendes = [""] * len(vignettes)
+    for element in json.loads(bloc).get("legendes", []):
+        if isinstance(element.get("photo"), int) and 0 <= element["photo"] < len(vignettes):
+            texte = _nettoyer_texte_genere(str(element.get("legende") or "")).strip()
+            legendes[element["photo"]] = texte if len(texte) <= MAX_LEGENDE_PHOTO else texte[:MAX_LEGENDE_PHOTO].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return legendes
+
+
 SCHEMA_IDEES_IMAGES = {"type": "object", "properties": {"idees": {"type": "array", "items": {
     "type": "object", "properties": {"titre": {"type": "string"}, "description": {"type": "string"}, "format": {"type": "string", "enum": ["4:3", "1:1", "4:5", "9:16", "16:9"]}},
     "required": ["titre", "description", "format"], "additionalProperties": False}}}, "required": ["idees"], "additionalProperties": False}

@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -5997,6 +5997,59 @@ def modifier_photo_client(
         db.commit()
 
     return RedirectResponse(f"/clients/{client_id}", status_code=303)
+
+
+NB_LEGENDES_PAR_APPEL = 6          # le navigateur enchaine les demandes
+
+
+def _ville_et_pays_fiche(db, client) -> tuple:
+    """(ville, pays) pour les legendes : l'adresse de la fiche Google, sinon la ville enregistree ou la fin du nom."""
+    ville, pays = "", ""
+    try:
+        identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+        adresse = google_location.obtenir_infos_fiche(identifiants, client.location_id).get("storefrontAddress") or {}
+        ville, pays = (adresse.get("locality") or "").strip(), adresse.get("regionCode") or ""
+    except Exception:
+        pass
+    return (client.localisation_ville or "").strip() or ville or variables_fiche(client)["ville"], pays
+
+
+@app.post("/clients/{client_id}/photos/legendes")
+def legender_photos_client(client_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+    """Legendes proposees par l'IA (referencement local) pour des photos en preparation : enregistrees dans leur champ, a relire avant publication."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expiree : rechargez la page."}, status_code=401)
+    client = db.get(models.Client, client_id)
+    if not client:
+        return JSONResponse({"erreur": "Client introuvable."}, status_code=404)
+    ids = [int(i) for i in (corps.get("ids") or []) if str(i).isdigit()][:NB_LEGENDES_PAR_APPEL]
+    photos = db.query(models.PhotoFiche).filter(
+        models.PhotoFiche.id.in_(ids or [0]), models.PhotoFiche.client_id == client_id, models.PhotoFiche.statut != "PUBLIE_LIVE"
+    ).order_by(models.PhotoFiche.id).all()
+    lues, vignettes = [], []
+    for photo in photos:
+        try:
+            vignettes.append(base64.b64encode(_jpeg_normalise(requests.get(photo.url_image, timeout=20).content, 768)).decode())
+            lues.append(photo)
+        except Exception:
+            continue
+    if not lues:
+        return JSONResponse({"erreur": "Photo illisible : impossible de proposer une legende."}, status_code=400)
+    ville, pays = _ville_et_pays_fiche(db, client)
+    deja = [p.legende for p in db.query(models.PhotoFiche).filter(
+        models.PhotoFiche.client_id == client_id, models.PhotoFiche.legende != "", models.PhotoFiche.id.notin_(ids)
+    ).order_by(models.PhotoFiche.id.desc()).limit(30) if p.legende]
+    try:
+        legendes = claude_generation.legender_photos(client.nom, _contexte_ia_client(client), ville, pays, [m.texte for m in client.mots_cles], vignettes, deja)
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Impossible de proposer les legendes : {erreur}"}, status_code=502)
+    resultat = {}
+    for photo, legende in zip(lues, legendes):
+        if legende:
+            photo.legende = resultat[str(photo.id)] = legende
+    db.commit()
+    a_verifier = [i for i, texte in resultat.items() if stories._MOTS_A_RISQUE.search(texte)]
+    return {"legendes": resultat, "a_verifier": a_verifier, "ville": ville}
 
 
 @app.post("/clients/{client_id}/photos/appliquer_masse")

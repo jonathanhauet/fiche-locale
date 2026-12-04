@@ -2390,7 +2390,10 @@ button.etiquette-avertissement:hover { filter: brightness(0.95); text-decoration
   padding: 0 0.55rem 0.5rem;
 }
 
+.formulaire-photo-details textarea { width: 100%; resize: vertical; line-height: 1.35; font-family: inherit; }
+
 .formulaire-photo-details input,
+.formulaire-photo-details textarea,
 .formulaire-photo-details select,
 .formulaire-photo-details button {
   font-size: 0.78rem;

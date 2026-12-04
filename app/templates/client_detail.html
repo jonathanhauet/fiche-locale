@@ -1268,6 +1268,11 @@
   </div>
 </div>
 
+<p>
+  <button type="button" class="bouton" id="bouton-legendes-ia" data-client="{{ client.id }}">✨ Proposer les légendes manquantes (IA)</button>
+  <span class="texte-discret" id="etat-legendes-ia" role="status">Décrit chaque photo avec l'activité et la ville. À relire : une légende ne se modifie plus une fois la photo sur Google.</span>
+</p>
+
 <div class="grille-photos grille-photos-preparation" id="grille-photos-preparation">
   {% for photo in photos_en_preparation %}
   <figure class="carte-photo carte-photo-preparation" data-photo-id="{{ photo.id }}" data-statut="{{ photo.statut }}">
@@ -1280,7 +1285,8 @@
       </span>
     </figcaption>
     <form class="formulaire-photo-details" method="post" action="/clients/{{ client.id }}/photos/{{ photo.id }}/modifier">
-      <input type="text" name="legende" value="{{ photo.legende }}" placeholder="Légende (optionnel)" class="champ-enregistrement-auto">
+      <textarea name="legende" rows="3" placeholder="Légende (optionnel)" class="champ-enregistrement-auto">{{ photo.legende }}</textarea>
+      <button type="button" class="bouton-secondaire bouton-legende-ia">✨ Suggérer une légende</button>
       <select name="categorie" class="champ-enregistrement-auto">
         {% for valeur, libelle in categories_photo %}
         <option value="{{ valeur }}" {% if valeur == photo.categorie %}selected{% endif %}>{{ libelle }}</option>
@@ -1763,6 +1769,48 @@
       enregistrerPhotoDetails(bloc.closest("form"));
     }
   });
+
+  // Legendes proposees par l'IA : une photo (son bouton) ou toutes celles qui n'en ont pas, par paquets de 6
+  const boutonLegendes = document.getElementById("bouton-legendes-ia");
+  if (boutonLegendes) {
+    const etatLegendes = document.getElementById("etat-legendes-ia");
+    async function legender(cartes) {
+      const reponse = await fetch("/clients/" + boutonLegendes.dataset.client + "/photos/legendes", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: cartes.map((c) => c.dataset.photoId) }) });
+      const resultat = await reponse.json();
+      if (!reponse.ok) throw new Error(resultat.erreur || "Erreur inconnue.");
+      cartes.forEach((carte) => {
+        const texte = resultat.legendes[carte.dataset.photoId];
+        if (!texte) return;
+        carte.querySelector("[name=legende]").value = texte;
+        const etat = carte.querySelector(".texte-enregistrement-photo");
+        etat.hidden = false;
+        etat.textContent = resultat.a_verifier.includes(carte.dataset.photoId) ? "Enregistrée, mais un mot est à vérifier." : "✓ Proposée et enregistrée";
+      });
+      return Object.keys(resultat.legendes).length;
+    }
+    boutonLegendes.addEventListener("click", async () => {
+      const vides = [...document.querySelectorAll(".carte-photo-preparation")].filter((c) => !c.querySelector("[name=legende]").value.trim());
+      if (!vides.length) { etatLegendes.textContent = "Toutes les photos ont déjà une légende : utilisez le bouton sous une photo pour la refaire."; return; }
+      boutonLegendes.disabled = true;
+      let faites = 0;
+      try {
+        for (let i = 0; i < vides.length; i += 6) {
+          etatLegendes.textContent = "L'IA regarde les photos… " + faites + " sur " + vides.length;
+          faites += await legender(vides.slice(i, i + 6));
+        }
+        etatLegendes.textContent = faites + " légende(s) proposée(s). Relisez-les : vous pouvez les modifier directement.";
+      } catch (erreur) { etatLegendes.textContent = faites + " légende(s) proposée(s) sur " + vides.length + ". " + erreur.message; }
+      boutonLegendes.disabled = false;
+    });
+    document.querySelectorAll(".bouton-legende-ia").forEach((bouton) => bouton.addEventListener("click", async () => {
+      const carte = bouton.closest(".carte-photo-preparation"), etat = carte.querySelector(".texte-enregistrement-photo");
+      bouton.disabled = true; etat.hidden = false; etat.textContent = "L'IA regarde la photo…";
+      try { if (!(await legender([carte]))) etat.textContent = "Aucune proposition : réessayez."; }
+      catch (erreur) { etat.textContent = erreur.message; }
+      bouton.disabled = false;
+    }));
+  }
 
   // Legende, categorie et geotag s'enregistrent tous immediatement (blur pour
   // le texte, change pour le select et le geotag) - plus de bouton
