@@ -581,9 +581,16 @@ def publier_stories_dues(sessions) -> None:
                         except Exception as erreur:
                             journal.warning("Story %s publiee en image fixe : %s", story_id, erreur)
                     story, client = db.get(Story, story_id), db.get(models.Client, client.id)
-                instagram_publish.publier_story(client.token_instagram, client.instagram_id_meta, image_url=story.image_url, video_url=video)
-                story.etat, story.publie_le = PUBLIEE, datetime.utcnow()
-                story.erreur = "" if video else "Publiée en image fixe : l'animation n'a pas pu être fabriquée."
+                note = "" if video else "Publiée en image fixe : l'animation n'a pas pu être fabriquée."
+                try:
+                    instagram_publish.publier_story(client.token_instagram, client.instagram_id_meta, image_url=story.image_url, video_url=video)
+                except instagram_publish.ConteneurRefuse as erreur:
+                    if not video:
+                        raise
+                    journal.warning("Story %s : video refusee par Instagram, publiee en image fixe : %s", story_id, erreur)
+                    instagram_publish.publier_story(client.token_instagram, client.instagram_id_meta, image_url=story.image_url)
+                    note = "Publiée en image fixe : Instagram a refusé l'animation."
+                story.etat, story.publie_le, story.erreur = PUBLIEE, datetime.utcnow(), note
             except Exception as erreur:
                 story.etat, story.erreur = ECHEC, str(erreur)[:1000]
                 notifications.notifier("Story non publiée", f"{client.nom if client else story.client_id} : {str(erreur)[:140]}",

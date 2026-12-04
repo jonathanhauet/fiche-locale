@@ -24,6 +24,13 @@ ATTENTE_PUBLICATION_SECONDES = 5
 # Instagram telecharge lui-meme l'image ou la video depuis notre hebergement : il echoue parfois ponctuellement (« Media download has failed »,
 # code 2207052, ou « Timeout », 2207003), alors que le fichier est bien en ligne. On reessaie apres ces pauses (en secondes) avant d'abandonner.
 ATTENTES_TELECHARGEMENT = (10, 30, 60)
+# Instagram refuse parfois une video pendant son traitement (statut ERROR) sans raison durable : une story est retentee avec un conteneur neuf.
+ESSAIS_VIDEO_STORY = 2
+PAUSE_VIDEO_REFUSEE_SECONDES = 30
+
+
+class ConteneurRefuse(RuntimeError):
+    """Instagram a refuse le media pendant son traitement : rien n'a ete publie."""
 
 
 def _telechargement_rate(reponse) -> bool:
@@ -61,14 +68,15 @@ def _attendre_conteneur_pret(
     """
     for _ in range(tentatives):
         reponse = requests.get(
-            f"{URL_GRAPH}/{conteneur_id}", params={"fields": "status_code", "access_token": token_instagram}, timeout=15,
+            f"{URL_GRAPH}/{conteneur_id}", params={"fields": "status_code,status", "access_token": token_instagram}, timeout=15,
         )
         if reponse.status_code == 200:
             statut = reponse.json().get("status_code")
             if statut == "FINISHED":
                 return
             if statut == "ERROR":
-                raise RuntimeError("Echec du traitement du conteneur media Instagram (statut ERROR).")
+                detail = str(reponse.json().get("status") or "").strip()
+                raise ConteneurRefuse("Echec du traitement du conteneur media Instagram (statut ERROR)." + (f" Detail : {detail[:300]}" if detail else ""))
             if statut == "EXPIRED":
                 raise RuntimeError("Le conteneur media Instagram a expire avant d'etre publie.")
         time.sleep(attente_secondes)
@@ -180,8 +188,16 @@ def publier_story(token_instagram: str, instagram_id: str, image_url: str = "", 
     lien, ni sondage, ni programmation cote Instagram : c'est la plateforme qui declenche la publication a l'heure prevue (voir stories.publier_stories_dues).
     """
     media = {"video_url": video_url} if video_url else {"image_url": image_url}
-    conteneur_id = _creer_conteneur(instagram_id, {"media_type": "STORIES", **media, "access_token": token_instagram}, "de la story Instagram")
+    donnees = {"media_type": "STORIES", **media, "access_token": token_instagram}
     if not video_url:
-        return _publier_conteneur(token_instagram, instagram_id, conteneur_id)
-    _attendre_conteneur_pret(instagram_id, conteneur_id, token_instagram, tentatives=TENTATIVES_MAX_CONTENEUR_VIDEO, attente_secondes=ATTENTE_CONTENEUR_VIDEO_SECONDES)
-    return _media_publish(token_instagram, instagram_id, conteneur_id, "de la story Instagram")
+        return _publier_conteneur(token_instagram, instagram_id, _creer_conteneur(instagram_id, donnees, "de la story Instagram"))
+    for essai in range(1, ESSAIS_VIDEO_STORY + 1):
+        conteneur_id = _creer_conteneur(instagram_id, donnees, "de la story Instagram")
+        try:
+            _attendre_conteneur_pret(instagram_id, conteneur_id, token_instagram, tentatives=TENTATIVES_MAX_CONTENEUR_VIDEO, attente_secondes=ATTENTE_CONTENEUR_VIDEO_SECONDES)
+        except ConteneurRefuse:
+            if essai == ESSAIS_VIDEO_STORY:
+                raise
+            time.sleep(PAUSE_VIDEO_REFUSEE_SECONDES)
+            continue
+        return _media_publish(token_instagram, instagram_id, conteneur_id, "de la story Instagram")
