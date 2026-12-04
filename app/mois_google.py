@@ -27,7 +27,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import claude_generation, gemini_images, google_location, google_oauth, google_publish, models, ovh_upload, stories
+from . import claude_generation, gemini_images, google_business, google_location, google_oauth, google_publish, import_site, models, ovh_upload, stories
 from .database import Base, obtenir_session
 from .texte_google import REGLES_GOOGLE_POST, nettoyer_texte_google
 
@@ -40,6 +40,9 @@ MAX_TEXTE = 1500                  # limite Google
 MAX_BANQUE = 60
 MAX_REFERENCES = 8                # images de la banque jointes a chaque creation d'image
 MAX_VILLES_PAR_APPEL = 25
+MAX_SITE = 30000                  # caracteres du site donnes a l'IA, repartis entre les pages
+MAX_INSPIRATIONS = 8
+MAX_HISTORIQUE = 60
 PAR_CRENEAU, MINUTES_CRENEAU = 20, 15     # le planificateur publie un post toutes les ~18 s : 20 par quart d'heure au plus
 
 # code -> (libelle affiche, langue pour l'IA, pays pour la saison et les fetes)
@@ -124,6 +127,19 @@ class PostEspace(Base):
     etat = Column(String, default=BROUILLON, index=True)
     lot_id = Column(String, default="")               # lot de posts Google crees a la programmation
     cree_le = Column(DateTime, default=datetime.utcnow)
+
+
+class SiteEspace(Base):
+    """Site internet de la marque dans le pays de l'espace, lu pour trouver des sujets de posts."""
+
+    __tablename__ = "sites_espaces"
+
+    id = Column(Integer, primary_key=True)
+    etiquette_id = Column(Integer, nullable=False, unique=True, index=True)
+    url = Column(String, default="")
+    texte = Column(Text, default="")
+    nb_pages = Column(Integer, default=0)
+    lu_le = Column(DateTime, default=datetime.utcnow)
 
 
 def _json(texte, defaut):
@@ -227,6 +243,34 @@ def couleurs_valides(brut) -> list:
     return [c.strip().lower() for c in (brut or []) if re.fullmatch(r"#[0-9a-fA-F]{6}", str(c).strip())][:4]
 
 
+def extrait_site(texte: str, budget: int = MAX_SITE) -> str:
+    """Le site raccourci en gardant le debut de CHAQUE page (les couper a la fin ne laisserait que l'accueil et les premieres pages)."""
+    if len(texte or "") <= budget:
+        return texte or ""
+    pages = [p for p in re.split(r"(?m)^(?==== Page : )", texte) if p.strip()]
+    part = max(600, budget // max(len(pages), 1))
+    return "\n".join(p[:part].rstrip() for p in pages)[:budget]
+
+
+def historique_fiche(db: Session, client) -> list:
+    """Posts deja publies d'une fiche, du plus recent au plus ancien : ceux visibles sur Google (tous outils confondus), sinon ceux envoyes par la plateforme."""
+    posts = []
+    try:
+        identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+        for p in google_business.lister_posts(identifiants, client.account_id, client.location_id) if identifiants else []:
+            if (p.get("texte") or "").strip():
+                posts.append({"texte": p["texte"], "date": p.get("date_creation", "")[:10], "tri": p.get("date_creation_brute", ""), "image": p.get("url_image") or ""})
+    except Exception as e:
+        journal.warning("Posts Google de %s illisibles : %s", client.nom, e)
+    if not posts:
+        for p in db.query(models.Post).filter(models.Post.client_id == client.id, models.Post.statut.like("PUBLIE%")):
+            if (p.texte or "").strip():
+                jour = p.date_prevue or (p.cree_le.date() if p.cree_le else None)
+                posts.append({"texte": p.texte, "date": jour.strftime("%d/%m/%Y") if jour else "", "tri": jour.isoformat() if jour else "", "image": p.image_url or ""})
+    posts.sort(key=lambda p: p["tri"], reverse=True)
+    return [{"texte": p["texte"], "date": p["date"], "image": p["image"]} for p in posts[:MAX_HISTORIQUE]]
+
+
 # ------------------------------------------------------------------ redaction
 
 SCHEMA = {"type": "object", "properties": {"posts": {"type": "array", "items": {"type": "object", "properties": {
@@ -234,14 +278,18 @@ SCHEMA = {"type": "object", "properties": {"posts": {"type": "array", "items": {
     "required": ["numero", "sujet", "texte", "scene"], "additionalProperties": False}}}, "required": ["posts"], "additionalProperties": False}
 
 
-def rediger(reglages, langue: str, nb_fiches: int, dates: list, consignes: str, deja_traites: list) -> list:
+def rediger(reglages, langue: str, nb_fiches: int, dates: list, consignes: str, deja_traites: list, site: str = "", inspirations: list = None) -> list:
     """[{"sujet", "texte", "scene", "date"}] dans l'ordre des dates."""
     _, nom_langue, pays = LANGUES[langue]
     liste = "\n".join(f"{k}. {stories.date_lisible(d)} {d.year}" for k, d in enumerate(dates, 1))
     prompt = (
         f"Tu écris des Google Posts (fiches d'établissement Google) pour le réseau « {reglages.marque} », qui a {nb_fiches} agence(s) : {pays}. "
         "Le même texte est publié sur toutes ces agences ; seul le nom de la ville change.\n\n"
-        f"INFORMATIONS SUR L'ENTREPRISE (seule source autorisée) :\n{reglages.presentation[:14000]}\n\n"
+        f"INFORMATIONS SUR L'ENTREPRISE (source de vérité) :\n{reglages.presentation[:14000] or '(voir le site ci-dessous)'}\n\n"
+        + (f"CONTENU DU SITE INTERNET de la marque (autre source de vérité : puise-y des sujets variés, d'une page à l'autre) :\n{extrait_site(site)}\n\n" if site.strip() else "")
+        + ("POSTS DÉJÀ PUBLIÉS CHOISIS COMME INSPIRATION : reprends leurs sujets, leur angle et leur ton, en réécrivant entièrement. Ne recopie aucune phrase, "
+           "et n'en reprends ni les villes, ni les dates, ni les offres, ni les chiffres (ils peuvent être périmés ou propres à une agence) :\n"
+           + "\n---\n".join(inspirations) + "\n\n" if inspirations else "")
         + (f"CONSIGNES POUR CETTE PÉRIODE (prioritaires, les faits qu'elles donnent sont vrais) :\n{consignes}\n\n" if consignes else "")
         + f"SUJETS DÉJÀ TRAITÉS (ne pas répéter) : {'; '.join(deja_traites[:60]) or '(aucun)'}\n\n"
         f"POSTS À ÉCRIRE, avec leur date de publication :\n{liste}\n\n"
@@ -254,7 +302,7 @@ def rediger(reglages, langue: str, nb_fiches: int, dates: list, consignes: str, 
         "- Écris {ville} (exactement ainsi, entre accolades, sans le traduire) une ou deux fois à la place du nom de la ville, après la préposition qui "
         "convient dans la langue (en français : « à {ville} »). Aucune autre variable, aucune ville, adresse ou région citée en clair, même si les informations en citent.\n"
         f"- Adapte la saison, les fêtes et les usages à ce pays ({pays}) et à la date de publication. Jamais la date en toutes lettres, ni « aujourd'hui », « cette semaine ».\n"
-        "- N'invente rien : aucun prix, cours, chiffre, horaire, offre, délai, service ou témoignage absent des informations et des consignes.\n"
+        "- N'invente rien : aucun prix, cours, chiffre, horaire, offre, délai, service ou témoignage absent des informations, du site et des consignes.\n"
         "- Un sujet différent à chaque post.\n"
         f"- {REGLES_GOOGLE_POST}\n"
         "- Pas de hashtag, pas de tiret cadratin. Ni « certifié », « agréé », « officiel », « label », « garanti », ni superlatif ni promesse absolue, dans la langue du post comme en français.\n"
@@ -533,6 +581,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         ids_espace = set(ids)
         return templates.TemplateResponse(request, "mois_google_espace.html", {
             "espace": etiquette, "charte": reglages, "langue": langue, "langues": {k: v[0] for k, v in LANGUES.items()},
+            "site": db.query(SiteEspace).filter_by(etiquette_id=etiquette_id).first(),
+            "site_suggere": next((c.site_web for c in clients if (c.site_web or "").strip()), ""),
             "couleurs": couleurs_valides(reglages.couleurs), "banque": db.query(ImageBanqueEspace).filter_by(etiquette_id=etiquette_id).order_by(ImageBanqueEspace.id).all(),
             "fiches": [{"id": c.id, "nom": c.nom, "ville": connues.get(c.id, ""), "exclue": c.id in exclus,
                         "validation": c.dernier_statut_validation in ("non_valide", "inaccessible")} for c in clients],
@@ -543,6 +593,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
             "a_programmer": sum(1 for c in cartes if c["post"].etat == BROUILLON), "hors_page": len(hors_page),
             "hors_page_jusquau": max(hors_page).strftime("%d/%m/%Y") if hors_page else "",
             "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_posts": MAX_PAR_ESPACE, "max_texte": MAX_TEXTE,
+            "max_inspirations": MAX_INSPIRATIONS,
             "par_creneau": PAR_CRENEAU,
         })
 
@@ -650,10 +701,17 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         presentation = not reglages.presentation.strip() and bool((source.presentation or "").strip())
         if presentation:
             reglages.presentation = source.presentation
+        du_site = db.query(SiteEspace).filter_by(etiquette_id=source.etiquette_id).first()
+        if du_site and not db.query(SiteEspace).filter_by(etiquette_id=etiquette_id).first():
+            db.add(SiteEspace(etiquette_id=etiquette_id, url=du_site.url, texte=du_site.texte, nb_pages=du_site.nb_pages, lu_le=du_site.lu_le))
+            presentation_ou_site = True
+        else:
+            presentation_ou_site = False
         db.commit()
         nombre = ajouter_banque(db, etiquette_id, [i.image_url for i in db.query(ImageBanqueEspace).filter_by(etiquette_id=source.etiquette_id)])
         return {"ok": True, "message": f"Charte reprise ({nombre} image(s) ajoutée(s) à la banque)."
-                + (" La présentation aussi : relis-la, tout n'est peut-être pas vrai dans ce pays." if presentation else "")}
+                + (" La présentation aussi : relis-la, tout n'est peut-être pas vrai dans ce pays." if presentation else "")
+                + (" Le site aussi : remplace-le si ce pays a le sien." if presentation_ou_site else "")}
 
     @routeur.post("/{etiquette_id:int}/villes/lire")
     def lire_villes(etiquette_id: int, request: Request, db: Session = Depends(obtenir_session)):
@@ -680,6 +738,41 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         db.commit()
         return {"ok": True, "trouvees": trouvees, "restantes": sum(1 for v in villes(db, reglages, clients, variables_fiche).values() if not v)}
 
+    # ---------- site et historique, sources d'idees
+
+    @routeur.post("/{etiquette_id:int}/site")
+    def lire_le_site(etiquette_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+        etiquette, erreur = espace_ou_erreur(request, db, etiquette_id)
+        if erreur:
+            return erreur
+        adresse = str(corps.get("url") or "").strip()[:300]
+        ligne = db.query(SiteEspace).filter_by(etiquette_id=etiquette_id).first()
+        if not adresse:                                      # champ vide : on oublie le site
+            if ligne:
+                db.delete(ligne)
+                db.commit()
+            return {"ok": True, "message": "Site retiré."}
+        try:
+            resultat = import_site.importer(adresse)
+        except Exception as e:
+            return refus(f"Site illisible : {e}", 502)
+        if ligne is None:
+            ligne = SiteEspace(etiquette_id=etiquette_id)
+            db.add(ligne)
+        ligne.url, ligne.texte, ligne.nb_pages, ligne.lu_le = adresse, resultat["texte"], len(resultat["pages"]), datetime.utcnow()
+        db.commit()
+        return {"ok": True, "message": f"Site lu : {ligne.nb_pages} page(s). " + (resultat.get("avertissement") or "")}
+
+    @routeur.get("/{etiquette_id:int}/historique/{client_id:int}")
+    def historique(etiquette_id: int, client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        _, erreur = espace_ou_erreur(request, db, etiquette_id)
+        if erreur:
+            return erreur
+        client = db.get(models.Client, client_id)
+        if not client:
+            return refus("Fiche introuvable.", 404)
+        return {"posts": historique_fiche(db, client)}
+
     # ---------- posts
 
     @routeur.post("/{etiquette_id:int}/preparer")
@@ -698,13 +791,16 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         reglages, clients = charte(db, etiquette), fiches(db, etiquette_id)
         if not clients:
             return refus("Aucune fiche Google dans cet espace.")
-        if len(reglages.presentation.strip()) < 40:
-            return refus("Décris d'abord ce que fait la marque, dans la charte (étape 1).")
+        site = db.query(SiteEspace).filter_by(etiquette_id=etiquette_id).first()
+        if len(reglages.presentation.strip()) < 40 and not (site and site.texte.strip()):
+            return refus("Dans la charte (étape 1), fais lire le site de la marque ou décris ce qu'elle fait.")
+        inspirations = [" ".join(str(t).split())[:1500] for t in (corps.get("inspirations") or []) if str(t).strip()][:MAX_INSPIRATIONS]
         if db.query(PostEspace).filter_by(etiquette_id=etiquette_id, etat=BROUILLON).count() + len(dates) > MAX_PAR_ESPACE:
             return refus(f"{MAX_PAR_ESPACE} brouillons au plus : programme ou supprime les précédents.")
         deja = [p.sujet for p in db.query(PostEspace).filter_by(etiquette_id=etiquette_id).order_by(PostEspace.id.desc()).limit(60) if p.sujet]
         try:
-            rediges = rediger(reglages, langue_de(db, etiquette, reglages, clients), len(clients), dates, str(corps.get("consignes") or "").strip()[:2000], deja)
+            rediges = rediger(reglages, langue_de(db, etiquette, reglages, clients), len(clients), dates, str(corps.get("consignes") or "").strip()[:2000], deja,
+                              site.texte if site else "", inspirations)
             if not rediges:
                 raise ErreurMois("L'IA n'a rien proposé : réessaie.")
         except Exception as e:

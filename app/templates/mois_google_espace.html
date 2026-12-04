@@ -8,7 +8,7 @@
 <p class="mg-info" id="mg-message" role="status"></p>
 
 <details class="mg-etape" id="charte" {% if not banque and not cartes %}open{% endif %}>
-  <summary><span class="mg-num">1</span> La charte de l'espace <small>{{ banque|length }} image{{ "s" if banque|length != 1 }} dans la banque · {{ couleurs|length }} couleur{{ "s" if couleurs|length != 1 }}</small></summary>
+  <summary><span class="mg-num">1</span> La charte de l'espace <small>{{ banque|length }} image{{ "s" if banque|length != 1 }} dans la banque · <span id="mg-nb-couleurs">{{ couleurs|length }}</span> couleur(s)</small></summary>
 
   <div class="mg-reprise">
     <label>S'inspirer de la charte d'une fiche
@@ -55,7 +55,13 @@
     <label>Bouton sous le post <select data-charte="type_appel_action">{% for valeur, libelle in actions %}<option value="{{ valeur }}" {% if valeur == charte.type_appel_action %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
     <label>Lien du bouton <input type="url" data-charte="url_appel_action" value="{{ charte.url_appel_action }}" placeholder="Inutile pour « Appeler »"></label>
   </div>
-  <label class="mg-large">Ce que fait la marque (l'IA ne s'appuie que là-dessus : services, ce qui est vrai pour toutes les agences)
+  <div class="mg-formulaire">
+    <label class="mg-site">Adresse du site internet (pour les idées de posts)
+      <input type="text" id="mg-site-url" value="{{ site.url if site else site_suggere }}" placeholder="www.exemple.com" maxlength="300"></label>
+    <button type="button" class="bouton-secondaire" id="mg-lire-site">📖 {{ "Relire le site" if site else "Lire le site" }}</button>
+  </div>
+  <p class="mg-info" id="mg-etat-site">{% if site %}{{ site.nb_pages }} page(s) lue(s) le {{ site.lu_le.strftime('%d/%m/%Y') }}. Pour retirer le site, vide le champ puis clique sur « Relire ».{% else %}Pas encore lu : clique sur « Lire le site » (une à deux minutes).{% endif %}</p>
+  <label class="mg-large">Ce que fait la marque (facultatif si le site est lu : services, ce qui est vrai pour toutes les agences)
     <textarea data-charte="presentation" rows="7" maxlength="14000">{{ charte.presentation }}</textarea></label>
 </details>
 
@@ -88,6 +94,20 @@
   </fieldset>
   <label class="mg-large">Sujets ou événements de la période (facultatif, en français)
     <textarea id="mg-consignes" rows="2" maxlength="2000" placeholder="Ex. : fêtes de fin d'année, estimation gratuite, bijoux cassés…"></textarea></label>
+  <details class="mg-historique">
+    <summary>💡 S'inspirer des posts déjà publiés par une fiche <small id="mg-nb-inspirations"></small></summary>
+    <div class="mg-reprise">
+      <label>Fiche
+        <select id="mg-hist-fiche">
+          <option value="">Choisir une fiche…</option>
+          {% for c in references %}<option value="{{ c.id }}">{{ "★ " if c.id in ids_espace }}{{ c.nom }}</option>{% endfor %}
+        </select></label>
+      <button type="button" class="bouton-secondaire" id="mg-hist-voir">Voir ses posts</button>
+      <button type="button" class="bouton-secondaire" id="mg-hist-oublier" hidden>Tout décocher</button>
+    </div>
+    <p class="mg-info" id="mg-hist-etat">Coche jusqu'à {{ max_inspirations }} posts : les prochains s'en inspireront, sans les recopier.</p>
+    <div class="mg-posts-passes" id="mg-hist-liste"></div>
+  </details>
   {% if hors_page %}<p class="mg-attention">Ces fiches ont déjà {{ hors_page }} post(s) Google programmé(s) ailleurs, jusqu'au {{ hors_page_jusquau }}.</p>{% endif %}
   <p><button type="button" class="bouton" id="mg-preparer">✨ Préparer</button></p>
   <p class="mg-info" id="mg-etat-preparer"></p>
@@ -166,6 +186,16 @@
   .mg-banque figure{margin:0;position:relative}
   .mg-banque img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;display:block}
   .mg-banque button{position:absolute;top:.2rem;right:.2rem;width:1.6rem;height:1.6rem;padding:0;border:0;border-radius:50%;background:rgba(17,24,39,.8);color:#fff;cursor:pointer}
+  .mg-site{flex:1 1 20rem;max-width:34rem}
+  .mg-site input{width:100%}
+  .mg-historique{margin:.8rem 0;max-width:60rem}
+  .mg-historique summary{font-size:1rem}
+  .mg-posts-passes{display:flex;flex-direction:column;gap:.5rem;max-height:30rem;overflow:auto}
+  .mg-historique label.mg-passe{display:flex;flex-direction:row;gap:.6rem;align-items:flex-start;padding:.6rem;margin:0;border:1px solid var(--carte-bordure);border-radius:8px;background:var(--carte);color:var(--texte);cursor:pointer}
+  .mg-passe input{width:auto;margin:.2rem 0 0;flex:none}
+  .mg-passe img{width:5rem;height:3.75rem;object-fit:cover;border-radius:5px;flex:none}
+  .mg-passe span{font-weight:400;white-space:pre-line;font-size:.86rem;min-width:0;overflow-wrap:anywhere}
+  .mg-passe small{display:block;font-weight:700}
   .mg-fiches{max-height:24rem;overflow:auto;border:1px solid var(--carte-bordure);border-radius:8px;padding:.3rem .6rem}
   .mg-fiche{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center;justify-content:space-between;padding:.25rem 0;border-bottom:1px solid var(--carte-bordure)}
   .mg-fiche label{display:flex;flex-direction:row;align-items:center;gap:.5rem;flex:1 1 16rem;margin:0}
@@ -248,7 +278,9 @@
   }));
   tous(".mg-couleur, .mg-couleur-oui").forEach((champ) => champ.addEventListener("change", () => {
     if (champ.type === "color") champ.parentElement.querySelector(".mg-couleur-oui").checked = true;
-    enregistrerCharte({ couleurs: tous(".mg-couleur").filter((c) => c.parentElement.querySelector(".mg-couleur-oui").checked).map((c) => c.value) });
+    const choisies = tous(".mg-couleur").filter((c) => c.parentElement.querySelector(".mg-couleur-oui").checked).map((c) => c.value);
+    el("mg-nb-couleurs").textContent = choisies.length;
+    enregistrerCharte({ couleurs: choisies });
   }));
   tous(".mg-ville").forEach((champ) => champ.addEventListener("change", () => {
     champ.closest(".mg-fiche").classList.toggle("mg-sans-ville", !champ.value.trim());
@@ -304,6 +336,64 @@
     recharger();
   });
 
+  // ---------- site de la marque
+  el("mg-lire-site").addEventListener("click", async (e) => {
+    const bouton = e.target, avant = bouton.textContent, zone = el("mg-etat-site");
+    bouton.disabled = true; bouton.textContent = "Lecture…";
+    zone.textContent = "Lecture du site, une à deux minutes : garde cette page ouverte.";
+    await enRoute;
+    try { const r = await envoyer(base + "/site", { url: el("mg-site-url").value }); garder({ page: r.message }); recharger("charte"); }
+    catch (erreur) { zone.textContent = erreur.message; bouton.disabled = false; bouton.textContent = avant; }
+  });
+
+  // ---------- posts deja publies, pour s'en inspirer (la selection survit aux rechargements de la page)
+  const CLE_INSPIRATIONS = CLE + "-inspirations", MAX_INSPIRATIONS = {{ max_inspirations }};
+  let inspirations = [];
+  try { inspirations = JSON.parse(sessionStorage.getItem(CLE_INSPIRATIONS) || "[]"); } catch (e) { /* rien de garde */ }
+  function noterInspirations() {
+    sessionStorage.setItem(CLE_INSPIRATIONS, JSON.stringify(inspirations));
+    el("mg-nb-inspirations").textContent = inspirations.length ? "· " + inspirations.length + " coché(s)" : "";
+    el("mg-hist-oublier").hidden = !inspirations.length;
+  }
+  noterInspirations();
+  el("mg-hist-oublier").addEventListener("click", () => {
+    inspirations = [];
+    tous("#mg-hist-liste input").forEach((c) => { c.checked = false; });
+    noterInspirations();
+  });
+  el("mg-hist-voir").addEventListener("click", async () => {
+    const fiche = el("mg-hist-fiche").value, zone = el("mg-hist-etat"), liste = el("mg-hist-liste"), bouton = el("mg-hist-voir");
+    if (!fiche) return;
+    bouton.disabled = true; zone.textContent = "Lecture des posts de la fiche…"; liste.textContent = "";
+    try {
+      const reponse = await fetch(base + "/historique/" + fiche);
+      const resultat = await reponse.json();
+      if (!reponse.ok) throw new Error(resultat.erreur || "Lecture impossible.");
+      zone.textContent = resultat.posts.length ? resultat.posts.length + " post(s). Coche ceux qui t'inspirent (" + MAX_INSPIRATIONS + " au plus)." : "Aucun post trouvé sur cette fiche.";
+      resultat.posts.forEach((post) => {
+        const ligne = document.createElement("label"), coche = document.createElement("input"), texte = document.createElement("span"), date = document.createElement("small");
+        ligne.className = "mg-passe";
+        coche.type = "checkbox"; coche.checked = inspirations.includes(post.texte);
+        date.textContent = post.date;
+        texte.append(date, post.texte);
+        ligne.append(coche);
+        if (post.image) {
+          const image = document.createElement("img");
+          image.src = post.image; image.alt = ""; image.loading = "lazy"; image.referrerPolicy = "no-referrer";
+          ligne.append(image);
+        }
+        ligne.append(texte);
+        coche.addEventListener("change", () => {
+          if (coche.checked && inspirations.length >= MAX_INSPIRATIONS) { coche.checked = false; zone.textContent = MAX_INSPIRATIONS + " posts au plus."; return; }
+          inspirations = coche.checked ? inspirations.concat(post.texte) : inspirations.filter((t) => t !== post.texte);
+          noterInspirations();
+        });
+        liste.append(ligne);
+      });
+    } catch (erreur) { zone.textContent = erreur.message; }
+    bouton.disabled = false;
+  });
+
   // ---------- 3. preparer
   function datesChoisies() {
     const depart = el("mg-depart").value, duree = el("mg-duree").value, heure = el("mg-heure").value || "09:00";
@@ -346,7 +436,7 @@
     try {
       for (let i = 0; i < dates.length; i += MAX_PAR_APPEL) {
         zone.textContent = "L'IA écrit les posts… " + i + " sur " + dates.length + " (garde cette page ouverte)";
-        const r = await envoyer(base + "/preparer", { consignes, dates: dates.slice(i, i + MAX_PAR_APPEL) });
+        const r = await envoyer(base + "/preparer", { consignes, inspirations, dates: dates.slice(i, i + MAX_PAR_APPEL) });
         ids.push(...r.ids);
       }
       souci = await creerImages(ids, zone);
