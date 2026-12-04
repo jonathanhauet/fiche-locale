@@ -229,7 +229,33 @@
     <p id="pa-message" class="texte-discret" hidden></p>
   </details>
   <details class="options-visuel" id="options-visuel">
-    <summary>Options du visuel IA (facultatif : sans rien cocher, l'IA choisit seule)</summary>
+    <summary>Options du visuel IA et 🪧 affiche de marque (facultatif : sans rien cocher, l'IA choisit seule)</summary>
+    <div class="groupe-options-visuel" id="bloc-affiche">
+      <p style="margin:0;flex-basis:100%;"><strong>🪧 Affiche de marque</strong> <span class="texte-discret">: l'image mise en page comme une publicité (photo en haut, logo, titre en deux couleurs, bouton), aux couleurs du client. La photo est la 1re image du post, choisie ou créée par l'IA ; sans image, l'affiche est composée de texte seul.</span></p>
+      <div style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center;">
+        <label style="display:flex;gap:.4rem;align-items:center;margin:0;">Fond <select id="af-fond" class="af-champ" style="width:auto;"><option value="clair">Fond clair</option><option value="plein">Fond couleur de la marque</option></select></label>
+        <label style="display:flex;gap:.4rem;align-items:center;margin:0;">Format <select id="af-format" class="af-champ" style="width:auto;"><option value="4:5">Portrait (4:5)</option><option value="1:1">Carré (1:1)</option></select></label>
+        <label style="display:flex;gap:.4rem;align-items:center;margin:0;"><input type="checkbox" id="af-photo" class="af-champ" checked> Avec la photo du post</label>
+        <button type="button" id="af-creer" class="bouton-secondaire">✨ Créer l'affiche</button>
+      </div>
+      <p id="af-statut" class="texte-discret" style="flex-basis:100%;margin:0;" hidden></p>
+      <div id="af-edition" hidden style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-start;">
+        <img id="af-apercu" alt="Aperçu de l'affiche" style="width:280px;max-width:100%;height:auto;border-radius:8px;border:1px solid var(--bordure, #ccc);" hidden>
+        <div style="flex:1 1 16rem;display:grid;gap:.5rem;">
+          <label>Surtitre <input type="text" id="af-surtitre" class="af-champ" maxlength="60"></label>
+          <label>Titre <input type="text" id="af-titre" class="af-champ" maxlength="80"></label>
+          <label>Suite du titre, en couleur <input type="text" id="af-titre_accent" class="af-champ" maxlength="80"></label>
+          <label>Texte <textarea id="af-texte" class="af-champ" rows="3" maxlength="260"></textarea></label>
+          <label>Atouts en pastilles, séparés par des virgules <input type="text" id="af-pastilles" class="af-champ" maxlength="120"></label>
+          <label>Bouton <input type="text" id="af-bouton" class="af-champ" maxlength="30"></label>
+          <label>Site affiché <input type="text" id="af-site" class="af-champ" maxlength="40"></label>
+          <div class="ligne-champs">
+            <button type="button" id="af-utiliser" class="bouton">✅ Utiliser comme image du post</button>
+            <button type="button" id="af-revenir" class="bouton-secondaire" hidden>↩ Remettre l'image d'avant</button>
+          </div>
+        </div>
+      </div>
+    </div>
     {% for groupe, choix_multiples in (("type", false), ("illustration", false), ("cadrage", true), ("decor", true), ("lumiere", true), ("personnes", false)) %}
     {% if groupe != "personnes" or client.photos_reference %}
     <fieldset class="groupe-options-visuel" data-groupe="{{ groupe }}" {% if groupe == "illustration" %}id="groupe-styles-illustration" hidden{% endif %}>
@@ -1414,6 +1440,80 @@
       });
     })();
 
+    // Affiche de marque : dessinee par le serveur a partir du texte de base et de la 1re image du post, tout reste modifiable.
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const bloc = $("bloc-affiche");
+      if (!bloc) return;
+      const CHAMPS = ["surtitre", "titre", "titre_accent", "texte", "pastilles", "bouton", "site"];
+      let prete = false, occupe = false, aRefaire = false, posee = "", origine = null;
+      const message = (texte) => { const p = $("af-statut"); p.hidden = !texte; p.textContent = texte || ""; };
+      // le composeur est un formulaire : Entree dans un champ de l'affiche ne doit surtout pas publier le post
+      bloc.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); });
+      // l'affiche deja posee ne devient jamais la photo de la suivante : on repart de l'image d'avant
+      function sources() {
+        const actuelles = imagesDuPost();
+        return posee && !actuelles.fichiers && actuelles.elements.join("|") === posee ? origine : actuelles;
+      }
+      async function appeler(mode, rediger) {
+        const donnees = new FormData();
+        donnees.append("mode", mode); donnees.append("fond", $("af-fond").value); donnees.append("format", $("af-format").value);
+        if (rediger) donnees.append("texte_base", document.getElementById("texte-base").value.trim());
+        else donnees.append("contenu", JSON.stringify(Object.fromEntries(CHAMPS.map((c) => [c, $("af-" + c).value.trim()]))));
+        const photo = sources();
+        if ($("af-photo").checked && photo.elements.length) donnees.append(photo.fichiers ? "image" : "url", photo.elements[0]);
+        const reponse = await fetch("/publication-multi/{{ client.id }}/affiche", { method: "POST", body: donnees });
+        let d = {};
+        try { d = await reponse.json(); } catch (e) { /* pas de JSON */ }
+        if (!reponse.ok) throw new Error(d.erreur || "Erreur " + reponse.status);
+        return d;
+      }
+      const risque = (d) => d.mots.length ? " ⚠ Mot à vérifier dans l'affiche : « " + d.mots.join(" », « ") + " »." : "";
+      function occuper(oui) { occupe = oui; ["af-creer", "af-utiliser", "af-revenir"].forEach((id) => { $(id).disabled = oui; }); }
+      async function dessiner(rediger) {
+        if (occupe) { aRefaire = true; return; }
+        occuper(true); message(rediger ? "L'IA rédige l'affiche (quelques secondes)…" : "Dessin de l'aperçu…");
+        try {
+          const d = await appeler("apercu", rediger);
+          if (rediger) CHAMPS.forEach((c) => { $("af-" + c).value = d.contenu[c] || ""; });
+          prete = true; $("af-edition").hidden = false; $("af-apercu").src = d.image; $("af-apercu").hidden = false;
+          $("af-creer").textContent = "✨ Réécrire avec l'IA";
+          message((posee ? "Aperçu à jour : clique sur « Utiliser » pour remplacer l'image du post." : "Aperçu prêt : corrige un texte si besoin, puis « Utiliser comme image du post ».") + risque(d));
+        } catch (e) { message(e.message); }
+        occuper(false);
+        if (aRefaire) { aRefaire = false; if (prete) await dessiner(false); }
+      }
+      $("af-creer").addEventListener("click", () => {
+        if (!document.getElementById("texte-base").value.trim()) { message("Écris d'abord le texte de base (étape 1) : l'affiche en est tirée."); return; }
+        dessiner(true);
+      });
+      bloc.querySelectorAll(".af-champ").forEach((champ) => champ.addEventListener("change", () => { if (prete) dessiner(false); }));
+      $("af-utiliser").addEventListener("click", async () => {
+        if (!prete || occupe) return;
+        occuper(true); message("Création de l'image…");
+        try {
+          const avant = sources(), d = await appeler("final", false);
+          origine = { fichiers: avant.fichiers, elements: avant.elements.slice() };
+          posee = d.image;
+          definirFichiersPartages([]);
+          champImageUrlIA.value = d.image;
+          document.getElementById("champ-est-carrousel").value = "0";
+          actualiserToutesLesApercusImage();
+          $("af-revenir").hidden = false;
+          message("L'affiche est maintenant l'image du post." + risque(d));
+        } catch (e) { message(e.message); }
+        occuper(false);
+      });
+      $("af-revenir").addEventListener("click", () => {
+        if (!origine) return;
+        if (origine.fichiers) { champImageUrlIA.value = ""; definirFichiersPartages(origine.elements); }
+        else { definirFichiersPartages([]); champImageUrlIA.value = origine.elements.join("|"); }
+        posee = ""; origine = null;
+        actualiserToutesLesApercusImage();
+        $("af-revenir").hidden = true; message("Image d'avant rétablie.");
+      });
+    })();
+
     // Agrandissement au survol d'une miniature du post (suit la souris, reste dans l'ecran).
     (function () {
       const liste = document.getElementById("apercu-images-choisies"), zoom = document.getElementById("zoom-image-choisie");
@@ -1798,7 +1898,7 @@
     let promptImageAuto = false;  // vrai tant que la description affichee vient de l'IA (non retouchee)
     champPromptImage.addEventListener("input", () => { promptImageAuto = false; });
     document.getElementById("visuel-effacer").addEventListener("click", () => {
-      document.querySelectorAll("#options-visuel input").forEach((c) => { c.checked = false; });
+      document.querySelectorAll("#options-visuel input:not(.af-champ)").forEach((c) => { c.checked = false; });
       window.distributionPersonnes?.["dist-composeur"]?.effacer();
     });
     function lireOptionsVisuel() {

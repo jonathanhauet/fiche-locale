@@ -14189,6 +14189,76 @@ async def publication_multi_modele_rendu(client_id: int, request: Request, db: S
     return JSONResponse(resultat)
 
 
+@app.post("/publication-multi/{client_id}/affiche")
+async def publication_multi_affiche(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """
+    « Affiche de marque » du composeur (demande de Jonathan, 04/12/2026) : meme mise en page que dans « Programmer une periode ». Formulaire : contenu (JSON ;
+    absent = redige par l'IA d'apres texte_base), fond, format, photo facultative (fichier « image » ou adresse « url »), mode « apercu » | « final ».
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Non connecte."}, status_code=401)
+    client = db.get(models.Client, client_id)
+    if not client:
+        return JSONResponse({"erreur": "Client introuvable."}, status_code=404)
+    formulaire = await request.form()
+    fond = formulaire.get("fond") if formulaire.get("fond") in affiche_visuel.FONDS else "clair"
+    format_voulu = "1:1" if formulaire.get("format") == "1:1" else "4:5"
+    final = formulaire.get("mode") == "final"
+    fichier, url, octets_fichier = formulaire.get("image"), str(formulaire.get("url") or "").strip(), b""
+    if fichier is not None and getattr(fichier, "filename", ""):
+        octets_fichier = await fichier.read()
+        if not octets_fichier or len(octets_fichier) > 25 * 1024 * 1024:
+            return JSONResponse({"erreur": "La photo est vide ou trop lourde (25 Mo maximum)."}, status_code=400)
+    try:
+        contenu = json.loads(formulaire.get("contenu") or "null")
+    except ValueError:
+        return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
+    texte_base = str(formulaire.get("texte_base") or "").strip()
+    if contenu is None:
+        if not texte_base:
+            return JSONResponse({"erreur": "Écrivez d'abord le texte de base (étape 1) : l'affiche en est tirée."}, status_code=400)
+        try:
+            contenu = await run_in_threadpool(_rediger_affiche_client, client, texte_base)
+        except Exception as erreur:
+            return JSONResponse({"erreur": f"L'IA n'a pas pu rédiger l'affiche : {str(erreur)[:200]}"}, status_code=502)
+    elif not isinstance(contenu, dict) or not str(contenu.get("titre") or "").strip():
+        return JSONResponse({"erreur": "L'affiche a besoin d'un titre."}, status_code=400)
+    else:
+        contenu = modeles_visuels.valider_contenu("annonce", {"elements": [contenu]})["elements"][0]
+
+    def fabriquer():
+        photo = b""
+        if octets_fichier or url:
+            try:
+                image = Image.open(io.BytesIO(octets_fichier)) if octets_fichier else _image_depuis_url_autorisee(url)
+                image = ImageOps.exif_transpose(image).convert("RGB")
+            except Exception:
+                raise ValueError("La photo n'a pas pu être lue (JPG ou PNG).")
+            image.thumbnail((COTE_MAX_IMAGE_PUBLICATION, COTE_MAX_IMAGE_PUBLICATION))
+            tampon = io.BytesIO()
+            image.save(tampon, "JPEG", quality=95, subsampling=0)
+            photo = tampon.getvalue()
+        octets = _dessiner_affiche_client(client, {"contenu": contenu, "fond": fond}, photo, format_voulu)
+        if final:
+            return ovh_upload.envoyer_octets(octets, f"affiche-{client.id}-{uuid.uuid4().hex[:8]}.jpg")
+        image = Image.open(io.BytesIO(octets))
+        image.thumbnail((720, 900))
+        tampon = io.BytesIO()
+        image.save(tampon, "JPEG", quality=82)
+        return "data:image/jpeg;base64," + base64.b64encode(tampon.getvalue()).decode()
+
+    try:
+        image = await run_in_threadpool(fabriquer)
+    except ValueError as erreur:
+        return JSONResponse({"erreur": str(erreur)}, status_code=400)
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Échec du dessin de l'affiche : {str(erreur)[:250]}"}, status_code=500)
+    if final:
+        _archiver_creation(db, client_id, "visuel", "Affiche de marque", [image], meta={"source": "affiche_marque"})
+    mots = sorted({m.group(0).lower() for valeur in contenu.values() for m in stories._MOTS_A_RISQUE.finditer(str(valeur or ""))})
+    return JSONResponse({"contenu": contenu, "image": image, "mots": mots})
+
+
 @app.post("/publication-multi/{client_id}/carrousel/media")
 async def publication_multi_carrousel_media(
     client_id: int, request: Request, type_media: str = Form(...), fichier: UploadFile = File(None),
