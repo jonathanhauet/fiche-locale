@@ -37,6 +37,8 @@ MAX_PAR_APPEL = 6                       # publications redigees en une demande :
 MAX_TEXTE = 2200                        # legende Instagram
 MAX_CONTEXTE = 14000
 RATIO_MIN, RATIO_MAX = 4 / 5, 1.91      # formats acceptes par le fil Instagram
+# « » : la photo telle quelle (recadree seulement si le fil la refuse), image IA en carre
+FORMATS = {"": "Automatique", "1:1": "Carré (1:1)", "4:5": "Portrait (4:5)", "4:3": "Paysage (4:3)", "16:9": "Paysage large (16:9)"}
 JOURS_PUBLIEES_AFFICHEES = 15
 
 
@@ -65,6 +67,32 @@ class PublicationSerie(Base):
     facebook_id = Column(Integer, nullable=True)      # ligne de posts_meta_programmes
     instagram_id = Column(Integer, nullable=True)     # ligne de posts_instagram_programmes
     cree_le = Column(DateTime, default=datetime.utcnow)
+
+
+class FormatPublicationSerie(Base):
+    """Format choisi pour l'image d'une publication (table a part : create_all n'ajoute pas de colonne)."""
+
+    __tablename__ = "formats_publications_serie"
+
+    id = Column(Integer, primary_key=True)
+    publication_id = Column(Integer, nullable=False, unique=True, index=True)
+    format = Column(String, default="")
+
+
+def format_de(db: Session, pub_id: int) -> str:
+    ligne = db.query(FormatPublicationSerie).filter_by(publication_id=pub_id).first()
+    return ligne.format if ligne and ligne.format in FORMATS else ""
+
+
+def noter_format(db: Session, pub_id: int, valeur: str) -> None:
+    ligne = db.query(FormatPublicationSerie).filter_by(publication_id=pub_id).first()
+    if ligne is None:
+        if not valeur:
+            return
+        ligne = FormatPublicationSerie(publication_id=pub_id)
+        db.add(ligne)
+    ligne.format = valeur
+    db.flush()
 
 
 def pret(client, reseau: str) -> bool:
@@ -139,19 +167,22 @@ def synchroniser(db: Session, pubs: list) -> list:
 
 # ------------------------------------------------------------------ image
 
-def cadrer(octets: bytes) -> bytes:
-    """JPEG au format accepte par le fil (entre 4:5 et 1,91:1). Une photo trop haute est coupee surtout par le bas, pour garder les tetes."""
+def cadrer(octets: bytes, format_voulu: str = "") -> bytes:
+    """JPEG au format choisi, sinon dans les limites du fil (entre 4:5 et 1,91:1). Une photo trop haute est coupee surtout par le bas, pour garder les tetes."""
+    mini, maxi = RATIO_MIN, RATIO_MAX
+    if format_voulu:
+        mini = maxi = int(format_voulu.split(":")[0]) / int(format_voulu.split(":")[1])
     try:
         image = ImageOps.exif_transpose(Image.open(io.BytesIO(octets))).convert("RGB")
     except Exception:
         raise ErreurSerie("Photo illisible : choisis-en une autre.")
     largeur, hauteur = image.size
-    if largeur / hauteur < RATIO_MIN:
-        voulue = int(largeur / RATIO_MIN)
+    if largeur / hauteur < mini:
+        voulue = int(largeur / mini)
         haut = int((hauteur - voulue) * 0.3)
         image = image.crop((0, haut, largeur, haut + voulue))
-    elif largeur / hauteur > RATIO_MAX:
-        voulue = int(hauteur * RATIO_MAX)
+    elif largeur / hauteur > maxi:
+        voulue = int(hauteur * maxi)
         gauche = (largeur - voulue) // 2
         image = image.crop((gauche, 0, gauche + voulue, hauteur))
     image.thumbnail((2048, 2048))
@@ -160,13 +191,13 @@ def cadrer(octets: bytes) -> bytes:
     return tampon.getvalue()
 
 
-def heberger(pub) -> str:
+def heberger(pub, format_voulu: str = "") -> str:
     if not pub.photo_url:
         return ""
     octets = stories._telecharger(pub.photo_url)
     if not octets:
         raise ErreurSerie("La photo ne se charge plus : choisis-en une autre.")
-    return ovh_upload.envoyer_octets(cadrer(octets), f"serie-{pub.client_id}-{pub.id}-{secrets.token_hex(4)}.jpg")
+    return ovh_upload.envoyer_octets(cadrer(octets, format_voulu), f"serie-{pub.client_id}-{pub.id}-{secrets.token_hex(4)}.jpg")
 
 
 # ------------------------------------------------------------------ actions
@@ -203,7 +234,7 @@ def programmer(db: Session, client, pub, forcer: bool = False) -> None:
     _verifier_date(pub.publier_le)
     if mots_a_risque(pub) and not forcer:
         raise MotARisque(f"Mot à vérifier : « {' », « '.join(mots_a_risque(pub))} ».")
-    pub.image_url = heberger(pub)
+    pub.image_url = heberger(pub, format_de(db, pub.id))
     for reseau in reseaux:
         ligne = MODELES[reseau](client_id=client.id, texte=texte_pour(pub, reseau), image_url=meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else []),
                                 publier_le=pub.publier_le)
@@ -250,12 +281,15 @@ def identifiants_suivis(db: Session, client_id: int) -> set:
 
 
 def modifier(db: Session, client, pub, champs: dict) -> None:
-    """champs : texte, texte_facebook, publier_le (datetime), reseaux (liste), photo_url ; seuls ceux presents changent."""
+    """champs : texte, texte_facebook, publier_le (datetime), reseaux (liste), photo_url, format ; seuls ceux presents changent."""
     lignes = {} if pub.etat == BROUILLON else lignes_liees(db, pub)
     if any(l.etat == "PUBLIE" for l in lignes.values()):
         raise ErreurSerie("Cette publication est déjà partie : elle ne se modifie plus ici.")
     reseaux = champs.get("reseaux", liste_reseaux(pub))
     ancienne_photo, ancienne_date, ancienne_image = pub.photo_url, pub.publier_le, pub.image_url
+    ancien_format = format_de(db, pub.id)
+    if "format" in champs:
+        noter_format(db, pub.id, champs["format"])
     for cle in ("texte", "texte_facebook", "publier_le", "photo_url"):
         if cle in champs:
             setattr(pub, cle, champs[cle])
@@ -273,9 +307,10 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
     absents = [NOMS[r] for r in ajoutes if not pret(client, r)]
     if absents:
         raise ErreurSerie(f"{' et '.join(absents)} : compte non connecté pour ce client.")
-    nouvelle_image = "photo_url" in champs and champs["photo_url"] != ancienne_photo
+    nouvelle_image = bool(("photo_url" in champs and champs["photo_url"] != ancienne_photo)
+                          or (pub.photo_url and format_de(db, pub.id) != ancien_format))
     if nouvelle_image:
-        pub.image_url = heberger(pub)
+        pub.image_url = heberger(pub, format_de(db, pub.id))
     if "instagram" in reseaux and not pub.image_url:
         raise ErreurSerie("Instagram a besoin d'une image : choisis-en une.")
     etat_lignes = "EN_PAUSE" if any(l.etat == "EN_PAUSE" for l in lignes.values()) else "EN_ATTENTE"
@@ -306,6 +341,7 @@ def supprimer(db: Session, pub) -> None:
         if ligne.etat != "PUBLIE":
             db.delete(ligne)
     image = pub.image_url
+    db.query(FormatPublicationSerie).filter_by(publication_id=pub.id).delete()
     db.delete(pub)
     db.commit()
     if image and not partie:
@@ -467,7 +503,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             cartes.append({
                 "autre": False, "pub": pub, "etat": etat, "publier_le": pub.publier_le, "reseaux": liste_reseaux(pub), "mots": mots_a_risque(pub),
                 "erreur": " ".join(f"{NOMS[r]} : {l.erreur}" for r, l in lignes.items() if l.etat == "ECHEC" and l.erreur),
-                "version": hashlib.md5((pub.image_url or pub.photo_url or "").encode()).hexdigest()[:10],
+                "format": format_de(db, pub.id),
+                "version": hashlib.md5(f"{pub.image_url or pub.photo_url or ''}{format_de(db, pub.id)}".encode()).hexdigest()[:10],
             })
         autres = [{"autre": True, **g} for g in autres_programmees(db, client, identifiants_suivis(db, client_id))]
         cartes = sorted(cartes + autres, key=lambda c: c["publier_le"])
@@ -478,7 +515,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             "depart": depart.isoformat(), "jusquau": stories.date_lisible(max(a_venir)) if a_venir else "",
             "a_programmer": sum(1 for c in cartes if not c["autre"] and c["etat"] == BROUILLON),
             "nb_serie": sum(1 for c in cartes if not c["autre"] and c["etat"] != PUBLIEE),
-            "noms": NOMS, "etats": NOMS_ETATS, "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_texte": MAX_TEXTE,
+            "noms": NOMS, "formats": FORMATS, "etats": NOMS_ETATS, "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_texte": MAX_TEXTE,
         })
 
     @routeur.post("/{client_id:int}/preparer")
@@ -514,6 +551,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         nouvelles = [PublicationSerie(client_id=client_id, sujet=p["sujet"], texte=p["texte"], texte_facebook=p["texte_facebook"], photo_url=photo,
                                       reseaux=",".join(reseaux), publier_le=p["date"], etat=BROUILLON) for p, photo in zip(redigees, photos)]
         db.add_all(nouvelles)
+        db.flush()
+        format_voulu = str(corps.get("format") or "")
+        for pub in nouvelles:
+            noter_format(db, pub.id, format_voulu if format_voulu in FORMATS else "")
         db.commit()
         return {"ok": True, "ids": [p.id for p in nouvelles], "sans_photo": sum(1 for p in nouvelles if not p.photo_url)}
 
@@ -527,7 +568,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if not octets:
             return refus("Image indisponible.", 404)
         try:
-            apercu = Image.open(io.BytesIO(cadrer(octets)))
+            apercu = Image.open(io.BytesIO(cadrer(octets, format_de(db, pub.id))))
         except ErreurSerie as e:
             return refus(str(e), 404)
         apercu.thumbnail((640, 640))
@@ -554,6 +595,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 return refus("Date invalide.")
         if "reseaux" in corps:
             champs["reseaux"] = [r for r in RESEAUX if r in (corps["reseaux"] or [])]
+        if "format" in corps:
+            if corps["format"] not in FORMATS:
+                return refus("Format inconnu.")
+            champs["format"] = corps["format"]
         if corps.get("photo_url"):
             url = str(corps["photo_url"])
             if not url.startswith(("https://", "http://")):
@@ -588,12 +633,19 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         pub, client, erreur = pub_ou_erreur(request, db, pub_id)
         if erreur:
             return erreur
-        options = {"personnes": claude_generation.AUCUNE_PERSONNE} if corps.get("sans_personne") else {}
-        charge, code = await generer_image_ia(db, client, {"texte_post": pub.texte, "options": options}, "1:1", "serie-ia")
+        recu = dict(corps)
+        if recu.get("sans_personne"):                       # la case de l'etape 1
+            recu["options"] = {**(recu.get("options") or {}), "distribution": claude_generation.AUCUNE_PERSONNE}
+        choisi = recu.get("format") if recu.get("format") in FORMATS else ""
+        format_image = choisi or format_de(db, pub.id) or "1:1"
+        charge, code = await generer_image_ia(db, client, recu, pub.texte, format_image, "serie-ia")
         if code != 200:
             return JSONResponse(charge, status_code=code)
-        reponse = lancer(db, lambda: modifier(db, client, pub, {"photo_url": charge["url"]}))
-        return {"ok": True, "avertissement": charge.get("avertissement", "")} if isinstance(reponse, dict) else reponse
+        champs = {"photo_url": charge["url"], **({"format": choisi} if choisi else {})}
+        reponse = lancer(db, lambda: modifier(db, client, pub, champs))
+        if not isinstance(reponse, dict):
+            return reponse
+        return {"ok": True, "avertissement": charge.get("avertissement", ""), "format": format_de(db, pub.id)}
 
     @routeur.post("/{client_id:int}/tout-supprimer")
     def tout_supprimer(client_id: int, request: Request, db: Session = Depends(obtenir_session)):

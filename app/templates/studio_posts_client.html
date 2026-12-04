@@ -34,6 +34,7 @@
   <div class="sp-formulaire">
     <label>Texte <select id="sp-adapter"><option value="">Le même sur les deux réseaux</option><option value="1">Adapté à chaque réseau</option></select></label>
     <label>Images <select id="sp-images"><option value="photos">Photos du client</option><option value="ia">Images créées par l'IA</option><option value="aucune">Sans image, je les choisis après</option></select></label>
+    <label>Format des images <select id="sp-format">{% for valeur, libelle in formats.items() %}<option value="{{ valeur }}">{{ libelle }}</option>{% endfor %}</select></label>
     <label class="sp-case" id="sp-sans-personne-ligne" hidden><input type="checkbox" id="sp-sans-personne"> Sans personne sur les images</label>
   </div>
   <label class="sp-large">Sujets ou événements de la période (facultatif)
@@ -81,6 +82,7 @@
       <label class="sp-champ">{{ "Texte Instagram" if p.texte_facebook else "Texte" }} <textarea name="texte" rows="8" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
       {% if p.texte_facebook %}<label class="sp-champ">Texte Facebook <textarea name="texte_facebook" rows="6" maxlength="{{ max_texte }}">{{ p.texte_facebook }}</textarea></label>{% endif %}
       <label class="sp-champ">Date et heure <input type="datetime-local" name="quand" value="{{ c.publier_le.strftime('%Y-%m-%dT%H:%M') }}"></label>
+      <label class="sp-champ">Format de l'image <select name="format">{% for valeur, libelle in formats.items() %}<option value="{{ valeur }}" {% if valeur == c.format %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
       <p class="sp-reseaux">{% for r, nom_reseau in noms.items() %}<label><input type="checkbox" name="reseaux" value="{{ r }}" {% if r in c.reseaux %}checked{% endif %}> {{ nom_reseau }}</label>{% endfor %}</p>
       <p class="sp-info" data-role="enregistre"></p>
       <div class="sp-actions">
@@ -98,7 +100,27 @@
   </div>
 </section>
 
+<dialog id="sp-ia" class="sp-dialogue" aria-labelledby="sp-ia-titre">
+  <h3 id="sp-ia-titre">✨ Créer une image avec l'IA</h3>
+  <p class="texte-discret" id="sp-ia-pour"></p>
+  <label class="sp-champ">Format <select id="sp-ia-format">{% for valeur, libelle in formats.items() if valeur %}<option value="{{ valeur }}">{{ libelle }}</option>{% endfor %}</select></label>
+  <label class="sp-champ">Ce que l'image doit montrer (facultatif : sinon l'IA part du texte)
+    <textarea id="sp-ia-description" rows="2" maxlength="800" placeholder="Ex. : un technicien contrôle la pression d'un pneu devant l'atelier"></textarea></label>
+  {% set client_oia = client %}{% set oia_ouvert = true %}{% set oia_intro = "Sans rien cocher, l'IA choisit seule. Ces choix restent cochés pour les images suivantes. Vérifie chaque image." %}
+  {% include "_options_image_ia.html" %}
+  <div class="sp-actions sp-dialogue-boutons">
+    <button type="button" class="bouton" id="sp-ia-creer">Créer l'image</button>
+    <button type="button" class="bouton-secondaire" id="sp-ia-annuler">Annuler</button>
+  </div>
+</dialog>
+
 <style>
+  .sp-dialogue{width:min(46rem,94vw);max-height:90vh;overflow:auto;border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);color:var(--texte);padding:1rem 1.2rem}
+  .sp-dialogue::backdrop{background:rgba(0,0,0,.55)}
+  .sp-dialogue h3{margin:.2rem 0 .4rem}
+  .sp-dialogue textarea{width:100%}
+  .sp-dialogue-boutons{position:sticky;bottom:-1rem;background:var(--carte);padding:.7rem 0}
+  .sp-champ select{width:100%}
   .sp-alerte{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.7rem .9rem;margin:.6rem 0;line-height:1.45}
   .sp-alerte a{color:#5c4300;text-decoration:underline}
   .sp-etape{margin:1.6rem 0;padding-top:1rem;border-top:1px solid var(--carte-bordure)}
@@ -205,7 +227,7 @@
   preparer.addEventListener("click", async () => {
     const dates = datesChoisies(), zone = el("sp-etat-preparer");
     const reglages = { reseaux: tous("[name=sp-reseau]:checked").map((c) => c.value), adapter: !!el("sp-adapter").value,
-                       images: el("sp-images").value, consignes: el("sp-consignes").value };
+                       images: el("sp-images").value, format: el("sp-format").value, consignes: el("sp-consignes").value };
     const sansPersonne = el("sp-sans-personne").checked;
     preparer.disabled = true;
     const ids = [];
@@ -309,15 +331,16 @@
 
   tous(".sp-carte[data-id]").forEach((carte) => {
     const id = carte.dataset.id, message = carte.querySelector("[data-role=message]");
-    tous("textarea, input[name=quand], input[name=reseaux]", carte).forEach((champ) => champ.addEventListener("change", () => {
+    tous("textarea, input[name=quand], input[name=reseaux], select[name=format]", carte).forEach((champ) => champ.addEventListener("change", async () => {
       const corps = champ.name === "reseaux" ? { reseaux: tous("[name=reseaux]:checked", carte).map((c) => c.value) } : { [champ.name]: champ.value };
-      enregistrer(carte, corps);
+      if (await enregistrer(carte, corps) && champ.name === "format") montrerImage(carte);
     }));
     tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
       const action = bouton.dataset.action, avant = bouton.textContent;
       if (action === "photos") return choisirPhoto(carte);
+      if (action === "image-ia") return ouvrirIA(carte, bouton);
       if (action === "supprimer" && !confirm("Supprimer cette publication ?")) return;
-      bouton.disabled = true; bouton.textContent = action === "image-ia" ? "Création de l'image…" : "…";
+      bouton.disabled = true; bouton.textContent = "…";
       message.hidden = true;
       try {
         if (action === "programmer") {
@@ -337,6 +360,43 @@
         bouton.disabled = false; bouton.textContent = avant;
       }
     }));
+  });
+
+  // l'image telle qu'elle partira, relue sans recharger la page (les choix de l'IA restent coches)
+  function montrerImage(carte) {
+    const zone = carte.querySelector(".sp-visuel");
+    let image = zone.querySelector("img");
+    if (!image) { zone.textContent = ""; image = document.createElement("img"); image.alt = "Image de la publication"; zone.append(image); }
+    image.src = "/studio-posts/post/" + carte.dataset.id + "/image.jpg?v=" + Date.now();
+  }
+
+  // ---------- image IA : une seule fenetre d'options pour toutes les publications
+  const dialogueIA = el("sp-ia");
+  let demandeIA = null;
+  function ouvrirIA(carte, bouton) {
+    demandeIA = { carte, bouton };
+    el("sp-ia-format").value = carte.querySelector("[name=format]").value || "1:1";
+    el("sp-ia-pour").textContent = carte.querySelector(".sp-quand").textContent;
+    el("sp-ia-description").value = "";
+    dialogueIA.showModal();
+  }
+  el("sp-ia-annuler").addEventListener("click", () => dialogueIA.close());
+  el("sp-ia-creer").addEventListener("click", async () => {
+    const { carte, bouton } = demandeIA, id = carte.dataset.id, message = carte.querySelector("[data-role=message]");
+    const options = window.optionsImageIA(), bibliotheque = el("oia-bibliotheque");
+    const corps = { options, format: el("sp-ia-format").value, prompt_image: el("sp-ia-description").value.trim(),
+                    inclure_reference: ["moi", "moi_client", "lieu_reference"].includes(options.personnes), utiliser_bibliotheque: !!bibliotheque && bibliotheque.checked };
+    dialogueIA.close();
+    const avant = bouton.textContent;
+    bouton.disabled = true; bouton.textContent = "Création de l'image…"; message.hidden = true;
+    try {
+      if (enCours[id]) await enCours[id];
+      const r = await envoyer("/studio-posts/post/" + id + "/image-ia", corps);
+      carte.querySelector("[name=format]").value = r.format;
+      montrerImage(carte);
+      if (r.avertissement) { message.textContent = r.avertissement; message.hidden = false; }
+    } catch (e) { message.textContent = e.message; message.hidden = false; }
+    bouton.disabled = false; bouton.textContent = avant;
   });
 
   async function choisirPhoto(carte) {

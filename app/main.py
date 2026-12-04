@@ -8646,7 +8646,7 @@ app.include_router(stories.creer_routeur(templates, lambda request: utilisateur_
     lambda client: couleurs_secondaires_client(client), lambda client: nom_affiche_carrousel(client)))
 app.include_router(publications_serie.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: nom_affiche_carrousel(client),
-    lambda *args: _generer_image_ia_pour_client(*args)))
+    lambda *args: _image_ia_selon_choix(*args, securite_sans_bibliotheque="defaut")))
 # Mois de posts Google par espace : charte et banque d'images de l'espace, brouillons relus sur une page, programmes d'un coup sur toutes les fiches (voir mois_google.py)
 app.include_router(mois_google.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: variables_fiche(client), lambda db, client: _references_fiche_google(db, client), lambda erreur: explication_echec_publication(erreur)))
@@ -15999,6 +15999,28 @@ async def publication_multi_generer_image(client_id: int, request: Request, db: 
     return JSONResponse(charge, status_code=code)
 
 
+async def _image_ia_selon_choix(db: Session, client, recu: dict, texte_post: str, format_image: str, prefixe: str, securite_sans_bibliotheque: str = None):
+    """
+    Image IA d'apres le panneau « Options de l'image IA » (recu : options, inclure_reference, utiliser_bibliotheque, prompt_image).
+    Renvoie (charge utile, code HTTP). securite_sans_bibliotheque : reglage hors photos de la fiche (par defaut celui des posts Google).
+    """
+    options = recu.get("options") if isinstance(recu.get("options"), dict) else {}
+    donnees = {"prompt_image": str(recu.get("prompt_image") or "")[:800], "texte_post": texte_post,
+               "inclure_reference": bool(recu.get("inclure_reference")), "options": options}
+    references, agences = None, False
+    if recu.get("utiliser_bibliotheque") is True:      # s'inspirer des photos de la fiche : memes garde-fous que les posts en masse (ambiance seulement, rien d'ecrit)
+        references = await run_in_threadpool(_references_ambiance, client)
+        if not references:
+            return {"erreur": "Cette fiche n'a pas de photos d'ambiance ni de photos de reference : chargez-les dans sa page."}, 400
+        agences = True
+        donnees["inclure_reference"] = True
+        donnees["options"] = {**{cle: valeur for cle, valeur in options.items() if cle in CLES_OPTIONS_AMBIANCE}, "personnes": "lieu_reference"}
+    securite = _securite_image(donnees["options"])
+    if securite == "libre" and not agences and securite_sans_bibliotheque:
+        securite = securite_sans_bibliotheque
+    return await _generer_image_ia_pour_client(db, client, donnees, format_image, prefixe, references=references, agences=agences, securite=securite)
+
+
 @app.post("/posts/{post_id}/generer_image_ia")
 async def generer_image_post_ia(post_id: int, request: Request, db: Session = Depends(obtenir_session)):
     """
@@ -16017,19 +16039,8 @@ async def generer_image_post_ia(post_id: int, request: Request, db: Session = De
         recu = None
     if not isinstance(recu, dict):
         return JSONResponse({"erreur": "Requete invalide."}, status_code=400)
-    donnees = {
-        "prompt_image": str(recu.get("prompt_image") or post.prompt_image or ""), "texte_post": post.texte or "",
-        "inclure_reference": bool(recu.get("inclure_reference")), "options": recu.get("options") if isinstance(recu.get("options"), dict) else {},
-    }
-    references, agences = None, False
-    if recu.get("utiliser_bibliotheque") is True:      # s'inspirer des photos de la fiche : memes garde-fous que les posts en masse (ambiance seulement, rien d'ecrit)
-        references = await run_in_threadpool(_references_ambiance, post.client)
-        if not references:
-            return JSONResponse({"erreur": "Cette fiche n'a pas de photos d'ambiance ni de photos de reference : chargez-les dans sa page."}, status_code=400)
-        agences = True
-        donnees["inclure_reference"] = True
-        donnees["options"] = {**{cle: valeur for cle, valeur in donnees["options"].items() if cle in CLES_OPTIONS_AMBIANCE}, "personnes": "lieu_reference"}
-    charge, code = await _generer_image_ia_pour_client(db, post.client, donnees, "4:3", f"post-{post.id}-ia", references=references, agences=agences, securite=_securite_image(donnees["options"]))
+    charge, code = await _image_ia_selon_choix(
+        db, post.client, {**recu, "prompt_image": recu.get("prompt_image") or post.prompt_image}, post.texte or "", "4:3", f"post-{post.id}-ia")
     if code == 200:
         post.image_url = charge["url"]
         db.commit()
