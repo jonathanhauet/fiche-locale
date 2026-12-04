@@ -1,0 +1,56 @@
+{% extends "suivi_assorh.html" %}
+
+{% block styles %}
+.wrap { max-width: 1080px; }
+.bloc { display: grid; gap: 14px; min-width: 0; }
+.bloc > h2 { font-size: 1.2rem; }
+.bloc > p { margin: 0; color: var(--muted); }
+.posts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 16px; }
+.post { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.post-tete { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.quand { font-family: var(--f-display); font-weight: 700; font-size: 1rem; color: var(--ink); }
+.reseaux { display: flex; flex-wrap: wrap; gap: 6px; }
+.reseau { font-size: .75rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.pause { font-size: .75rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: var(--note-bg); color: var(--note-ink); border: 1px solid var(--note-line); }
+.visuel { background: var(--bg); border-radius: 8px; display: grid; place-items: center; overflow: hidden; }
+.visuel img { max-width: 100%; max-height: 380px; width: auto; height: auto; display: block; }
+.sans-image { margin: 0; color: var(--muted); font-size: .85rem; padding: 18px; text-align: center; }
+.texte { margin: 0; white-space: pre-line; overflow-wrap: anywhere; font-size: .92rem; color: var(--ink); }
+details.suite summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: .88rem; }
+details.suite[open] summary { margin-bottom: 6px; }
+.vide { background: var(--surface); color: var(--muted); border: 1px dashed var(--line); border-radius: 12px; padding: 18px 20px; margin: 0; }
+.publiee { opacity: .92; }
+{% endblock %}
+
+{% block intro %}<p>Franck, voici les publications prévues sur ton profil LinkedIn et sur les pages Facebook et Instagram d'AssoRH, puis les dernières parues. La liste se met à jour toute seule dès que j'en programme de nouvelles. Un mot ou une phrase à changer ? Laisse-moi une remarque dans l'onglet Journal. Jonathan</p>{% endblock %}
+
+{% macro carte(p, classe="") %}
+<article class="post {{ classe }}">
+  <div class="post-tete">
+    <span class="quand">{{ p.quand }}</span>
+    <span class="reseaux">{% for r in p.reseaux %}<span class="reseau">{{ r }}</span>{% endfor %}{% if p.pause %}<span class="pause">En pause</span>{% endif %}</span>
+  </div>
+  {% if p.image %}<div class="visuel"><img src="{{ p.image }}" alt="Visuel de la publication" loading="lazy"></div>
+  {% elif p.video %}<p class="sans-image">Vidéo</p>{% endif %}
+  {% if p.suite %}
+  <p class="texte">{{ p.debut }}…</p>
+  <details class="suite"><summary>Lire la suite</summary><p class="texte">{{ p.suite }}</p></details>
+  {% else %}<p class="texte">{{ p.debut }}</p>{% endif %}
+</article>
+{% endmacro %}
+
+{% block contenu %}
+<section class="bloc" aria-labelledby="t-avenir">
+  <h2 id="t-avenir">À venir{% if a_venir %} ({{ a_venir|length }}){% endif %}</h2>
+  {% if a_venir %}
+  <div class="posts">{% for p in a_venir %}{{ carte(p) }}{% endfor %}</div>
+  {% else %}<p class="vide">Aucune publication programmée pour le moment.</p>{% endif %}
+</section>
+
+{% if publiees %}
+<section class="bloc" aria-labelledby="t-publiees">
+  <h2 id="t-publiees">Déjà publiées</h2>
+  <div class="posts">{% for p in publiees %}{{ carte(p, "publiee") }}{% endfor %}</div>
+</section>
+{% endif %}
+{% endblock %}

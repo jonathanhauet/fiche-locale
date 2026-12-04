@@ -198,6 +198,24 @@ def page_frequentation(jeton: str, request: Request, db: Session = Depends(obten
     }, headers=ENTETES)
 
 
+# ---------- onglet « Réseaux sociaux » : les publications LinkedIn / Facebook / Instagram programmees dans Fiche Locale pour AssoRH
+# Lues en base a chaque ouverture : une publication programmee ensuite apparait sans rien faire (demande de Jonathan, 04/12/2026).
+# La lecture est fournie par main.py (FOURNISSEUR_RESEAUX), ou se trouvent les files de publication, pour eviter un import circulaire.
+
+FOURNISSEUR_RESEAUX = None
+
+
+@routeur.get("/assorh/{jeton}/reseaux", response_class=HTMLResponse)
+def page_reseaux(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
+    """Onglet « Réseaux sociaux » : publications a venir, puis les dernieres publiees."""
+    if not _correspond(jeton, EMPREINTE_JETON):
+        return _introuvable()
+    donnees = FOURNISSEUR_RESEAUX(db) if FOURNISSEUR_RESEAUX else {"a_venir": [], "publiees": []}
+    return _templates.TemplateResponse(request, "suivi_assorh_reseaux.html", {
+        "jeton": jeton, "onglet": "reseaux", "a_venir": donnees["a_venir"], "publiees": donnees["publiees"],
+    }, headers=ENTETES)
+
+
 # ---------- onglet « Publicités » : les pubs preparees pour Franck (fichiers exportes par AssoRH/pubs/exporter_pour_suivi.py)
 
 DOSSIER_PUBS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assorh_pubs")

@@ -4247,6 +4247,70 @@ def _publications_a_venir_page_client(db: Session, client) -> list:
     return publications
 
 
+NOMS_RESEAUX_ASSORH = {"linkedin": "LinkedIn", "facebook": "Facebook", "instagram": "Instagram"}
+JOURS_PUBLIEES_ASSORH = 45          # onglet « Réseaux sociaux » de Franck : publications parues depuis 45 jours au plus
+MAX_PUBLIEES_ASSORH = 12
+COUPE_TEXTE_ASSORH = 280            # au-dela, « Lire la suite »
+
+
+def _client_assorh(db: Session):
+    """Le client AssoRH de la plateforme (nom « Asso RH », espaces et casse ignores)."""
+    return next((c for c in db.query(models.Client).all() if re.sub(r"\s+", "", (c.nom or "")).lower() == "assorh"), None)
+
+
+def _publications_reseaux_assorh(db: Session) -> dict:
+    """
+    Onglet « Réseaux sociaux » de la page de suivi de Franck (suivi_assorh.FOURNISSEUR_RESEAUX) : publications LinkedIn (profil relie
+    au client), Facebook et Instagram d'AssoRH, lues en base a chaque ouverture. Une meme publication au meme moment sur plusieurs
+    reseaux (meme texte) n'apparait qu'une fois. LinkedIn ajoute mais pas encore valide par Jonathan (A_RELIRE) : jamais montre.
+    """
+    client = _client_assorh(db)
+    if client is None:
+        return {"a_venir": [], "publiees": []}
+    depuis = datetime.now(ZoneInfo("Europe/Paris")).replace(tzinfo=None) - timedelta(days=JOURS_PUBLIEES_ASSORH)
+    lignes = []
+    for reseau, modele in (("facebook", models.PostMetaProgramme), ("instagram", models.PostInstagramProgramme)):
+        for post in db.query(modele).filter(modele.client_id == client.id, modele.etat.in_(("EN_ATTENTE", "EN_PAUSE", "PUBLIE"))).all():
+            images = [] if post.video_url else meta_publish.urls_depuis_champ(post.image_url)
+            lignes.append((reseau, post, (images or [post.couverture_url or ""])[0], bool(post.video_url)))
+    if client.compte_linkedin_id:
+        for post in db.query(models.PostLinkedInProgramme).filter(models.PostLinkedInProgramme.compte_linkedin_id == client.compte_linkedin_id,
+                                                                  models.PostLinkedInProgramme.etat.in_(("EN_ATTENTE", "EN_PAUSE", "PUBLIE"))).all():
+            if post.etat == "EN_PAUSE" and post.erreur == publications_serie.A_RELIRE:
+                continue
+            image = _apercu_image_linkedin(post.image_donnees, 720) if post.image_donnees and not post.video_donnees else ""
+            lignes.append(("linkedin", post, image, bool(post.video_donnees)))
+    groupes = {}
+    for reseau, post, image, video in lignes:
+        publiee = post.etat == "PUBLIE"
+        if publiee and post.publier_le < depuis:
+            continue
+        cle = (publiee, post.publier_le.replace(second=0, microsecond=0), " ".join((post.texte or "").split()))
+        g = groupes.setdefault(cle, {"publier_le": post.publier_le, "texte": (post.texte or "").strip(), "reseaux": [], "image": "",
+                                     "video": False, "pause": False, "publiee": publiee})
+        g["reseaux"].append(reseau)
+        g["image"] = g["image"] or image
+        g["video"] = g["video"] or video
+        g["pause"] = g["pause"] or post.etat == "EN_PAUSE"
+    cartes = []
+    for g in groupes.values():
+        quand = g["publier_le"]
+        texte = g["texte"]
+        coupe = texte[:COUPE_TEXTE_ASSORH].rsplit(" ", 1)[0] if len(texte) > COUPE_TEXTE_ASSORH else texte
+        cartes.append({
+            "publier_le": quand, "publiee": g["publiee"], "image": g["image"], "video": g["video"], "pause": g["pause"],
+            "quand": f"{JOURS_FR[quand.weekday()].capitalize()} {quand.day}{'er' if quand.day == 1 else ''} {MOIS_FR[quand.month - 1]} à {quand.hour} h{quand.minute:02d}".replace(" h00", " h"),
+            "reseaux": [NOMS_RESEAUX_ASSORH[r] for r in ("linkedin", "facebook", "instagram") if r in g["reseaux"]],
+            "debut": coupe, "suite": texte[len(coupe):].strip(),
+        })
+    a_venir = sorted((c for c in cartes if not c["publiee"]), key=lambda c: c["publier_le"])
+    publiees = sorted((c for c in cartes if c["publiee"]), key=lambda c: c["publier_le"], reverse=True)[:MAX_PUBLIEES_ASSORH]
+    return {"a_venir": a_venir, "publiees": publiees}
+
+
+suivi_assorh.FOURNISSEUR_RESEAUX = _publications_reseaux_assorh
+
+
 def _client_par_token(db: Session, token: str):
     return db.query(models.Client).filter(models.Client.token_page_client == token).first() if len(token) >= 20 else None
 
