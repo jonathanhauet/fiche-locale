@@ -33,9 +33,17 @@
 
   <section class="cp-etape" id="cp-resultat" hidden>
     <h2><span>3</span> L'image à envoyer</h2>
-    <p class="texte-discret">Elle n'est pas conservée : télécharge-la ou copie-la avant de quitter la page.</p>
+    <p class="texte-discret" id="cp-legende-image"></p>
     <p class="cp-actions"><a class="bouton-secondaire" id="cp-telecharger">⬇️ Télécharger l'image</a> <button type="button" class="bouton-secondaire" id="cp-copier">📋 Copier l'image</button></p>
     <img id="cp-image" alt="Carte des positions sur Google Maps">
+  </section>
+
+  <section class="cp-etape">
+    <h2>🕘 Historique</h2>
+    <p class="texte-discret">Revoir une image ne coûte rien. « Refaire » remplit le formulaire avec les mêmes réglages : la recherche, payante, ne part qu'au clic sur « Créer la carte ».</p>
+    <label class="cp-filtre">Retrouver <input type="search" id="cp-filtre" placeholder="Entreprise ou recherche"></label>
+    <ul id="cp-historique"></ul>
+    <p class="texte-vide" id="cp-vide" hidden></p>
   </section>
 </div>
 
@@ -51,6 +59,12 @@
   #cp-resultats small{display:block;color:var(--texte-discret)}
   .cp-actions{display:flex;flex-wrap:wrap;gap:.6rem}
   #cp-image{display:block;width:100%;max-width:540px;height:auto;border:1px solid var(--carte-bordure);border-radius:12px}
+  .cp-filtre{display:flex;flex-direction:column;gap:.2rem;max-width:22rem}
+  #cp-historique{list-style:none;padding:0;margin:.6rem 0}
+  #cp-historique li{display:flex;flex-wrap:wrap;gap:.4rem 1rem;align-items:center;padding:.7rem 0;border-bottom:1px solid var(--carte-bordure)}
+  #cp-historique li[hidden]{display:none}
+  #cp-historique .cp-texte{flex:1 1 18rem;display:flex;flex-direction:column;color:var(--texte)}
+  #cp-historique small{color:var(--texte-discret)}
 </style>
 <script>
 (function () {
@@ -63,6 +77,65 @@
   $("cp-nom").addEventListener("input", oublier);
   $("cp-ville").addEventListener("input", oublier);
   $("cp-mot").addEventListener("input", pret);
+
+  const historique = {{ historique|tojson }};
+
+  function montrer(source, fichier, legende) {
+    $("cp-image").src = source;
+    $("cp-telecharger").href = source;
+    $("cp-telecharger").download = fichier;
+    $("cp-copier").textContent = "📋 Copier l'image";
+    $("cp-legende-image").textContent = legende;
+    $("cp-resultat").hidden = false;
+    $("cp-resultat").scrollIntoView({ behavior: "smooth" });
+  }
+
+  function bouton(texte, action) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "bouton-secondaire"; b.textContent = texte;
+    b.addEventListener("click", () => action(b));
+    return b;
+  }
+
+  function filtrer() {
+    const mot = $("cp-filtre").value.trim().toLowerCase();
+    let visibles = 0;
+    document.querySelectorAll("#cp-historique li").forEach((li) => { li.hidden = !!mot && !li.dataset.cherche.includes(mot); if (!li.hidden) visibles++; });
+    $("cp-vide").textContent = historique.length ? "Aucune carte ne correspond." : "Aucune carte pour le moment.";
+    $("cp-vide").hidden = visibles > 0;
+  }
+  $("cp-filtre").addEventListener("input", filtrer);
+
+  function ligneHistorique(carte) {
+    const li = document.createElement("li"), texte = document.createElement("span"), titre = document.createElement("strong");
+    const demande = document.createElement("span"), detail = document.createElement("small");
+    li.dataset.cherche = (carte.titre + " " + carte.mot_cle).toLowerCase();
+    texte.className = "cp-texte";
+    titre.textContent = carte.titre;
+    demande.textContent = "« " + carte.mot_cle + " » · " + carte.rayon_km + " km · " + carte.bilan;
+    detail.textContent = carte.date + (carte.adresse ? " · " + carte.adresse : "");
+    texte.append(titre, demande, detail);
+    li.append(texte,
+      bouton("👁 Voir l'image", async (b) => {
+        b.disabled = true; etat("Préparation de l'image…");
+        try {
+          const reponse = await fetch("/carte-prospect/" + carte.id + "/image.png");
+          if (!reponse.ok) throw new Error((await reponse.json()).erreur || "Image indisponible.");
+          montrer(URL.createObjectURL(await reponse.blob()), carte.fichier, carte.titre + " · « " + carte.mot_cle + " » · " + carte.date);
+          etat("");
+        } catch (erreur) { etat(erreur.message); $("cp-etat").scrollIntoView({ behavior: "smooth", block: "center" }); }
+        b.disabled = false;
+      }),
+      bouton("↻ Refaire", () => {
+        $("cp-nom").value = carte.titre;
+        $("cp-ville").value = "";
+        $("cp-mot").value = carte.mot_cle;
+        $("cp-rayon").value = String(carte.rayon_km);
+        choisir(carte);
+        $("cp-creer").scrollIntoView({ behavior: "smooth", block: "center" });
+      }));
+    return li;
+  }
 
   function choisir(candidat) {
     fiche = candidat;
@@ -102,19 +175,20 @@
     etat("Création de la carte… environ une minute, reste sur la page.");
     try {
       const reponse = await fetch("/carte-prospect/creer", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ titre: fiche.titre, place_id: fiche.place_id, latitude: fiche.latitude, longitude: fiche.longitude, mot_cle: $("cp-mot").value, rayon_km: $("cp-rayon").value }) });
+        body: JSON.stringify({ titre: fiche.titre, adresse: fiche.adresse, place_id: fiche.place_id, latitude: fiche.latitude, longitude: fiche.longitude, mot_cle: $("cp-mot").value, rayon_km: $("cp-rayon").value }) });
       const resultat = await reponse.json();
       if (!reponse.ok) throw new Error(resultat.erreur || "Erreur inconnue.");
-      $("cp-image").src = resultat.image;
-      $("cp-telecharger").href = resultat.image;
-      $("cp-telecharger").download = resultat.fichier;
-      $("cp-copier").textContent = "📋 Copier l'image";
-      $("cp-resultat").hidden = false;
       etat("");
-      $("cp-resultat").scrollIntoView({ behavior: "smooth" });
+      historique.unshift(resultat.ligne);
+      $("cp-historique").prepend(ligneHistorique(resultat.ligne));
+      filtrer();
+      montrer(resultat.image, resultat.fichier, "Gardée dans l'historique, en bas de page.");
     } catch (erreur) { etat(erreur.message); }
     pret();
   });
+
+  $("cp-historique").append(...historique.map(ligneHistorique));
+  filtrer();
 
   $("cp-copier").addEventListener("click", async () => {
     try {
