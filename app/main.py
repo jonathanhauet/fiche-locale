@@ -1832,7 +1832,8 @@ def _publications_multi_reseaux(
                 "date": post.publier_le.date(),
                 "heure": post.publier_le.strftime("%H:%M"),
                 "id": post.id,
-                "a_venir": post.etat == "EN_ATTENTE",
+                # en pause (demande du client) : toujours annoncee ; ajoutee mais pas encore validee par Jonathan : jamais montree
+                "a_venir": post.etat == "EN_ATTENTE" or (post.etat == "EN_PAUSE" and post.erreur != publications_serie.A_RELIRE),
                 "statut_brut": post.etat,
                 "statut_libelle": LIBELLES_ETAT_RESEAU_RESUME.get(post.etat, post.etat),
                 "erreur": (post.erreur or "") if post.etat == "ECHEC" else "",

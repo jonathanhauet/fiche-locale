@@ -38,6 +38,7 @@ NOMS = {"instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn"
 MODELES = {"instagram": models.PostInstagramProgramme, "facebook": models.PostMetaProgramme, "linkedin": models.PostLinkedInProgramme}
 CHAMPS_ID = {"instagram": "instagram_id", "facebook": "facebook_id", "linkedin": "linkedin_id"}
 MAX_LINKEDIN = 3000
+A_RELIRE = "A_RELIRE"      # note sur la ligne LinkedIn ajoutee a une publication deja programmee : en pause, cachee au client tant qu'elle n'est pas validee
 
 MAX_PAR_APPEL = 6                       # publications redigees en une demande : le navigateur enchaine les demandes (aucune ne depasse le delai du serveur)
 MAX_TEXTE = 2200                        # legende Instagram
@@ -316,7 +317,7 @@ def heberger(db: Session, client, pub) -> tuple:
     return (ovh_upload.envoyer_octets(octets, f"serie-{pub.client_id}-{pub.id}-{secrets.token_hex(4)}.jpg") if octets else ""), octets
 
 
-def _nouvelle_ligne(db: Session, client, pub, reseau: str, octets: bytes, etat: str = "EN_ATTENTE") -> None:
+def _nouvelle_ligne(db: Session, client, pub, reseau: str, octets: bytes, etat: str = "EN_ATTENTE"):
     """Ajoute la publication a la file de ce reseau."""
     commun = {"texte": texte_pour(pub, reseau), "publier_le": pub.publier_le, "etat": etat}
     if reseau == "linkedin":
@@ -328,6 +329,7 @@ def _nouvelle_ligne(db: Session, client, pub, reseau: str, octets: bytes, etat: 
     setattr(pub, CHAMPS_ID[reseau], ligne.id)
     if reseau == "linkedin":
         pub.linkedin.compte_id = client.compte_linkedin_id
+    return ligne
 
 
 # ------------------------------------------------------------------ actions
@@ -467,7 +469,9 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
         elif nouvelle_image:
             ligne.image_url = meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else [])
     for reseau in ajoutes:
-        _nouvelle_ligne(db, client, pub, reseau, octets, "EN_PAUSE" if champs.get("pause_ajouts") else etat_lignes)
+        ligne = _nouvelle_ligne(db, client, pub, reseau, octets, "EN_PAUSE" if champs.get("pause_ajouts") else etat_lignes)
+        if champs.get("pause_ajouts"):
+            ligne.erreur = A_RELIRE
     db.commit()
     if nouvelle_image and ancienne_image:
         stories._supprimer_en_ligne(ancienne_image)
@@ -683,7 +687,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             if etat == PUBLIEE and pub.publier_le < limite:
                 continue
             affiche = affiche_de(db, pub.id)
+            en_pause = [l for l in lignes.values() if l.etat in ("EN_PAUSE", "ECHEC")]
             cartes.append({
+                "a_valider": bool(en_pause) and all(l.etat == "EN_PAUSE" and l.erreur == A_RELIRE for l in en_pause),
+                "peut_linkedin": etat != PUBLIEE and "linkedin" not in liste_reseaux(pub) and pub.publier_le > stories.maintenant_local(),
                 "autre": False, "pub": pub, "etat": etat, "publier_le": pub.publier_le, "reseaux": liste_reseaux(pub), "mots": mots_a_risque(pub, affiche),
                 "affiche": affiche,
                 "erreur": " ".join(f"{NOMS[r]} : {l.erreur}" for r, l in lignes.items() if l.etat == "ECHEC" and l.erreur),
@@ -703,7 +710,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             "client": client, "nom": nom_affiche(client), "cartes": cartes, "connectes": {r: pret(client, r) for r in RESEAUX},
             "depart": depart.isoformat(), "jusquau": stories.date_lisible(max(a_venir)) if a_venir else "",
             "a_programmer": sum(1 for c in cartes if not c["autre"] and c["etat"] == BROUILLON),
-            "sans_linkedin": sum(1 for c in cartes if not c["autre"] and c["etat"] == BROUILLON and "linkedin" not in c["reseaux"]),
+            "sans_linkedin": sum(1 for c in cartes if not c["autre"] and c["peut_linkedin"]),
+            "linkedin_sur_programmees": any(not c["autre"] and c["peut_linkedin"] and c["etat"] != BROUILLON for c in cartes),
             "profil_linkedin": profil.libelle if profil else "", "linkedin_expire": expire.strftime("%d/%m/%Y") if expire else "",
             "linkedin_alerte": alerte,
             "linkedin_expiree": bool(expire and expire <= stories.maintenant_local()), "max_linkedin": MAX_LINKEDIN,
