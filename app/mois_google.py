@@ -184,11 +184,12 @@ def langue_de(db: Session, etiquette, reglages, clients: list) -> str:
 def _propre_ville(ville: str) -> str:
     ville = " ".join((ville or "").split())
     ville = re.sub(r"\s+cedex.*$", "", ville, flags=re.IGNORECASE)
+    ville = re.sub(r"^(?:(?:achat|rachat) (?:d')?or|compro oro) ", "", ville, flags=re.IGNORECASE)          # « Achat Or Rochefort » -> « Rochefort »
     return ville.title() if ville and (ville.isupper() or ville.islower()) else ville
 
 
 def villes(db: Session, reglages, clients: list, variables_fiche) -> dict:
-    """{client_id: ville} : saisie a la main, sinon celle de la fiche, sinon l'adresse lue sur Google, sinon la fin du nom (« Marque - Ville »)."""
+    """{client_id: ville} : saisie a la main, sinon celle de la fiche, sinon l'adresse lue sur Google, sinon la fin du nom (« Marque - Ville » ou « Marque | #1 Ville »)."""
     saisies, lues = _json(reglages.villes_json, {}), donnees_suivi(db, [c.id for c in clients])
     resultat = {}
     for client in clients:
@@ -197,7 +198,8 @@ def villes(db: Session, reglages, clients: list, variables_fiche) -> dict:
             depuis_nom = variables_fiche(client).get("ville", "")
             if reglages.marque and reglages.marque.lower() in depuis_nom.lower():
                 depuis_nom = ""                       # « Compro Oro - GoldUnion Saronno » : la fin du nom n'est pas une ville
-            ville = depuis_nom
+            barre = re.search(r"\|\s*(?:#\s?\d+\s+)?([^|#\d]{2,})$", client.nom or "")
+            ville = depuis_nom or (barre.group(1) if barre else "")
         resultat[client.id] = _propre_ville(ville)
     return resultat
 
@@ -635,7 +637,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
 
     @routeur.post("/{etiquette_id:int}/reprendre-espace")
     def reprendre_espace(etiquette_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
-        """La meme charte graphique d'un espace a l'autre (couleurs, consignes visuelles, banque d'images) ; pas la langue ni les textes."""
+        """La meme charte graphique d'un espace a l'autre (couleurs, consignes visuelles, banque d'images), et la presentation si elle manque ; pas la langue."""
         etiquette, erreur = espace_ou_erreur(request, db, etiquette_id)
         if erreur:
             return erreur
@@ -645,9 +647,13 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, va
         reglages = charte(db, etiquette)
         reglages.couleurs = source.couleurs or reglages.couleurs
         reglages.consignes_visuel = source.consignes_visuel or reglages.consignes_visuel
+        presentation = not reglages.presentation.strip() and bool((source.presentation or "").strip())
+        if presentation:
+            reglages.presentation = source.presentation
         db.commit()
         nombre = ajouter_banque(db, etiquette_id, [i.image_url for i in db.query(ImageBanqueEspace).filter_by(etiquette_id=source.etiquette_id)])
-        return {"ok": True, "message": f"Charte reprise ({nombre} image(s) ajoutée(s) à la banque)."}
+        return {"ok": True, "message": f"Charte reprise ({nombre} image(s) ajoutée(s) à la banque)."
+                + (" La présentation aussi : relis-la, tout n'est peut-être pas vrai dans ce pays." if presentation else "")}
 
     @routeur.post("/{etiquette_id:int}/villes/lire")
     def lire_villes(etiquette_id: int, request: Request, db: Session = Depends(obtenir_session)):
