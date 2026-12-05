@@ -13,6 +13,7 @@ import array
 import copy
 import difflib
 import json
+import math
 import os
 import re
 import shutil
@@ -49,6 +50,10 @@ SILENCE_MINI_COUPE = 0.7   # un silence plus court est une respiration naturelle
 MARGE_AUTOUR_PAROLE = 0.18  # on garde cette marge de silence avant et apres chaque coupe, pour ne pas hacher la voix
 DUREE_MINI_SEGMENT = 0.15
 FPS = 25
+NB_PRISES_MAX = 12         # plusieurs prises assemblees en une seule video avant le montage
+# Place des sous-titres : marge sous le texte, en pixels de la video rendue (vertical 1080x1920, horizontal 1920x1080).
+POSITIONS_SOUS_TITRES = {"tres_bas": (260, 40), "bas": (430, 80), "haut": (640, 220), "milieu": (860, 470)}
+TAILLES_SOUS_TITRES = {"petit": 0.82, "normal": 1.0, "grand": 1.18}
 
 
 class ErreurMontage(RuntimeError):
@@ -112,6 +117,84 @@ def extraire_audio(video: str, sortie_wav: str) -> None:
                         "-c:a", "pcm_s16le", sortie_wav], 900)
     if resultat.returncode != 0:
         raise ErreurMontage("Impossible d'extraire le son de la vidéo.")
+
+
+# --------------------------------------------------------------------------- bruit de fond
+
+def niveau_bruit(audio_wav: str, pas: float = 0.05) -> float:
+    """Niveau (dB) du bruit de fond : le dixieme le plus calme de l'enregistrement, par fenetres de 50 ms (les respirations entre les phrases)."""
+    niveaux = []
+    with wave.open(audio_wav, "rb") as fichier:
+        taille = max(1, int(fichier.getframerate() * pas))
+        while True:
+            echantillons = array.array("h")
+            echantillons.frombytes(fichier.readframes(taille))
+            if len(echantillons) < taille:
+                break
+            niveaux.append(math.sqrt(sum(x * x for x in echantillons) / len(echantillons)))
+    if not niveaux:
+        return -60.0
+    niveaux.sort()
+    return 20 * math.log10(max(niveaux[len(niveaux) // 10], 1.0) / 32768)
+
+
+def filtre_nettoyage(audio_wav: str) -> str:
+    """
+    Filtre ffmpeg contre les bruits constants (ventilation, souffle, ronflement) : coupe les graves sous 80 Hz puis retire le bruit,
+    regle sur le niveau mesure dans CET enregistrement. N'enleve ni l'echo d'une piece ni les bruits ponctuels.
+    """
+    try:
+        bruit = niveau_bruit(audio_wav)
+    except (OSError, EOFError, wave.Error):
+        bruit = -50.0
+    return f"highpass=f=80,afftdn=nr=18:nf={max(-80.0, min(-20.0, bruit + 10.0)):.0f}"
+
+
+# --------------------------------------------------------------------------- plusieurs prises
+
+def assembler_prises(chemins: list, sortie: str, suivi=None) -> None:
+    """
+    Met bout a bout plusieurs prises, dans l'ordre donne, en une seule video que le montage traite ensuite comme une prise unique.
+    Chaque prise est d'abord remise au meme format (celui de la premiere, 30 images/s) avec un son non compresse exactement de la
+    duree de l'image, pour qu'aucun decalage ne s'accumule aux raccords.
+    """
+    infos = [sonde(c) for c in chemins]
+    for numero, i in enumerate(infos, start=1):
+        if not i["audio"]:
+            raise ErreurMontage(f"La prise n° {numero} n'a pas de son. Pour montrer une image pendant que vous parlez, ajoutez-la ensuite dans l'éditeur (Illustrations).")
+    largeur, hauteur = infos[0]["largeur"], infos[0]["hauteur"]
+    echelle = min(1.0, 1920 / max(largeur, hauteur, 1))
+    largeur, hauteur = max(2, int(largeur * echelle) // 2 * 2), max(2, int(hauteur * echelle) // 2 * 2)
+    dossier = os.path.dirname(sortie)
+    morceaux = []
+    for numero, chemin in enumerate(chemins):
+        if suivi:
+            suivi(numero / len(chemins))
+        morceau, image = os.path.join(dossier, f"prise-{numero:02d}.mov"), os.path.join(dossier, f"image-{numero:02d}.mov")
+        # En deux temps : l'image d'abord, puis le son coupe (ou complete par du silence) exactement a sa duree.
+        resultat = _lancer([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", chemin, "-map", "0:v:0", "-an",
+                            "-vf", f"fps=30:start_time=0,scale={largeur}:{hauteur}:force_original_aspect_ratio=decrease,pad={largeur}:{hauteur}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", image], 1800)
+        if resultat.returncode == 0 and os.path.exists(image):
+            resultat = _lancer([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", image, "-i", chemin, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+                                "-af", "aresample=48000:async=1:first_pts=0,apad", "-ac", "2", "-c:a", "pcm_s16le", "-t", f"{sonde(image)['duree']:.3f}", morceau], 900)
+            os.remove(image)
+        if resultat.returncode != 0 or not os.path.exists(morceau):
+            raise ErreurMontage(f"La prise n° {numero + 1} n'a pas pu être lue : " + (resultat.stderr or "")[-200:].strip())
+        morceaux.append(morceau)
+        os.remove(chemin)           # la place disque est comptee : l'original ne sert plus
+    liste = os.path.join(dossier, "prises.txt")
+    with open(liste, "w", encoding="utf-8") as fichier:
+        fichier.write("".join(f"file '{os.path.basename(m)}'\n" for m in morceaux))
+    resultat = _lancer([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", liste, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                        "-movflags", "+faststart", sortie], 1800)
+    for chemin in morceaux + [liste]:
+        try:
+            os.remove(chemin)
+        except OSError:
+            pass
+    if resultat.returncode != 0 or not os.path.exists(sortie):
+        raise ErreurMontage("L'assemblage des prises a échoué : " + (resultat.stderr or "")[-200:].strip())
 
 
 FENETRE_AFFINAGE = 0.14     # une coupe peut glisser de 0,14 s au plus vers le moment le plus calme
@@ -752,7 +835,8 @@ def _dialogues_fluides(phrases: list, accent: tuple, largeur: int, hauteur: int,
     return sorties
 
 
-def _dialogues_spotlight(phrases: list, accent: tuple, largeur: int, hauteur: int, max_car: int, marge_v: int, gros: set, pastille: tuple = None) -> list:
+def _dialogues_spotlight(phrases: list, accent: tuple, largeur: int, hauteur: int, max_car: int, marge_v: int, gros: set, pastille: tuple = None,
+                         facteur: float = 1.0) -> list:
     """
     Sous-titres par defaut (voir motion_design.sous_titres_bloc) : la phrase apparait en cascade, une pastille arrondie saute de mot en mot
     pour suivre la voix, les mots importants gardent la couleur d'accent. Memes blocs et memes instants que l'apercu de l'editeur.
@@ -765,7 +849,7 @@ def _dialogues_spotlight(phrases: list, accent: tuple, largeur: int, hauteur: in
             if affiche:
                 mots.append({**m, "affiche": affiche.lower()})
         blocs += _blocs_de_mots(mots, max_car)
-    taille = 104 if hauteur > largeur else 84
+    taille = int(round((104 if hauteur > largeur else 84) * facteur))
     sorties, fin_precedente = [], 0.0
     for k, bloc in enumerate(blocs):
         debut_bloc, fin_bloc = bloc[0]["debut"], max(bloc[-1]["fin"], bloc[0]["debut"] + 0.2)
@@ -839,19 +923,22 @@ def _dialogues_pop(phrases: list, accent: tuple, max_car: int, gros: set, pastil
 
 def ecrire_ass(phrases: list, chemin: str, largeur: int, hauteur: int, accent: tuple = (255, 214, 10), titre: str = "",
                pop: bool = False, titres: list = None, mots_gros: set = None, barre: float = 0.0, pastille: tuple = None, editorial: bool = False, classique: bool = False,
-               balayages: list = None) -> None:
+               balayages: list = None, position: str = "bas", corps: str = "normal") -> None:
     """
     Sous-titres, titre d'accroche, titres ajoutes a la main (titres : [(debut, fin, texte)]) et barre de progression (barre : duree
     totale en secondes, 0 = pas de barre). Par defaut sous-titres « karaoke » : les mots se colorent au rythme de la voix ;
     pop=True : style tendance, quelques mots a la fois qui « popent » (voir _dialogues_pop).
     """
     vertical = hauteur > largeur
-    taille = 84 if vertical else 60
-    taille_pop = (94 if vertical else 66) if classique else (84 if vertical else 60)
+    facteur = TAILLES_SOUS_TITRES.get(corps, 1.0)        # taille des sous-titres seulement : les titres gardent la leur
+    taille_titre = 84 if vertical else 60
+    taille = int(round(taille_titre * facteur))
+    taille_pop = int(round(((94 if vertical else 66) if classique else (84 if vertical else 60)) * facteur))
     contour = 7 if vertical else 5
-    marge_v = 430 if vertical else 80
-    max_car = 20 if vertical else 38
-    max_car_pop = 14 if vertical else 30
+    marge_v = POSITIONS_SOUS_TITRES.get(position, POSITIONS_SOUS_TITRES["bas"])[0 if vertical else 1]
+    max_car = int(round((20 if vertical else 38) / facteur))          # des lettres plus grosses : moins par ligne
+    max_car_pop = int(round((14 if vertical else 30) / facteur))
+    max_car_bloc = int(round((18 if vertical else 36) / facteur))
     hauteur_barre = 18 if vertical else 12
     lignes = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {largeur}", f"PlayResY: {hauteur}", "WrapStyle: 2", "",
@@ -859,9 +946,9 @@ def ecrire_ass(phrases: list, chemin: str, largeur: int, hauteur: int, accent: t
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, "
         "StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
         f"Style: Sous,Poppins,{taille},{_couleur_ass(accent)},&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{contour},2,2,60,60,{marge_v},1",
-        f"Style: Fluide,Poppins,{88 if vertical else 60},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,2,60,60,{marge_v},1",
+        f"Style: Fluide,Poppins,{int(round((88 if vertical else 60) * facteur))},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,2,60,60,{marge_v},1",
         f"Style: Pop,Poppins,{taille_pop},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{contour + 1 if classique else 3},{3 if classique else 2},2,50,50,{marge_v},1",
-        f"Style: Titre,Poppins,{int(taille * 0.9)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{contour if classique else 3},2,8,70,70,{int(hauteur * 0.09)},1",
+        f"Style: Titre,Poppins,{int(taille_titre * 0.9)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{contour if classique else 3},2,8,70,70,{int(hauteur * 0.09)},1",
         f"Style: Barre,Poppins,20,{_couleur_ass(accent)},&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
         "Style: Mot,Poppins,90,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -871,9 +958,9 @@ def ecrire_ass(phrases: list, chemin: str, largeur: int, hauteur: int, accent: t
     for debut, fin, texte in (titres or []):
         lignes += _lignes_titre_ass(debut, fin, texte, vertical, classique, largeur, hauteur, accent)
     if pop and not classique and not editorial:
-        lignes += _dialogues_spotlight(phrases, accent, largeur, hauteur, 18 if vertical else 36, marge_v, mots_gros or set(), pastille)
+        lignes += _dialogues_spotlight(phrases, accent, largeur, hauteur, max_car_bloc, marge_v, mots_gros or set(), pastille, facteur)
     elif pop and not classique:
-        lignes += _dialogues_fluides(phrases, accent, largeur, hauteur, 18 if vertical else 36, marge_v, mots_gros or set(), pastille, editorial)
+        lignes += _dialogues_fluides(phrases, accent, largeur, hauteur, max_car_bloc, marge_v, mots_gros or set(), pastille, editorial)
     elif pop:
         lignes += _dialogues_pop(phrases, accent, max_car_pop, mots_gros or set(), pastille, contour + 1, editorial, classique)
     else:
@@ -976,14 +1063,15 @@ def expression_zoom(zooms: list) -> str:
 
 def rendre(source: str, infos: dict, segments: list, sortie: str, format_sortie: str, fichier_ass: str = None,
            musique: str = None, progression=None, zooms: list = None, visage_x: float = None, illustrations: list = None,
-           transitions: dict = None, bruitages: list = None, panneau: tuple = None, degrade: bool = False, rapide: bool = False) -> None:
+           transitions: dict = None, bruitages: list = None, panneau: tuple = None, degrade: bool = False, rapide: bool = False, nettoyage: str = "") -> None:
     """
     Assemble les segments de `source`, recadre (en vertical, centre sur le visage si visage_x est connu : 0 = bord gauche, 1 = bord
     droit), applique les zooms (debut, fin, amplitude) sur la chronologie du montage, incruste les illustrations
     (illustrations : [{"debut", "fin", "chemin", "mode"}], temps du montage, mode « plein » ecran ou « incrust » en cadre), puis les
     sous-titres, mixe la musique (baisse sous la voix) et encode. Une illustration marquee « partage » passe en ecran coupe (vertical) :
     panneau uni de couleur `panneau` en haut (la ou s'affiche l'illustration), vous en bas, recadre sur le haut du corps. transitions : {"flash": [(debut, fin)], "glitch": [...], "secousse": [...]}
-    (temps du montage) appliquees sur les coupes ; bruitages : [{"t", "fichier", "volume"}] mixes par-dessus la voix.
+    (temps du montage) appliquees sur les coupes ; bruitages : [{"t", "fichier", "volume"}] mixes par-dessus la voix ; nettoyage :
+    filtre contre le bruit de fond applique a la voix seule, avant la musique (voir filtre_nettoyage).
     """
     segments = sur_grille(segments)
     if not segments:
@@ -1089,7 +1177,8 @@ def rendre(source: str, infos: dict, segments: list, sortie: str, format_sortie:
             mise = f"scale={largeur}:{hauteur}:force_original_aspect_ratio=increase,crop={largeur}:{hauteur}"
             x, y = "0", "0"
         else:
-            mise = f"scale={int(largeur * 0.78)}:-2,pad=iw+16:ih+16:8:8:white"
+            # Largeur ET hauteur bornees : un enregistrement d'ecran de telephone (tres haut) reste entier dans le cadre.
+            mise = f"scale={int(largeur * 0.78)}:{int(hauteur * 0.62)}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=iw+16:ih+16:8:8:white"
             x, y = "(W-w)/2", ("H*0.10" if vertical else "H*0.08")
         # Un plan video est coupe a la duree voulue, remis a zero puis decale a son instant ; une image fixe l'est par son -t d'entree.
         depart = f"fps={FPS},trim=duration={duree_i:.3f},setpts=PTS-STARTPTS," if illustration.get("video") else ""
@@ -1133,12 +1222,13 @@ def rendre(source: str, infos: dict, segments: list, sortie: str, format_sortie:
     etiquette_audio = "ab" if bruitages else "a"
     # Avec des bruitages (stereo), la voix passe aussi en stereo AVANT la normalisation : sinon un son source mono perdrait 3 dB au mixage.
     stereo = ",aformat=channel_layouts=stereo" if bruitages else ""
+    propre = f",{nettoyage}" if nettoyage else ""
     if infos["audio"] and musique:
-        filtre_audio = (f"[ac]aresample=48000{stereo},asplit=2[v1][v2];[1:a]aresample=48000,volume=0.30[m];"
+        filtre_audio = (f"[ac]aresample=48000{stereo}{propre},asplit=2[v1][v2];[1:a]aresample=48000,volume=0.30[m];"
                         "[m][v1]sidechaincompress=threshold=0.04:ratio=9:attack=30:release=600[md];"
                         f"[v2][md]amix=inputs=2:duration=first:dropout_transition=0,loudnorm=I=-16:TP=-1.5:LRA=11[{etiquette_audio}]")
     elif infos["audio"]:
-        filtre_audio = f"[ac]aresample=48000{stereo},loudnorm=I=-16:TP=-1.5:LRA=11[{etiquette_audio}]"
+        filtre_audio = f"[ac]aresample=48000{stereo}{propre},loudnorm=I=-16:TP=-1.5:LRA=11[{etiquette_audio}]"
     elif musique:
         filtre_audio = f"[1:a]aresample=48000,volume=0.5[{etiquette_audio}]"
     else:
@@ -1518,7 +1608,10 @@ def plan_effets(sortie: dict) -> dict:
     panneau = tuple(int(round(f + (t - f) * 0.06)) for f, t in zip(fond, texte))      # fond de la charte, tres legerement teinte : les cartes blanches ressortent
     return {"duree": duree, "phrases": phrases_montage, "zooms": zooms, "titres": titres, "pop": pop, "gros": gros, "barre": barre, "titre": titre, "pastille": pastille,
             "fenetres": fenetres, "illustrations": illustrations, "bruitages": bruitages, "panneau": panneau, "editorial": bool(pop and effets.get("editorial")), "classique": bool(effets.get("classique")),
-            "degrade": bool(pop and not effets.get("classique"))}
+            "degrade": bool(pop and not effets.get("classique") and effets.get("st_position") != "milieu"),
+            "st_position": effets.get("st_position") if effets.get("st_position") in POSITIONS_SOUS_TITRES else "bas",
+            "st_taille": effets.get("st_taille") if effets.get("st_taille") in TAILLES_SOUS_TITRES else "normal",
+            "nettoyage": bool(effets.get("nettoyage"))}
 
 
 DUREE_APERCU_RAPIDE = 45.0
@@ -1556,10 +1649,11 @@ def _rendre_sortie(montage: dict, sortie: dict, suivi, limite: float = None) -> 
         fichier_ass = os.path.join(montage["dossier"], f"sous-titres-{uuid.uuid4().hex[:6]}.ass")
         ecrire_ass(phrases_montage if sortie["sous_titres"] else [], fichier_ass, largeur, hauteur, sortie["accent"], titre if sortie["sous_titres"] else "",
                    pop=plan["pop"], titres=plan["titres"], mots_gros=plan["gros"], barre=barre, pastille=plan["pastille"], editorial=plan["editorial"], classique=plan["classique"],
-                   balayages=plan["fenetres"].get("balayage"))
+                   balayages=plan["fenetres"].get("balayage"), position=plan["st_position"], corps=plan["st_taille"])
     chemin = os.path.join(montage["dossier"], f"{'apercu-rendu' if limite else 'montage'}-{uuid.uuid4().hex[:6]}-{sortie['numero']}.mp4")
     options = dict(rapide=bool(limite), zooms=plan["zooms"], visage_x=sortie.get("visage_x"), illustrations=plan["illustrations"], transitions=plan["fenetres"], bruitages=plan["bruitages"], panneau=plan["panneau"],
-                   degrade=plan["degrade"] and bool(fichier_ass) and bool(phrases_montage) and bool(sortie["sous_titres"]))
+                   degrade=plan["degrade"] and bool(fichier_ass) and bool(phrases_montage) and bool(sortie["sous_titres"]),
+                   nettoyage=filtre_nettoyage(montage["audio"]) if plan["nettoyage"] and montage.get("audio") else "")
     try:
         rendre(montage["source"], infos, segments, chemin, sortie["format"], fichier_ass, sortie["musique"], suivi, **options)
     except ErreurMontage:
@@ -1677,7 +1771,7 @@ def fichier_sortie(identifiant: str, numero: int):
 
 
 def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, choisir_retouches, choisir_extraits, choisir_tendance=None,
-                   aligner_script=None, preparer_sortie=None) -> None:
+                   aligner_script=None, preparer_sortie=None, prises: list = None) -> None:
     """
     Demarre (ou relance) un montage en tache de fond. options : silences, hesitations, sous_titres, format ("vertical" /
     "horizontal"), musique (chemin ou None), mode ("montage" / "shorts"), nb_shorts, duree_max_short, consignes, accent, style
@@ -1687,6 +1781,7 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
     (Claude), pour garder ce module independant de l'IA. Script lie (options["script"]) : aligner_script(phrases, script) ->
     {"textes", "retirer", "avertissement"} corrige les sous-titres d'apres le script et retire les prises ratees ; preparer_sortie(montage, sortie)
     est appele sur chaque sortie avant son rendu (options["cartes_auto"] : cartes proposees par l'IA).
+    prises : plusieurs fichiers a assembler dans l'ordre vers `source` (qui n'existe pas encore) avant de commencer.
     """
     montage = MONTAGES.setdefault(identifiant, {"cree": time.time(), "source": source, "dossier": dossier, "transcription": None,
                                                 "silences": None, "infos": None, "audio": None, "visage_x": "inconnu", "verrou": threading.RLock()})
@@ -1702,6 +1797,9 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
     def travail():
         nonlocal source
         try:
+            if prises and not os.path.exists(source):
+                fixer("Assemblage de vos prises", 0.01)
+                assembler_prises(prises, source, lambda p: fixer("Assemblage de vos prises", 0.01 + 0.02 * p))
             if source.lower().endswith(".webm"):
                 fixer("Préparation de l'enregistrement", 0.01)
                 source = montage["source"] = normaliser_enregistrement(source)
@@ -1717,8 +1815,19 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
                 audio = os.path.join(dossier, "audio.wav")
                 extraire_audio(source, audio)
                 montage["audio"] = audio
+            nettoyer = bool(options.get("nettoyage"))
+            if montage["silences"] is None or montage.get("silences_nettoyees", False) != nettoyer:
+                # Avec un bruit de fond, les silences ne se voient bien que sur le son nettoye.
                 fixer("Détection des silences", 0.08)
-                montage["silences"] = detecter_silences(audio)
+                ecoute = montage["audio"]
+                if nettoyer:
+                    ecoute = os.path.join(dossier, "audio-propre.wav")
+                    resultat = _lancer([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", montage["audio"], "-af", filtre_nettoyage(montage["audio"]),
+                                        "-c:a", "pcm_s16le", ecoute], 900)
+                    if resultat.returncode != 0 or not os.path.exists(ecoute):
+                        ecoute = montage["audio"]
+                montage["silences"] = detecter_silences(ecoute)
+                montage["silences_nettoyees"] = nettoyer
             if montage["transcription"] is None:
                 fixer("Transcription de votre voix", 0.12)
                 montage["transcription"] = transcrire(
@@ -1836,6 +1945,7 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
                                "alterne": bool(options.get("alterne", False)), "bruitages": bool(options.get("bruitages", style == "tendance")),
                                "pastille": bool(options.get("pastille", style == "tendance")), "charte": charte_montage.nettoyer(options.get("charte")),
                                "editorial": bool(options.get("editorial", False)), "partage": bool(options.get("partage", False)),
+                               "nettoyage": nettoyer, "st_position": options.get("st_position") or "bas", "st_taille": options.get("st_taille") or "normal",
                                "transition": options.get("transition") if options.get("transition") in TRANSITIONS else ("melange" if style == "tendance" else "aucune")},
                 }
                 if options.get("cartes_auto") and preparer_sortie:

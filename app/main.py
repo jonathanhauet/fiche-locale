@@ -12295,6 +12295,9 @@ def _options_montage(brut, dossier: str, db: Session) -> dict:
         "editorial": bool(brut.get("editorial", False)),
         "partage": bool(brut.get("partage", False)),
         "transition": brut.get("transition") if brut.get("transition") in styles_montage.TRANSITIONS_VALIDES else ("aucune" if brut.get("style") == "sobre" else "melange"),
+        "nettoyage": bool(brut.get("nettoyage", False)),
+        "st_position": brut.get("st_position") if brut.get("st_position") in montage_parole.POSITIONS_SOUS_TITRES else "bas",
+        "st_taille": brut.get("st_taille") if brut.get("st_taille") in montage_parole.TAILLES_SOUS_TITRES else "normal",
     }
     try:
         options["nb_shorts"] = max(1, min(int(brut.get("nb_shorts") or 3), 10))
@@ -12371,13 +12374,18 @@ def montage_video_recents(request: Request):
 
 @app.post("/montage-video/lancer")
 async def montage_video_lancer(
-    request: Request, fichier: UploadFile = File(...), options: str = Form("{}"), db: Session = Depends(obtenir_session),
+    request: Request, fichier: list[UploadFile] = File(...), options: str = Form("{}"), db: Session = Depends(obtenir_session),
 ):
-    """Recoit la video (ecrite par morceaux sur le disque, jamais entiere en memoire) et demarre le montage en tache de fond."""
+    """
+    Recoit la video (ecrite par morceaux sur le disque, jamais entiere en memoire) et demarre le montage en tache de fond.
+    Plusieurs fichiers = plusieurs prises, assemblees dans l'ordre d'envoi avant le montage.
+    """
     if not utilisateur_connecte(request):
         return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
-    extension = fichier.filename.rsplit(".", 1)[-1].lower() if fichier.filename and "." in fichier.filename else ""
-    if extension not in EXTENSIONS_VIDEO_MONTAGE:
+    if len(fichier) > montage_parole.NB_PRISES_MAX:
+        return JSONResponse({"erreur": f"{montage_parole.NB_PRISES_MAX} prises au maximum."}, status_code=400)
+    extensions = [f.filename.rsplit(".", 1)[-1].lower() if f.filename and "." in f.filename else "" for f in fichier]
+    if any(e not in EXTENSIONS_VIDEO_MONTAGE for e in extensions):
         return JSONResponse({"erreur": "Format non pris en charge (MP4, MOV, M4V, WEBM ou MKV)."}, status_code=400)
     try:
         brut = json.loads(options)
@@ -12385,28 +12393,45 @@ async def montage_video_lancer(
         brut = {}
 
     identifiant, dossier = montage_parole.nouveau_dossier_montage()
-    source = os.path.join(dossier, f"source.{extension}")
-    taille = 0
-    with open(source, "wb") as sortie:
-        while True:
-            morceau = await fichier.read(1024 * 1024)
-            if not morceau:
-                break
-            taille += len(morceau)
-            if taille > montage_parole.TAILLE_MAX_SOURCE:
-                sortie.close()
-                shutil.rmtree(dossier, ignore_errors=True)
-                return JSONResponse({"erreur": f"Vidéo trop lourde ({montage_parole.TAILLE_MAX_SOURCE // (1024 * 1024)} Mo maximum) : compressez-la avant l'envoi."}, status_code=400)
-            sortie.write(morceau)
-    if extension != "webm":         # un enregistrement du navigateur (webm) est converti puis verifie dans la tache de fond
-        try:
-            await run_in_threadpool(montage_parole.sonde, source)
-        except montage_parole.ErreurMontage as erreur:
-            shutil.rmtree(dossier, ignore_errors=True)
-            return JSONResponse({"erreur": str(erreur)}, status_code=400)
+    plusieurs = len(fichier) > 1
+
+    def abandonner(message: str):
+        shutil.rmtree(dossier, ignore_errors=True)
+        return JSONResponse({"erreur": message}, status_code=400)
+
+    taille, duree, chemins = 0, 0.0, []
+    for numero, (envoi, extension) in enumerate(zip(fichier, extensions)):
+        chemin = os.path.join(dossier, f"prise-envoyee-{numero:02d}.{extension}" if plusieurs else f"source.{extension}")
+        nom = f"La prise n° {numero + 1} : " if plusieurs else ""
+        with open(chemin, "wb") as sortie:
+            while True:
+                morceau = await envoi.read(1024 * 1024)
+                if not morceau:
+                    break
+                taille += len(morceau)
+                if taille > montage_parole.TAILLE_MAX_SOURCE:
+                    break
+                sortie.write(morceau)
+        if taille > montage_parole.TAILLE_MAX_SOURCE:
+            return abandonner(f"Vidéo trop lourde ({montage_parole.TAILLE_MAX_SOURCE // (1024 * 1024)} Mo maximum"
+                              + (" pour l'ensemble des prises" if plusieurs else "") + ") : compressez-la avant l'envoi.")
+        if extension != "webm":         # un enregistrement du navigateur (webm) est converti puis verifie dans la tache de fond
+            try:
+                infos = await run_in_threadpool(montage_parole.sonde, chemin)
+            except montage_parole.ErreurMontage as erreur:
+                return abandonner(nom + str(erreur))
+            duree += infos["duree"]
+            if plusieurs and not infos["audio"]:
+                return abandonner(nom + "elle n'a pas de son. Pour montrer une image pendant que vous parlez, ajoutez-la ensuite dans l'éditeur.")
+        chemins.append(chemin)
+    if plusieurs and duree > montage_parole.DUREE_MAX_SOURCE:
+        return abandonner(f"Les prises durent {int(duree // 60)} min en tout ({montage_parole.DUREE_MAX_SOURCE // 60} min maximum).")
 
     opts = await run_in_threadpool(_options_montage, brut, dossier, db)
-    montage_parole.lancer_montage(identifiant, dossier, source, opts, _choisir_retouches, _choisir_extraits, _choisir_tendance, _aligner_script, _preparer_sortie_auto)
+    # Plusieurs prises : la video unique est assemblee dans la tache de fond (source.mp4 n'existe pas encore).
+    source = os.path.join(dossier, "source.mp4") if plusieurs else chemins[0]
+    montage_parole.lancer_montage(identifiant, dossier, source, opts, _choisir_retouches, _choisir_extraits, _choisir_tendance, _aligner_script, _preparer_sortie_auto,
+                                  prises=chemins if plusieurs else None)
     return JSONResponse({"id": identifiant})
 
 
@@ -12651,7 +12676,9 @@ def _lire_plage_illustration(debut, fin, mode):
 @app.post("/montage-video/{identifiant}/editeur/{numero}/illustrations/importer")
 async def montage_editeur_importer_illustration(
     identifiant: str, numero: int, request: Request, fichier: UploadFile = File(...), debut: float = Form(0.0), fin: float = Form(3.0), mode: str = Form("incrust"),
+    depart: float = Form(0.0),
 ):
+    """Image ou video de l'utilisateur affichee par-dessus le montage (la video sert de plan de coupe, sans son)."""
     if not utilisateur_connecte(request):
         return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
     montage, sortie = _montage_et_sortie(identifiant, numero)
@@ -12659,10 +12686,26 @@ async def montage_editeur_importer_illustration(
         return JSONResponse({"erreur": "Montage introuvable."}, status_code=404)
     if montage["etat"] == "en_cours":
         return JSONResponse({"erreur": "Un rendu est en cours : attendez qu'il se termine."}, status_code=409)
-    octets = await fichier.read(montage_editeur.TAILLE_MAX_IMAGE + 1)
     plage = _lire_plage_illustration(debut, fin, mode)
+    extension = fichier.filename.rsplit(".", 1)[-1].lower() if fichier.filename and "." in fichier.filename else ""
     try:
-        montage_editeur.ajouter_illustration(montage, sortie, octets, plage[0], plage[1], plage[2], "import")
+        if extension in montage_editeur.EXTENSIONS_VIDEO:
+            recu = os.path.join(montage["dossier"], f"import-{uuid.uuid4().hex[:8]}.{extension}")
+            taille = 0
+            with open(recu, "wb") as sortie_fichier:
+                while taille <= montage_editeur.TAILLE_MAX_VIDEO:
+                    morceau = await fichier.read(1024 * 1024)
+                    if not morceau:
+                        break
+                    taille += len(morceau)
+                    sortie_fichier.write(morceau)
+            if taille > montage_editeur.TAILLE_MAX_VIDEO:
+                os.remove(recu)
+                raise montage_editeur.ErreurEditeur(f"Vidéo trop lourde ({montage_editeur.TAILLE_MAX_VIDEO // (1024 * 1024)} Mo maximum).")
+            await run_in_threadpool(montage_editeur.ajouter_video, montage, sortie, recu, plage[0], plage[1] - plage[0], plage[2], depart)
+        else:
+            octets = await fichier.read(montage_editeur.TAILLE_MAX_IMAGE + 1)
+            montage_editeur.ajouter_illustration(montage, sortie, octets, plage[0], plage[1], plage[2], "import")
     except montage_editeur.ErreurEditeur as erreur:
         return JSONResponse({"erreur": str(erreur)}, status_code=400)
     return _reponse_editeur(identifiant, montage, sortie, resume=["Illustration ajoutée"], refus=[])

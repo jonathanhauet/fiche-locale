@@ -35,7 +35,9 @@
 
 <div class="formulaire" id="montage-formulaire">
   <label for="montage-fichier">Vidéo (MP4, MOV, M4V, WEBM ou MKV, 900 Mo maximum, 75 minutes maximum)</label>
-  <input type="file" id="montage-fichier" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv">
+  <input type="file" id="montage-fichier" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" multiple>
+  <p class="texte-discret" style="margin:0">Plusieurs prises ? Sélectionnez-les ensemble : elles sont mises bout à bout dans l'ordre affiché, puis montées comme une seule vidéo. Filmez-les dans le même sens (toutes debout ou toutes à l'horizontale).</p>
+  <ol id="montage-prises" class="montage-prises" hidden></ol>
 
   <fieldset class="groupe-options-visuel">
     <legend>Ce que je veux obtenir</legend>
@@ -101,7 +103,17 @@
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-silences" checked> Couper les silences</label>
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-hesitations" checked> Couper les « euh » et faux départs</label>
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-sous-titres" checked> Sous-titres</label>
+    <label class="etiquette-chip-case" title="Retire les bruits constants (ventilation, souffle, ronflement). N'enlève pas l'écho d'une pièce."><input type="checkbox" id="montage-nettoyage"> Nettoyer le son (ventilation, souffle)</label>
   </fieldset>
+  <div class="ligne-champs">
+    <label for="montage-st-position" class="texte-discret">Place des sous-titres</label>
+    <select id="montage-st-position" style="width:auto;">
+      <option value="tres_bas">Tout en bas</option><option value="bas" selected>En bas (habituel)</option>
+      <option value="haut">Remontés (au-dessus des boutons Reels)</option><option value="milieu">Au milieu</option>
+    </select>
+    <label for="montage-st-taille" class="texte-discret">Taille</label>
+    <select id="montage-st-taille" style="width:auto;"><option value="petit">Petite</option><option value="normal" selected>Normale</option><option value="grand">Grande</option></select>
+  </div>
 
   <label for="montage-musique">Musique de fond (baisse automatiquement quand vous parlez)</label>
   <select id="montage-musique">
@@ -148,6 +160,9 @@
   .montage-notes .note-retirer { margin-left: auto; background: none; border: 0; cursor: pointer; color: inherit; opacity: .6; }
   .montage-saisie-note { display: flex; gap: .4rem; }
   .montage-saisie-note input { flex: 1; }
+  .montage-prises { margin: 0; padding-left: 1.4rem; display: flex; flex-direction: column; gap: .3rem; }
+  .montage-prises li > span { margin-right: .6rem; overflow-wrap: anywhere; }
+  .montage-prises button { margin-right: .3rem; padding: .1rem .55rem; }
 </style>
 
 <script>
@@ -168,6 +183,7 @@
         format: document.querySelector('input[name="montage-format"]:checked').value,
         nb_shorts: parseInt($("montage-nb-shorts").value, 10), duree_max_short: parseInt($("montage-duree-short").value, 10),
         silences: $("montage-silences").checked, hesitations: $("montage-hesitations").checked, sous_titres: $("montage-sous-titres").checked,
+        nettoyage: $("montage-nettoyage").checked, st_position: $("montage-st-position").value, st_taille: $("montage-st-taille").value,
         musique_id: $("montage-musique").value, consignes: $("montage-consignes").value.trim(),
         style: styleBase,
         script: SCRIPT && $("montage-script-actif") && $("montage-script-actif").checked ? SCRIPT.texte : "",
@@ -383,12 +399,39 @@
       suivre();
     }
 
+    // Plusieurs prises : rangees par nom (les telephones numerotent ou datent leurs fichiers), ordre ajustable.
+    let prises = [];
+    function dessinerPrises() {
+      const liste = $("montage-prises");
+      liste.textContent = ""; liste.hidden = prises.length < 2;
+      prises.forEach((fichier, i) => {
+        const li = document.createElement("li");
+        const nom = document.createElement("span"); nom.textContent = fichier.name + " (" + Math.max(1, Math.round(fichier.size / 1048576)) + " Mo)";
+        li.appendChild(nom);
+        [["▲", "Monter", -1], ["▼", "Descendre", 1], ["✕", "Retirer", 0]].forEach(([signe, titre, sens]) => {
+          const b = document.createElement("button"); b.type = "button"; b.className = "bouton-secondaire"; b.textContent = signe; b.title = titre;
+          b.setAttribute("aria-label", titre + " " + fichier.name);
+          b.disabled = (sens === -1 && i === 0) || (sens === 1 && i === prises.length - 1);
+          b.addEventListener("click", () => {
+            if (sens) [prises[i], prises[i + sens]] = [prises[i + sens], prises[i]]; else prises.splice(i, 1);
+            if (!prises.length) $("montage-fichier").value = "";
+            dessinerPrises();
+          });
+          li.appendChild(b);
+        });
+        liste.appendChild(li);
+      });
+    }
+    $("montage-fichier").addEventListener("change", () => {
+      prises = Array.from($("montage-fichier").files).sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }));
+      dessinerPrises();
+    });
+
     boutonLancer.addEventListener("click", () => {
-      const fichier = $("montage-fichier").files[0];
-      if (!fichier) { message("Choisissez d'abord une vidéo."); return; }
+      if (!prises.length) { message("Choisissez d'abord une vidéo."); return; }
       boutonLancer.disabled = true; boutonRelancer.disabled = true;
       const formulaire = new FormData();
-      formulaire.append("fichier", fichier);
+      prises.forEach((fichier) => formulaire.append("fichier", fichier));
       formulaire.append("options", JSON.stringify(options()));
       const requete = new XMLHttpRequest();
       requete.open("POST", "/montage-video/lancer");

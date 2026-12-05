@@ -98,6 +98,12 @@
         <label><input type="checkbox" data-reglage="zooms"> Zooms sur les moments forts</label>
         <label><input type="checkbox" data-reglage="alterne"> Cadrage alterné à chaque coupe (rythme « jump cut »)</label>
         <label><input type="checkbox" data-reglage="sous_titres"> Sous-titres</label>
+        <div class="ed-ligne">
+          <label>Place
+            <select id="ed-st-position"><option value="tres_bas">Tout en bas</option><option value="bas">En bas (habituel)</option><option value="haut">Remontés (au-dessus des boutons Reels)</option><option value="milieu">Au milieu</option></select>
+          </label>
+          <label>Taille <select id="ed-st-taille"><option value="petit">Petite</option><option value="normal">Normale</option><option value="grand">Grande</option></select></label>
+        </div>
         <label><input type="checkbox" data-reglage="mots"> Sous-titres animés mot par mot</label>
         <label><input type="checkbox" data-reglage="pastille"> Mots-clés des sous-titres en pastille colorée</label>
         <label><input type="checkbox" data-reglage="editorial"> Sous-titres « magazine » : mots-clés en serif italique</label>
@@ -121,6 +127,11 @@
         <label><input type="checkbox" data-reglage="accroche"> Titre d'accroche au début</label>
       </div>
       <div class="ed-groupe">
+        <strong>Son</strong>
+        <label><input type="checkbox" data-reglage="nettoyage"> Nettoyer le son (ventilation, souffle)</label>
+        <p class="texte-discret" style="margin:0">Pour l'entendre : « Aperçu rapide » ou « Rendre la vidéo » (la lecture ci-contre garde le son d'origine). L'écho d'une pièce n'est pas retiré.</p>
+      </div>
+      <div class="ed-groupe">
         <strong>Titre d'accroche</strong>
         <div class="ed-ligne"><input type="text" id="ed-accroche-texte" maxlength="90" placeholder="Ex : 3 erreurs à éviter sur Google"><button type="button" class="bouton-secondaire" id="ed-accroche-ok">Enregistrer</button></div>
       </div>
@@ -140,12 +151,16 @@
       <div class="ed-groupe">
         <strong>Ajouter à la position de la lecture</strong>
         <div class="ed-ligne">
-          <label>Durée <input type="number" id="ed-ill-duree" value="3" min="1" max="10" step="0.5" style="width:5rem"> s</label>
+          <label>Durée <input type="number" id="ed-ill-duree" value="3" min="1" max="30" step="0.5" style="width:5rem"> s</label>
           <label>Affichage
             <select id="ed-ill-mode"><option value="incrust">En cadre sur la vidéo</option><option value="plein">Plein écran</option><option value="partage">Écran coupé (vous en bas)</option></select>
           </label>
         </div>
-        <div class="ed-ligne"><label class="bouton-secondaire ed-fichier">📁 Importer une image<input type="file" id="ed-ill-fichier" accept="image/*" hidden></label></div>
+        <div class="ed-ligne">
+          <label class="bouton-secondaire ed-fichier">📁 Importer une image ou une vidéo<input type="file" id="ed-ill-fichier" accept="image/*,video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden></label>
+          <label>Vidéo : partir de la seconde <input type="number" id="ed-ill-depart" value="0" min="0" step="1" style="width:5rem"></label>
+        </div>
+        <p class="texte-discret" style="margin:0">Une vidéo (enregistrement d'écran, plan de votre métier) s'affiche sans son pendant que votre voix continue : 30 s et 300 Mo au maximum.</p>
         <div class="ed-ligne"><input type="text" id="ed-ill-prompt" maxlength="400" placeholder="Décrivez l'image à créer (ex : un bijoutier qui pèse de l'or)"><button type="button" class="bouton-secondaire" id="ed-ill-generer">✨ Créer avec l'IA</button></div>
       </div>
       <div class="ed-groupe">
@@ -278,6 +293,8 @@
   .ed-ill { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; pointer-events: none; }
   .ed-ill img { max-width: 78%; max-height: 62%; margin-top: 10%; border: 4px solid #fff; border-radius: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
   .ed-ill video { max-width: 78%; max-height: 62%; margin-top: 10%; border: 4px solid #fff; border-radius: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+  /* En cadre ou en ecran coupe, la video garde ses proportions (comme au rendu) au lieu de remplir toute la scene. */
+  .ed-ill:not(.plein) video { position: static; width: auto; height: auto; object-fit: contain; background: transparent; }
   .ed-ill.plein { align-items: stretch; }
   .ed-ill.plein video { max-width: none; max-height: none; width: 100%; height: 100%; margin: 0; border: 0; object-fit: cover; box-shadow: none; }
   .ed-ill.plein img { max-width: none; max-height: none; width: 100%; height: 100%; margin: 0; border: 0; object-fit: cover; box-shadow: none; }
@@ -396,6 +413,8 @@
     $("ed-annuler").disabled = !E.peut_annuler || enRendu;
     document.querySelectorAll("[data-reglage]").forEach((c) => { c.checked = !!E.reglages[c.dataset.reglage]; });
     $("ed-transition").value = E.reglages.transition || "aucune"; $("ed-sons-zoom").value = E.reglages.sons_zoom || "discret";
+    $("ed-st-position").value = E.reglages.st_position || "bas"; $("ed-st-taille").value = E.reglages.st_taille || "normal";
+    $("ed-sous").style.bottom = E.reglages.st_bas + "%";
     if (document.activeElement !== $("ed-accroche-texte")) $("ed-accroche-texte").value = E.accroche || "";
     dessinerTranscription(); dessinerListes(); dessinerFrise(); majSurimpressions();
     $("ed-temps").textContent = minutes(tempsMonte(video.currentTime || 0)) + " / " + minutes(E.duree_montee);
@@ -422,7 +441,7 @@
     const v = E.format === "vertical", echelle = parseFloat(scene.style.getPropertyValue("--u")) || 0.2, r = E.reglages || {};
     const fluide = !!(r.mots && !r.classique), editorial = !!r.editorial;
     const asp = fluide ? (editorial ? (v ? 88 : 60) : (v ? 104 : 84)) : (r.mots ? (v ? 94 : 66) : (v ? 84 : 60));
-    const sous = Math.round(asp * 0.558 * echelle * 10) / 10 + "px", titre = Math.round((v ? 90.4 : 70.7) * echelle * 10) / 10 + "px";
+    const sous = Math.round(asp * (r.st_facteur || 1) * 0.558 * echelle * 10) / 10 + "px", titre = Math.round((v ? 90.4 : 70.7) * echelle * 10) / 10 + "px";
     if ($("ed-sous").style.fontSize !== sous) $("ed-sous").style.fontSize = sous;
     document.querySelectorAll(".ed-titre").forEach((t) => { if (t.style.fontSize !== titre) t.style.fontSize = titre; });
   }
@@ -485,12 +504,13 @@
     }
     return facteur;
   }
+  const longueurLigne = () => (E.reglages && E.reglages.st_max_car) || 18;
   function chunkSousTitre(phrase, t) {
     const mots = phrase.mots; if (!mots.length) return null;
     let courant = mots.findIndex((m) => t >= m.debut && t < m.fin); if (courant < 0) courant = t < mots[0].debut ? 0 : mots.length - 1;
     // memes groupes que dans le rendu : 3 mots au plus, deux lignes
     const groupes = []; let g = [];
-    mots.forEach((m, i) => { const essai = g.concat([i]); const total = essai.reduce((s, k) => s + mots[k].texte.length, 0) + essai.length - 1; if (g.length && (essai.length > 3 || total > 26)) { groupes.push(g); g = [i]; } else g = essai; });
+    mots.forEach((m, i) => { const essai = g.concat([i]); const total = essai.reduce((s, k) => s + mots[k].texte.length, 0) + essai.length - 1; if (g.length && (essai.length > 3 || total > Math.round(26 / (E.reglages.st_facteur || 1)))) { groupes.push(g); g = [i]; } else g = essai; });
     if (g.length) groupes.push(g);
     return { groupe: groupes.find((x) => x.includes(courant)), courant };
   }
@@ -501,7 +521,7 @@
     const blocs = []; let courant = [], total = 0;
     mots.forEach((m) => {
       let longueur = m.texte.length + (courant.length ? 1 : 0);
-      if (courant.length && total + longueur > 36) { blocs.push(courant); courant = []; total = 0; longueur = m.texte.length; }
+      if (courant.length && total + longueur > 2 * longueurLigne()) { blocs.push(courant); courant = []; total = 0; longueur = m.texte.length; }
       courant.push(m); total += longueur;
     });
     if (courant.length) blocs.push(courant);
@@ -521,7 +541,7 @@
       blocsFluides(p).forEach((b) => { if (t >= b[0].debut - 0.08 && t < b[b.length - 1].fin + 0.25) choisi = b; });
     });
     if (!choisi) return;
-    const coupure = coupureLigne(choisi, 18);
+    const coupure = coupureLigne(choisi, longueurLigne());
     choisi.forEach((m, i) => {
       const suivant = i + 1 < choisi.length ? choisi[i + 1].debut : m.fin;
       const span = document.createElement("span"); span.textContent = m.texte;
@@ -568,7 +588,7 @@
     scene.style.setProperty("--pilule", pilulePrincipale ? E.charte.principale : "#ffd60a"); sous.classList.toggle("pilule-claire", !pilulePrincipale);
     const fluide = !!(E.reglages.mots && !E.reglages.classique);
     sous.classList.toggle("moderne", fluide && false); sous.classList.toggle("fluide", fluide);
-    $("ed-degrade").hidden = !(fluide && visible && E.reglages.sous_titres);
+    $("ed-degrade").hidden = !(fluide && visible && E.reglages.sous_titres && E.reglages.st_position !== "milieu");
     const phrase = !fluide && visible && E.reglages.sous_titres ? E.phrases.find((p) => t >= p.debut && t < p.fin) : null;
     const gros = new Set(E.mots_gros || []);
     if (fluide && visible && E.reglages.sous_titres) dessinerFluide(sous, t, gros);
@@ -744,6 +764,8 @@
   // ---------- effets
   document.querySelectorAll("[data-reglage]").forEach((c) => c.addEventListener("change", () => operer([{ type: "reglage", cle: c.dataset.reglage, valeur: c.checked }])));
   $("ed-sons-zoom").addEventListener("change", () => operer([{ type: "reglage", cle: "sons_zoom", valeur: $("ed-sons-zoom").value }]));
+  $("ed-st-position").addEventListener("change", () => operer([{ type: "reglage", cle: "st_position", valeur: $("ed-st-position").value }]));
+  $("ed-st-taille").addEventListener("change", () => operer([{ type: "reglage", cle: "st_taille", valeur: $("ed-st-taille").value }]));
   document.querySelectorAll("[data-test-son]").forEach((b) => b.addEventListener("click", () => jouerSon(b.dataset.testSon, 0.7)));
   $("ed-transition").addEventListener("change", () => operer([{ type: "reglage", cle: "transition", valeur: $("ed-transition").value }]));
 
@@ -823,12 +845,12 @@
       const li = document.createElement("li"); const img = document.createElement("img"); img.src = BASE + "/illustrations/" + x.id; img.alt = "";
       const infos = document.createElement("div"); const quand = document.createElement("button"); quand.type = "button"; quand.className = "ed-horo"; quand.textContent = minutes(x.debut) + " (" + Math.round((x.fin - x.debut) * 10) / 10 + " s)"; quand.addEventListener("click", () => { video.currentTime = x.debut; });
       const estCarte = x.kind === "carte", tx = (x.carte || {}).textes || {};
-      const origine = document.createElement("div"); origine.className = "texte-discret"; origine.textContent = estCarte ? "Carte " + ((x.carte || {}).type || "") + " : " + (tx.titre || tx.valeur || tx.texte || "") : (x.origine === "ia-video" ? "Plan vidéo IA" : x.origine === "ia" ? "Image créée par l'IA" : "Image importée") + (x.prompt ? " : " + x.prompt : "");
+      const origine = document.createElement("div"); origine.className = "texte-discret"; origine.textContent = estCarte ? "Carte " + ((x.carte || {}).type || "") + " : " + (tx.titre || tx.valeur || tx.texte || "") : (x.origine === "ia-video" ? "Plan vidéo IA" : x.kind === "video" ? "Vidéo importée" : x.origine === "ia" ? "Image créée par l'IA" : "Image importée") + (x.prompt ? " : " + x.prompt : "");
       infos.appendChild(quand); infos.appendChild(origine);
       const mode = document.createElement("select");
       (estCarte ? [["haut", "En haut"], ["centre", "Au centre"], ["bas", "En bas"], ["partage", "Écran coupé"]] : [["incrust", "En cadre"], ["plein", "Plein écran"], ["partage", "Écran coupé"]]).forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; if ((estCarte ? x.place : x.mode) === v) o.selected = true; mode.appendChild(o); });
       mode.addEventListener("change", () => operer([estCarte ? { type: "modifier_illustration", id: x.id, place: mode.value } : { type: "modifier_illustration", id: x.id, mode: mode.value }]));
-      const duree = document.createElement("input"); duree.type = "number"; duree.min = "1"; duree.max = "10"; duree.step = "0.5"; duree.value = Math.round((x.fin - x.debut) * 10) / 10; duree.style.width = "4.5rem";
+      const duree = document.createElement("input"); duree.type = "number"; duree.min = "1"; duree.max = x.kind === "video" ? String(Math.floor(x.duree_clip || 30)) : "30"; duree.step = "0.5"; duree.value = Math.round((x.fin - x.debut) * 10) / 10; duree.style.width = "4.5rem";
       duree.addEventListener("change", () => operer([{ type: "modifier_illustration", id: x.id, fin: x.debut + Math.max(0.5, parseFloat(duree.value) || 3) }]));
       const retirer = document.createElement("button"); retirer.type = "button"; retirer.className = "bouton-secondaire espace"; retirer.textContent = "✕"; retirer.addEventListener("click", () => operer([{ type: "retirer_illustration", id: x.id }]));
       li.appendChild(img); li.appendChild(infos); li.appendChild(mode); li.appendChild(duree); li.appendChild(retirer); liste.appendChild(li);
@@ -836,11 +858,13 @@
   }
 
   // ---------- illustrations
-  const dureeIll = () => Math.max(1, Math.min(10, parseFloat($("ed-ill-duree").value) || 3));
+  const dureeIll = () => Math.max(1, Math.min(30, parseFloat($("ed-ill-duree").value) || 3));
   $("ed-ill-fichier").addEventListener("change", async (e) => {
     const fichier = e.target.files[0]; if (!fichier) return;
     const f = new FormData(); f.append("fichier", fichier); f.append("debut", video.currentTime || 0); f.append("fin", (video.currentTime || 0) + dureeIll()); f.append("mode", $("ed-ill-mode").value);
-    message("Envoi de l'image…");
+    f.append("depart", Math.max(0, parseFloat($("ed-ill-depart").value) || 0));
+    const estVideo = fichier.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(fichier.name);
+    message(estVideo ? "Envoi et préparation de la vidéo (quelques dizaines de secondes)…" : "Envoi de l'image…");
     try { const r = await fetch(BASE + "/illustrations/importer", { method: "POST", body: f }); const d = await r.json(); if (!r.ok) throw new Error(d.erreur || "Échec de l'envoi."); appliquerEtat(d.etat); annoncer(d); }
     catch (err) { message(err.message, true); }
     e.target.value = "";

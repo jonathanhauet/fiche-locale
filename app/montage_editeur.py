@@ -25,6 +25,10 @@ from . import styles_montage
 
 EXTENSIONS_IMAGE = {"png", "jpg", "jpeg", "webp"}
 TAILLE_MAX_IMAGE = 15 * 1024 * 1024
+EXTENSIONS_VIDEO = {"mp4", "mov", "m4v", "webm", "mkv"}
+TAILLE_MAX_VIDEO = 300 * 1024 * 1024
+DUREE_MAX_VIDEO = 30.0          # secondes gardees d'une video importee en plan de coupe
+NB_VIDEOS_MAX = 12
 NB_ILLUSTRATIONS_MAX = 40
 NB_ANNULATIONS_MAX = 30
 REGLAGES_ACTIFS = ("zooms", "mots", "accroche", "barre")
@@ -63,6 +67,9 @@ def etat_editeur(identifiant: str, montage: dict, sortie: dict) -> dict:
     segments, effets = sortie["segments"], sortie["effets"]
     plan = mp.plan_effets(sortie)
     duree = plan["duree"]
+    vertical = sortie["format"] == "vertical"
+    marge_sous = mp.POSITIONS_SOUS_TITRES[plan["st_position"]][0 if vertical else 1]
+    facteur_sous = mp.TAILLES_SOUS_TITRES[plan["st_taille"]]
     zooms = _vers_source(plan["zooms"], segments)
     for zoom in zooms:      # un zoom ajoute a la main : meme amplitude et fenetre qui recouvre la sienne (ses bords peuvent bouger avec les coupes)
         zoom["manuel"] = zoom["mode"] == "doux" and any(abs(zoom["amplitude"] - amp) < 1e-6 and zoom["debut"] < f + 0.01 and zoom["fin"] > d - 0.01
@@ -91,7 +98,11 @@ def etat_editeur(identifiant: str, montage: dict, sortie: dict) -> dict:
                      "editorial": bool(effets.get("editorial")), "partage": bool(effets.get("partage")), "classique": bool(effets.get("classique")),
                      "sons_zoom": effets.get("sons_zoom") if effets.get("sons_zoom") in mp.SONS_ZOOM else "discret",
                      "panneau": "#%02x%02x%02x" % plan["panneau"],
-                     "transition": effets.get("transition", "aucune"), "sous_titres": bool(sortie["sous_titres"]), "style": effets["style"]},
+                     "transition": effets.get("transition", "aucune"), "sous_titres": bool(sortie["sous_titres"]), "style": effets["style"],
+                     "nettoyage": plan["nettoyage"], "st_position": plan["st_position"], "st_taille": plan["st_taille"],
+                     # pour l'apercu du navigateur : memes marge, taille et longueur de ligne que le rendu
+                     "st_bas": round(marge_sous / (1920 if vertical else 1080) * 100, 2), "st_facteur": facteur_sous,
+                     "st_max_car": int(round((18 if vertical else 36) / facteur_sous))},
         "accroche": effets["titre"], "peut_annuler": bool(sortie.get("annulations")), "peut_revenir": bool(sortie["historique"]),
         "non_rendu": pub.non_rendu(sortie),
         "apercu": montage.get("apercu", {"etat": "absent"}) | {"progression": montage.get("apercu", {}).get("progression", 0.0)},
@@ -253,7 +264,7 @@ def _appliquer_operations(montage: dict, sortie: dict, operations: list) -> tupl
                 effets["bruitages"] = valeur
             elif cle == "pastille":
                 effets["pastille"] = valeur
-            elif cle in ("editorial", "partage", "classique"):
+            elif cle in ("editorial", "partage", "classique", "nettoyage"):
                 effets[cle] = valeur
             elif cle == "sous_titres":
                 sortie["sous_titres"] = valeur
@@ -263,6 +274,14 @@ def _appliquer_operations(montage: dict, sortie: dict, operations: list) -> tupl
                     continue
                 effets["sons_zoom"] = operation["valeur"]
                 resume.append(f"Bruitage des zooms : {mp.SONS_ZOOM[effets['sons_zoom']]}")
+                continue
+            elif cle in ("st_position", "st_taille"):
+                choix = mp.POSITIONS_SOUS_TITRES if cle == "st_position" else mp.TAILLES_SOUS_TITRES
+                if operation.get("valeur") not in choix:
+                    refus.append("Réglage des sous-titres inconnu.")
+                    continue
+                effets[cle] = operation["valeur"]
+                resume.append("Place des sous-titres modifiée" if cle == "st_position" else "Taille des sous-titres modifiée")
                 continue
             elif cle == "transition":
                 if operation.get("valeur") not in styles_montage.TRANSITIONS_VALIDES:
@@ -304,6 +323,8 @@ def _appliquer_operations(montage: dict, sortie: dict, operations: list) -> tupl
                 cible["debut"] = debut
             if operation.get("fin") is not None:
                 cible["fin"] = max(fin, cible["debut"] + 0.5)
+            if cible.get("kind") == "video" and cible.get("duree_clip"):      # un plan video ne dure pas plus que son fichier
+                cible["fin"] = min(cible["fin"], cible["debut"] + cible["duree_clip"])
             if operation.get("mode") in MODES_ILLUSTRATION and cible.get("kind") != "carte":
                 cible["mode"] = operation["mode"]
             if operation.get("place") in cartes_montage.POSITIONS and cible.get("kind") == "carte":
@@ -347,6 +368,57 @@ def ajouter_illustration(montage: dict, sortie: dict, octets: bytes, debut: floa
         sortie["effets"]["illustrations"].append({
             "id": identifiant, "debut": debut, "fin": fin, "mode": mode if mode in MODES_ILLUSTRATION else "incrust",
             "fichier": chemin, "origine": origine, "prompt": prompt[:300],
+        })
+    return identifiant
+
+
+def ajouter_video(montage: dict, sortie: dict, chemin_source: str, debut: float, duree: float, mode: str, depart: float = 0.0) -> str:
+    """
+    Plan de coupe tire d'une video de l'utilisateur (enregistrement d'ecran, plan de son metier) : affichee de `debut` (temps de la
+    video d'origine) pendant `duree` secondes, sans son, la voix continue. `depart` : a partir de quelle seconde de cette video.
+    Le fichier envoye est converti (30 s au plus a partir de `depart`) puis supprime.
+    """
+    try:
+        illustrations = sortie["effets"].setdefault("illustrations", [])
+        if len(illustrations) >= NB_ILLUSTRATIONS_MAX:
+            raise ErreurEditeur(f"{NB_ILLUSTRATIONS_MAX} illustrations au maximum.")
+        if sum(1 for i in illustrations if i.get("kind") == "video" and i.get("origine") == "import") >= NB_VIDEOS_MAX:
+            raise ErreurEditeur(f"{NB_VIDEOS_MAX} vidéos importées au maximum par montage.")
+        try:
+            infos = mp.sonde(chemin_source)
+        except mp.ErreurMontage as erreur:
+            raise ErreurEditeur("Cette vidéo est illisible.") from erreur
+        depart = max(0.0, float(depart or 0.0))
+        if infos["duree"] and depart > infos["duree"] - 0.5:
+            raise ErreurEditeur(f"Cette vidéo ne dure que {infos['duree']:.0f} s : choisissez un départ plus tôt.")
+        identifiant = uuid.uuid4().hex[:10]
+        dossier = os.path.join(montage["dossier"], "illustrations")
+        os.makedirs(dossier, exist_ok=True)
+        chemin_video = os.path.join(dossier, f"{identifiant}.mp4")
+        vignette = os.path.join(dossier, f"{identifiant}.jpg")
+        resultat = mp._lancer([mp.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{depart:.2f}", "-i", chemin_source, "-t", f"{DUREE_MAX_VIDEO:.0f}", "-an",
+                               "-vf", "fps=25,scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+                               "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", chemin_video], 600)
+        if resultat.returncode != 0 or not os.path.exists(chemin_video):
+            raise ErreurEditeur("Cette vidéo n'a pas pu être préparée.")
+        duree_clip = mp.sonde(chemin_video)["duree"]
+        if duree_clip < 0.5:
+            raise ErreurEditeur("Il ne reste presque rien de cette vidéo à partir de ce départ.")
+        resultat = mp._lancer([mp.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{min(0.3, duree_clip / 2):.2f}", "-i", chemin_video, "-frames:v", "1", vignette], 120)
+        if resultat.returncode != 0 or not os.path.exists(vignette):
+            raise ErreurEditeur("Cette vidéo n'a pas pu être préparée.")
+    finally:
+        try:
+            os.remove(chemin_source)
+        except OSError:
+            pass
+    duree_source = montage["infos"]["duree"]
+    with montage["verrou"]:
+        sortie["annulations"] = ((sortie.get("annulations") or []) + [_instantane(sortie)])[-NB_ANNULATIONS_MAX:]
+        debut = dans_le_montage(max(0.0, min(float(debut), duree_source)), sortie["segments"])
+        sortie["effets"].setdefault("illustrations", []).append({
+            "id": identifiant, "debut": debut, "fin": debut + max(0.5, min(float(duree), duree_clip)), "mode": mode if mode in MODES_ILLUSTRATION else "plein",
+            "fichier": vignette, "fichier_video": chemin_video, "kind": "video", "duree_clip": round(duree_clip, 2), "origine": "import", "prompt": "",
         })
     return identifiant
 
