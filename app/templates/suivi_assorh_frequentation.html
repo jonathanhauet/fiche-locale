@@ -43,7 +43,7 @@ details.glossaire dt { font-weight: 700; }
 details.glossaire dd { margin: 0 0 4px; color: var(--muted); }
 {% endblock %}
 
-{% block intro %}<p>Franck, voici comment le site assorh.fr est fréquenté sur les 28 derniers jours, comparé aux 28 jours d'avant. Jonathan</p>
+{% block intro %}<p>Franck, voici les demandes de démo et la fréquentation du site assorh.fr sur les 28 derniers jours, comparé aux 28 jours d'avant. Jonathan</p>
     {% if v.maj %}<span class="maj">Chiffres mis à jour le {{ v.maj }} (toutes les 6 heures environ)</span>{% endif %}{% endblock %}
 
 {% block contenu %}
@@ -52,6 +52,50 @@ details.glossaire dd { margin: 0 0 4px; color: var(--muted); }
   {% if chargement %}
   <p class="etat">Les chiffres sont en cours de chargement. Recharge la page dans une minute.</p>
   {% endif %}
+
+  <section aria-labelledby="t-demos">
+    <h2 id="t-demos">Les demandes de démo</h2>
+    <p class="sous-titre">Toutes les demandes envoyées depuis la page « Demander une démo », que la personne ait accepté les cookies ou non. Sur les 28 derniers jours, comparé aux 28 jours d'avant.</p>
+    {% if not demos.total %}<p class="etat">Aucune demande comptée pour l'instant. Le compteur a démarré en décembre 2026 : les demandes plus anciennes n'y figurent pas.</p>{% endif %}
+    <div class="tuiles">
+      <div class="tuile">
+        <span class="valeur">{{ demos.nb }}</span>
+        <span class="titre">Demandes de démo</span>
+        {% if demos.evo %}<span class="evo {{ demos.evo.lecture }}">{{ demos.evo.texte }}</span>{% endif %}
+        <span class="aide">Formulaires envoyés sur les 28 derniers jours</span>
+      </div>
+      <div class="tuile">
+        <span class="valeur">{{ demos.total }}</span>
+        <span class="titre">Depuis le début</span>
+        <span class="aide">Depuis la mise en place du compteur</span>
+      </div>
+      <div class="tuile">
+        <span class="valeur" style="font-size:1.15rem">{{ demos.derniere or "—" }}</span>
+        <span class="titre">Dernière demande</span>
+      </div>
+    </div>
+    {% if demos.origines or demos.secteurs %}
+    <div class="deux">
+      {% if demos.origines %}
+      <div class="bloc">
+        <h3>D'où viennent les demandes</h3>
+        <ul class="barres">
+          {% for c in demos.origines %}<li><span class="libelle"><span>{{ c.nom }}</span><span>{{ c.valeur }} demande{{ 's' if c.valeur != 1 }}</span></span><span class="fond"><span class="plein" style="display:block;width:{{ c.largeur }}%"></span></span></li>{% endfor %}
+        </ul>
+        <p class="sous-titre">« Sans lien de suivi » : la personne est venue d'elle-même (recherche Google, bouche-à-oreille, lien partagé). « (pub) » : arrivée par une publicité.</p>
+      </div>
+      {% endif %}
+      {% if demos.secteurs %}
+      <div class="bloc">
+        <h3>Secteurs des associations</h3>
+        <ul class="barres">
+          {% for c in demos.secteurs %}<li><span class="libelle"><span>{{ c.nom }}</span><span>{{ c.valeur }} demande{{ 's' if c.valeur != 1 }}</span></span><span class="fond"><span class="plein" style="display:block;width:{{ c.largeur }}%"></span></span></li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
 
   <section aria-labelledby="t-visites">
     <h2 id="t-visites">Les visites sur le site</h2>
@@ -181,12 +225,13 @@ details.glossaire dd { margin: 0 0 4px; color: var(--muted); }
 
   <section class="bloc" aria-labelledby="t-bientot">
     <h2 id="t-bientot">Bientôt sur cette page</h2>
-    <p class="sous-titre">Les démos réservées et les résultats des publicités (LinkedIn, Google, Meta) apparaîtront ici dès le lancement des campagnes.</p>
+    <p class="sous-titre">Les résultats des publicités (LinkedIn, Google, Meta) apparaîtront ici dès le lancement des campagnes.</p>
   </section>
 
   <details class="glossaire bloc">
     <summary>Comprendre les termes</summary>
     <dl>
+      <dt>Demande de démo</dt><dd>Un formulaire envoyé depuis la page « Demander une démo ». Les demandes d'essai faites par Jonathan ne sont pas comptées.</dd>
       <dt>Visiteur</dt><dd>Une personne (un appareil) venue sur le site, comptée une fois sur la période.</dd>
       <dt>Visite</dt><dd>Un passage sur le site. Une même personne qui revient trois fois fait trois visites.</dd>
       <dt>Page vue</dt><dd>Chaque page ouverte pendant une visite.</dd>

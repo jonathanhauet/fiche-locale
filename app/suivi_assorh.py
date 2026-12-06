@@ -28,6 +28,7 @@ from .database import Base, obtenir_session
 
 EMPREINTE_JETON = "497273561af644db159d759ef7ae2371e2b76961cf27ba299431acc43c4dede5"
 EMPREINTE_CLE = "075defcf40c8f0ba3ba7c6d65088fe459882c1069119de861bee293be8725823"
+EMPREINTE_CLE_DEMOS = "cb9375b13419087e57320ddb94d2a8d9cfc4bc67d4a8dcdf7b1b9635dadd2fa7"   # cle de l'etape « Call API » du workflow Softr DEMO #01
 
 ENTETES = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 THEMES = ("Configuration", "Site", "Contenus", "Publicité", "Prospection", "Témoignages", "Resofit", "Organisation")
@@ -100,6 +101,22 @@ class DemandePubSuiviAssoRH(Base):
     faite = Column(Boolean, default=False)
     faite_le = Column(DateTime, nullable=True)
     cree_le = Column(DateTime, default=datetime.utcnow)
+
+
+class DemandeDemoAssoRH(Base):
+    """Une demande de démo envoyée sur assorh.fr/demo, signalée par le workflow Softr « DEMO #01 » (étape Call API).
+    Aucune donnée personnelle : ni nom, ni e-mail, ni téléphone, ni nom d'association. Seulement la date, la provenance (utm)
+    et le secteur, pour compter les demandes sur la page de Franck (demande de Jonathan, 06/12/2026)."""
+    __tablename__ = "suivi_assorh_demandes_demo"
+
+    id = Column(Integer, primary_key=True)
+    recu_le = Column(DateTime, default=datetime.utcnow, index=True)
+    date_envoi = Column(String, default="")          # champ « date » envoyé par le formulaire (sert à ignorer un doublon)
+    source = Column(String, default="")
+    medium = Column(String, default="")
+    campagne = Column(String, default="")
+    secteur = Column(String, default="")
+    test = Column(Boolean, default=False)            # demande d'essai (« test » dans le nom de l'association) : jamais comptée
 
 
 # ---------- outils
@@ -195,6 +212,7 @@ def page_frequentation(jeton: str, request: Request, db: Session = Depends(obten
     relance = frequentation_assorh.relancer_si_perime(db)
     return _templates.TemplateResponse(request, "suivi_assorh_frequentation.html", {
         "jeton": jeton, "onglet": "frequentation", "v": frequentation_assorh.vue(donnees), "chargement": relance and not donnees,
+        "demos": demandes_demo_pour_page(db),
     }, headers=ENTETES)
 
 
@@ -407,6 +425,130 @@ async def api_marquer_demande(demande_id: int, request: Request, db: Session = D
     demande.faite_le = datetime.utcnow() if demande.faite else None
     db.commit()
     return JSONResponse({"ok": True, "demande": _demande_json(demande)}, headers=ENTETES)
+
+
+# ---------- demandes de démo : signalées par Softr, comptées sur l'onglet « Fréquentation du site »
+
+MAX_DEMOS_PAR_HEURE = 60
+TEST_ASSOCIATION = re.compile(r"\btest", re.IGNORECASE)
+ORIGINES = (
+    (("linkedin", "lnkd"), "LinkedIn"),
+    (("facebook", "instagram", "meta", "fb", "ig"), "Facebook / Instagram"),
+    (("google", "adwords", "gads"), "Google"),
+    (("brevo", "newsletter", "email", "e-mail", "mail"), "E-mail"),
+)
+PAYANT = ("cpc", "ppc", "paid", "paid_social", "paidsocial", "ads", "ad", "pub", "sponsored")
+
+
+def _texte_court(valeur, taille: int = 120) -> str:
+    return re.sub(r"\s+", " ", str(valeur or "")).strip()[:taille]
+
+
+def _utm_de_la_page(page: str) -> dict:
+    from urllib.parse import parse_qs, urlsplit
+    try:
+        requete = parse_qs(urlsplit(page or "").query)
+    except ValueError:
+        return {}
+    return {cle: (requete.get(cle) or [""])[0] for cle in ("utm_source", "utm_medium", "utm_campaign")}
+
+
+def origine_demande(source: str, medium: str) -> str:
+    """Libellé lisible par Franck : « LinkedIn (pub) », « Google », « Sans lien de suivi »…"""
+    src, med = (source or "").strip().lower(), (medium or "").strip().lower()
+    if not src:
+        return "Sans lien de suivi"
+    morceaux = set(re.split(r"[^a-z0-9]+", src))
+    nom = next((libelle for mots, libelle in ORIGINES if any(m in morceaux or (len(m) > 3 and m in src) for m in mots)), src[:40].capitalize())
+    return f"{nom} (pub)" if med in PAYANT or med.startswith("paid") else nom
+
+
+@routeur.post("/api/assorh/demandes-demo")
+async def api_recevoir_demande_demo(request: Request, db: Session = Depends(obtenir_session)):
+    """Appelée par le workflow Softr DEMO #01 à chaque demande. En-tête X-Cle-Demos. Corps JSON (ou formulaire) :
+    date, secteur, utm_source, utm_medium, utm_campaign, page (adresse complète, dont on lit les utm s'ils manquent),
+    association (sert uniquement à repérer une demande d'essai, jamais gardée). Tout autre champ est ignoré."""
+    if not _correspond(request.headers.get("x-cle-demos", ""), EMPREINTE_CLE_DEMOS):
+        return _refus()
+    try:
+        corps = await request.json()
+    except ValueError:
+        try:
+            corps = dict(await request.form())
+        except Exception:
+            corps = {}
+    if not isinstance(corps, dict):
+        corps = {}
+    une_heure = datetime.utcnow() - timedelta(hours=1)
+    if db.query(DemandeDemoAssoRH).filter(DemandeDemoAssoRH.recu_le >= une_heure).count() >= MAX_DEMOS_PAR_HEURE:
+        return JSONResponse({"ok": False, "erreur": "trop de demandes"}, status_code=429, headers=ENTETES)
+    utm = _utm_de_la_page(str(corps.get("page") or ""))
+    champ = lambda cle: _texte_court(corps.get(cle) or utm.get(cle))
+    date_envoi = _texte_court(corps.get("date"), 40)
+    source, medium, campagne = champ("utm_source"), champ("utm_medium"), champ("utm_campaign")
+    if date_envoi and db.query(DemandeDemoAssoRH).filter_by(date_envoi=date_envoi, source=source).first():
+        return JSONResponse({"ok": True, "doublon": True}, headers=ENTETES)
+    demande = DemandeDemoAssoRH(date_envoi=date_envoi, source=source, medium=medium, campagne=campagne,
+                                secteur=_texte_court(corps.get("secteur"), 60),
+                                test=bool(TEST_ASSOCIATION.search(str(corps.get("association") or ""))))
+    db.add(demande)
+    db.commit()
+    return JSONResponse({"ok": True, "id": demande.id, "test": demande.test}, headers=ENTETES)
+
+
+@routeur.get("/api/assorh/demandes-demo")
+def api_lister_demandes_demo(request: Request, db: Session = Depends(obtenir_session)):
+    """Pour Jonathan (X-Cle) : toutes les demandes reçues, essais compris."""
+    if not _cle_valide(request):
+        return _refus()
+    return JSONResponse({"demandes": [{"id": d.id, "recu_le": d.recu_le.isoformat() if d.recu_le else "", "date": d.date_envoi,
+                                       "source": d.source, "medium": d.medium, "campagne": d.campagne, "secteur": d.secteur,
+                                       "origine": origine_demande(d.source, d.medium), "test": d.test}
+                                      for d in db.query(DemandeDemoAssoRH).order_by(DemandeDemoAssoRH.recu_le.desc()).all()]}, headers=ENTETES)
+
+
+@routeur.post("/api/assorh/demandes-demo/{demande_id}")
+async def api_marquer_demande_demo(demande_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """Pour Jonathan (X-Cle) : {"test": true} écarte une demande d'essai du compteur (false pour la remettre)."""
+    if not _cle_valide(request):
+        return _refus()
+    try:
+        corps = await request.json()
+    except ValueError:
+        corps = {}
+    demande = db.get(DemandeDemoAssoRH, demande_id)
+    if not demande:
+        return JSONResponse({"erreur": "demande introuvable"}, status_code=404, headers=ENTETES)
+    demande.test = bool(corps.get("test", True)) if isinstance(corps, dict) else True
+    db.commit()
+    return JSONResponse({"ok": True, "test": demande.test}, headers=ENTETES)
+
+
+def demandes_demo_pour_page(db: Session, maintenant: datetime = None) -> dict:
+    """Bloc « Demandes de démo » de l'onglet Fréquentation : 28 derniers jours, 28 d'avant, total, provenance, secteurs."""
+    maintenant = maintenant or datetime.utcnow()
+    debut, debut_prec = maintenant - timedelta(days=28), maintenant - timedelta(days=56)
+    toutes = db.query(DemandeDemoAssoRH).filter(DemandeDemoAssoRH.test.is_(False)).order_by(DemandeDemoAssoRH.recu_le).all()
+    recentes = [d for d in toutes if d.recu_le and d.recu_le >= debut]
+    precedentes = [d for d in toutes if d.recu_le and debut_prec <= d.recu_le < debut]
+
+    def repartition(liste, nommer):
+        compte = defaultdict(int)
+        for d in liste:
+            compte[nommer(d)] += 1
+        maxi = max(compte.values(), default=0) or 1
+        return [{"nom": nom, "valeur": n, "largeur": max(2, round(100 * n / maxi))}
+                for nom, n in sorted(compte.items(), key=lambda x: (-x[1], x[0]))]
+
+    paris = lambda quand: (quand + timedelta(hours=1)).date().isoformat()          # heure d'hiver : suffit pour un jour
+    derniere = toutes[-1].recu_le if toutes else None
+    return {
+        "nb": len(recentes), "nb_prec": len(precedentes), "total": len(toutes),
+        "evo": frequentation_assorh.evolution(len(recentes), len(precedentes)) if precedentes or recentes else None,
+        "derniere": libelle_jour(paris(derniere)) if derniere else "",
+        "origines": repartition(recentes, lambda d: origine_demande(d.source, d.medium)),
+        "secteurs": repartition([d for d in recentes if d.secteur], lambda d: d.secteur.capitalize()),
+    }
 
 
 @routeur.post("/api/assorh/frequentation/rafraichir")
