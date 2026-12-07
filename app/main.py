@@ -85,6 +85,7 @@ from . import (
     instagram_engagement,
     instagram_oauth,
     instagram_publish,
+    video_instagram,
     linkedin_oauth,
     linkedin_publish,
     meta_engagement,
@@ -16742,7 +16743,8 @@ async def publication_multi_publier(client_id: int, request: Request, db: Sessio
                     ))
                     db.commit()
                 elif video_url_partagee:
-                    instagram_publish.publier_reel(client.token_instagram, client.instagram_id_meta, video_url_partagee, texte, couverture_url=couverture_url_partagee)
+                    instagram_publish.publier_reel(client.token_instagram, client.instagram_id_meta, video_url_partagee, texte, couverture_url=couverture_url_partagee,
+                                                       convertir=video_instagram.copie_conforme)
                     _journaliser_publication_meta(db, models.PostInstagramProgramme, client.id, texte, None, video_url=video_url_partagee, couverture_url=couverture_url_partagee)
                 else:
                     instagram_publish.publier_medias(

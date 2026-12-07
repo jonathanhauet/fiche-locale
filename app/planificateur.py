@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from . import (
     claude_generation, google_business, google_location, google_oauth, google_publish,
     google_reviews, instagram_oauth, instagram_publish, linkedin_publish, meta_publish, models,
-    notifications, rapport_donnees, veille_actualite, whatsapp_business, wordpress_publish,
+    notifications, rapport_donnees, veille_actualite, video_instagram, whatsapp_business, wordpress_publish,
 )
 from .database import SessionLocal
 
@@ -912,7 +912,8 @@ def publier_posts_instagram_programmes():
                 if not post.client.instagram_id_meta or not post.client.token_instagram:
                     raise RuntimeError("Ce client n'a plus de compte Instagram associe.")
                 if post.video_url:
-                    instagram_publish.publier_reel(post.client.token_instagram, post.client.instagram_id_meta, post.video_url, post.texte, couverture_url=post.couverture_url)
+                    instagram_publish.publier_reel(post.client.token_instagram, post.client.instagram_id_meta, post.video_url, post.texte, couverture_url=post.couverture_url,
+                                                   convertir=video_instagram.copie_conforme)
                 elif post.image_url:
                     instagram_publish.publier_medias(
                         post.client.token_instagram, post.client.instagram_id_meta,

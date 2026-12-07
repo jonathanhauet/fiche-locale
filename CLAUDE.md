@@ -47,6 +47,8 @@ Jonathan travaille sur son PC fixe, son portable et claude.ai/code. Dépôt priv
 
 - **Montage vidéo, 4 ajouts (05/12/2026)** : « Nettoyer le son » (`filtre_nettoyage` dans montage_parole : afftdn calé sur le bruit mesuré, sert aussi à détecter les silences ; ne retire pas l'écho d'une pièce, un service payant serait à chiffrer avant toute décision) ; vidéos de Jonathan en plans de coupe, sans leur son (`montage_editeur.ajouter_video`, 30 s et 300 Mo au maximum) ; place et taille des sous-titres (`POSITIONS_SOUS_TITRES`, `TAILLES_SOUS_TITRES`, repris par l'aperçu de l'éditeur) ; plusieurs prises envoyées ensemble et assemblées avant le montage (`assembler_prises`, 12 au maximum). Test : `test_montage_prises_son.py`.
 
+- **Reel refusé par Instagram (incident Bulders du 05/12/2026)** : fichier pourtant conforme, refus sans détail (statut ERROR). `publier_reel` réessaie (identique), puis envoie une copie réencodée aux normes strictes (`app/video_instagram.py`), puis sans la couverture ; rien ne part en double (le refus arrive avant la publication). Test : `test_reel_refuse.py`.
+
 ## Tests
 Les tests ne sont **pas** dans ce dépôt : ils sont dans `tests_plateforme/` du dépôt racine jonathanhauet/cc-fiche-locale (dossier `CC Fiche Locale`, dont ce projet est le sous-dossier `plateforme_web`).
 - Sur le PC : depuis `tests_plateforme/`, `python suite_ciblee.py "message" fichier1 fichier2…` (tests concernés + fumée, puis commit et push si tout passe). `TOUT=1` pour les gros changements. Ne jamais modifier un fichier suivi pendant qu'une suite tourne.

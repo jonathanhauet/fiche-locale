@@ -24,7 +24,7 @@ ATTENTE_PUBLICATION_SECONDES = 5
 # Instagram telecharge lui-meme l'image ou la video depuis notre hebergement : il echoue parfois ponctuellement (« Media download has failed »,
 # code 2207052, ou « Timeout », 2207003), alors que le fichier est bien en ligne. On reessaie apres ces pauses (en secondes) avant d'abandonner.
 ATTENTES_TELECHARGEMENT = (10, 30, 60)
-# Instagram refuse parfois une video pendant son traitement (statut ERROR) sans raison durable : une story est retentee avec un conteneur neuf.
+# Instagram refuse parfois une video pendant son traitement (statut ERROR) sans raison durable : story et Reel sont retentes avec un conteneur neuf.
 ESSAIS_VIDEO_STORY = 2
 PAUSE_VIDEO_REFUSEE_SECONDES = 30
 
@@ -138,7 +138,17 @@ def publier_medias(token_instagram: str, instagram_id: str, image_urls: list[str
     return publier_photo(token_instagram, instagram_id, image_urls[0], caption)
 
 
-def publier_reel(token_instagram: str, instagram_id: str, video_url: str, caption: str = "", couverture_url: str = None) -> dict:
+def _conteneur_reel(token_instagram: str, instagram_id: str, video_url: str, caption: str, couverture_url: str) -> str:
+    """Conteneur Reel ; si Instagram refuse la couverture des la creation, il est cree sans elle."""
+    donnees = {"media_type": "REELS", "video_url": video_url, "caption": caption, "access_token": token_instagram}
+    if couverture_url:
+        reponse = requests.post(f"{URL_GRAPH}/{instagram_id}/media", data={**donnees, "cover_url": couverture_url}, timeout=30)
+        if reponse.status_code == 200:
+            return reponse.json()["id"]
+    return _creer_conteneur(instagram_id, donnees, "du conteneur Reel Instagram")
+
+
+def publier_reel(token_instagram: str, instagram_id: str, video_url: str, caption: str = "", couverture_url: str = None, convertir=None) -> dict:
     """
     Publie une video en Reel (media_type=REELS - toute nouvelle video postee
     via l'API rejoint desormais les Reels, il n'y a plus de "video de feed"
@@ -148,24 +158,36 @@ def publier_reel(token_instagram: str, instagram_id: str, video_url: str, captio
     couverture_url : image de couverture du Reel (fil et grille du profil, voir
     couverture_video.py) ; sans elle Instagram prend la 1re image de la video.
     Si Instagram la refuse, le Reel repart sans elle plutot que d'echouer.
-    """
-    donnees = {"media_type": "REELS", "video_url": video_url, "caption": caption, "access_token": token_instagram}
-    conteneur_id = None
-    if couverture_url:
-        reponse_conteneur = requests.post(f"{URL_GRAPH}/{instagram_id}/media", data={**donnees, "cover_url": couverture_url}, timeout=30)
-        if reponse_conteneur.status_code == 200:
-            conteneur_id = reponse_conteneur.json()["id"]
-    if conteneur_id is None:
-        conteneur_id = _creer_conteneur(instagram_id, donnees, "du conteneur Reel Instagram")
 
-    _attendre_conteneur_pret(
-        instagram_id, conteneur_id, token_instagram,
-        tentatives=TENTATIVES_MAX_CONTENEUR_VIDEO, attente_secondes=ATTENTE_CONTENEUR_VIDEO_SECONDES,
-    )
-    # Deja attendu ci-dessus (avec le delai video) : publie directement plutot
-    # que de passer par _publier_conteneur, qui rattendrait inutilement avec
-    # le delai court prevu pour une image.
-    return _media_publish(token_instagram, instagram_id, conteneur_id, "du Reel Instagram")
+    Refus pendant le traitement (statut ERROR, rien n'est publie) : 1) second essai identique, 2) copie de la video aux normes
+    strictes (convertir(video_url) -> adresse de la copie, voir video_instagram.py), 3) sans la couverture. Au-dela, l'erreur remonte.
+    """
+    essais = ["identique", "identique"] + (["copie"] if convertir else []) + (["sans_couverture"] if couverture_url else [])
+    url, couverture, refus = video_url, couverture_url, None
+    for rang, essai in enumerate(essais):
+        if essai == "copie":
+            try:
+                url = convertir(video_url)
+            except Exception:
+                continue        # copie impossible : l'essai suivant garde la video d'origine
+        elif essai == "sans_couverture":
+            couverture = None
+        if rang:
+            time.sleep(PAUSE_VIDEO_REFUSEE_SECONDES)
+        conteneur_id = _conteneur_reel(token_instagram, instagram_id, url, caption, couverture)
+        try:
+            _attendre_conteneur_pret(
+                instagram_id, conteneur_id, token_instagram,
+                tentatives=TENTATIVES_MAX_CONTENEUR_VIDEO, attente_secondes=ATTENTE_CONTENEUR_VIDEO_SECONDES,
+            )
+        except ConteneurRefuse as erreur:
+            refus = erreur
+            continue
+        # Deja attendu ci-dessus (avec le delai video) : publie directement plutot
+        # que de passer par _publier_conteneur, qui rattendrait inutilement avec
+        # le delai court prevu pour une image.
+        return _media_publish(token_instagram, instagram_id, conteneur_id, "du Reel Instagram")
+    raise refus
 
 
 def publier_photo(token_instagram: str, instagram_id: str, image_url: str, caption: str = "") -> dict:
