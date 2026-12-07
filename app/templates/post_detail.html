@@ -77,7 +77,7 @@
     <label>
       Statut
       <select name="statut">
-        {% for valeur in ["BROUILLON", "A_PUBLIER", "IGNORE", "PUBLIE_LIVE", "PUBLIE_REJECTED", "ECHEC_PUBLICATION", "SUPPRIME"] %}
+        {% for valeur in ["BROUILLON", "A_PUBLIER", "EN_PAUSE", "IGNORE", "PUBLIE_LIVE", "PUBLIE_REJECTED", "ECHEC_PUBLICATION", "SUPPRIME"] %}
         <option value="{{ valeur }}" {% if post.statut == valeur %}selected{% endif %}>{{ valeur }}</option>
         {% endfor %}
       </select>

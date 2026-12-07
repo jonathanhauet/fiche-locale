@@ -12,7 +12,7 @@
 
 {% if linkedin_alerte %}<div class="sp-alerte"><strong>La connexion LinkedIn de {{ profil_linkedin }} {{ "a expiré" if linkedin_expiree else "expire" }} le {{ linkedin_expire }}.</strong> Reconnecte-la dans <a href="/linkedin/comptes">les profils LinkedIn</a>, sinon les publications prévues après cette date ne partiront pas sur LinkedIn.</div>{% endif %}
 
-{% for r, nom_reseau in noms.items() %}{% if not connectes[r] and r != "linkedin" %}
+{% for r, nom_reseau in noms.items() %}{% if not connectes[r] and r in ("instagram", "facebook") %}
 <div class="sp-alerte"><strong>{{ nom_reseau }} n'est pas connecté pour ce client.</strong> Tu peux préparer, mais rien ne se programme sur {{ nom_reseau }} tant que le compte n'est pas connecté (depuis sa <a href="/clients/{{ client.id }}">fiche</a>).</div>
 {% endif %}{% endfor %}
 
@@ -31,8 +31,15 @@
     {% for jour in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}<label class="sp-jour"><input type="checkbox" name="sp-jour" value="{{ loop.index0 }}" {% if loop.index0 in (1, 4) %}checked{% endif %}><span>{{ jour }}</span></label>{% endfor %}
   </fieldset>
   <fieldset class="sp-choix"><legend>Sur quels réseaux ?</legend>
-    {% for r, nom_reseau in noms.items() %}{% if r != "linkedin" or connectes.linkedin %}<label class="sp-jour"><input type="checkbox" name="sp-reseau" value="{{ r }}" {% if connectes[r] or (r != "linkedin" and not (connectes.instagram or connectes.facebook)) %}checked{% endif %}><span>{{ nom_reseau }}</span></label>{% endif %}{% endfor %}
+    {% for r, nom_reseau in noms.items() %}{% if r in ("instagram", "facebook") or connectes[r] %}<label class="sp-jour"><input type="checkbox" name="sp-reseau" value="{{ r }}" {% if (connectes[r] and not (r == "google" and google_couvert)) or (r in ("instagram", "facebook") and not (connectes.instagram or connectes.facebook or connectes.google)) %}checked{% endif %}><span>{{ nom_reseau }}</span></label>{% endif %}{% endfor %}
   </fieldset>
+  {% if connectes.google %}
+  {% if google_nb %}<p class="texte-discret">Google : {{ google_nb }} post{{ "s" if google_nb > 1 }} déjà programmé{{ "s" if google_nb > 1 }} jusqu'au {{ google_jusquau }}.{% if google_couvert %} Google n'est donc pas coché : coche-le pour en ajouter.{% endif %}</p>{% endif %}
+  <div class="sp-formulaire" id="sp-google-ligne">
+    <label>Bouton du post Google <select id="sp-bouton">{% for valeur, libelle in boutons_google.items() %}<option value="{{ valeur }}">{{ libelle }}</option>{% endfor %}</select></label>
+    <label id="sp-url-ligne" hidden>Adresse du bouton <input type="url" id="sp-url" value="{{ client.site_web or '' }}" placeholder="https://…"></label>
+  </div>
+  {% else %}<p class="texte-discret">Google : aucune fiche n'est reliée à ce client.</p>{% endif %}
   <p class="texte-discret">{% if connectes.linkedin %}LinkedIn : publié sur le profil de {{ profil_linkedin }}, avec son propre texte{% if linkedin_expire %} (connexion valable jusqu'au {{ linkedin_expire }}){% endif %}.{% else %}LinkedIn : pour l'ajouter ici, relie d'abord un <a href="/linkedin/comptes">profil LinkedIn</a> à ce client.{% endif %}</p>
   <div class="sp-formulaire">
     <label>Texte Instagram / Facebook <select id="sp-adapter"><option value="">Le même sur les deux réseaux</option><option value="1">Adapté à chaque réseau</option></select></label>
@@ -55,7 +62,9 @@
   <p class="sp-formulaire"><label>Affiche de marque sur les publications à relire
       <select id="sp-tout-fond"><option value="clair">Fond clair</option><option value="plein">Fond couleur de la marque</option><option value="alterner" selected>En alternant les deux</option></select></label>
     <button type="button" class="bouton-secondaire" id="sp-tout-affiche">🪧 Mettre en affiche</button></p>{% endif %}
-  {% if connectes.linkedin and sans_linkedin %}<p><button type="button" class="bouton-secondaire" id="sp-tout-linkedin">💼 Ajouter LinkedIn aux publications ({{ sans_linkedin }})</button>
+  {% if connectes.google and sans_google %}<p><button type="button" class="bouton-secondaire" data-tout-reseau="google">📍 Ajouter Google aux publications ({{ sans_google }})</button>
+    {% if google_sur_programmees %}<br><span class="texte-discret">Sur les publications déjà programmées, Google attend que tu le valides, une par une ; les autres réseaux ne changent pas.</span>{% endif %}</p>{% endif %}
+  {% if connectes.linkedin and sans_linkedin %}<p><button type="button" class="bouton-secondaire" id="sp-tout-linkedin" data-tout-reseau="linkedin">💼 Ajouter LinkedIn aux publications ({{ sans_linkedin }})</button>
     {% if linkedin_sur_programmees %}<br><span class="texte-discret">Sur les publications déjà programmées, LinkedIn attend que tu le valides, une par une ; Instagram et Facebook ne changent pas.</span>{% endif %}</p>{% endif %}
   {% if nb_serie > 1 %}<p><button type="button" class="bouton-secondaire" id="sp-tout-supprimer" data-nb="{{ nb_serie }}">🗑️ Tout supprimer ({{ nb_serie }})</button></p>{% endif %}
   <p class="sp-info" id="sp-etat-tout"></p>
@@ -71,17 +80,17 @@
       <p class="sp-extrait">{{ c.texte }}</p>
       <p class="sp-message" hidden></p>
       <div class="sp-actions">
-        {% for r, i in c.ids.items() %}<a class="bouton-secondaire bouton-mini" href="/publication-multi/{{ r }}/{{ i }}/modifier">Modifier ({{ noms[r] }})</a>{% endfor %}
+        {% for r, i in c.ids.items() %}<a class="bouton-secondaire bouton-mini" href="{{ '/posts/%d'|format(i) if r == 'google' else '/publication-multi/%s/%d/modifier'|format(r, i) }}">Modifier ({{ noms[r] }})</a>{% endfor %}
         <button type="button" class="bouton-secondaire bouton-mini" data-action="supprimer-autre">Supprimer</button>
       </div>
     </article>
     {% else %}
     {% set p = c.pub %}
-    <article class="sp-carte sp-{{ c.etat|lower }}" id="pub-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ c.etat }}" data-affiche='{{ c.affiche|tojson }}'{% if c.peut_linkedin %} data-peut-linkedin{% endif %}>
+    <article class="sp-carte sp-{{ c.etat|lower }}" id="pub-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ c.etat }}" data-affiche='{{ c.affiche|tojson }}'{% if c.peut_linkedin %} data-peut-linkedin{% endif %}{% if c.peut_google %} data-peut-google{% endif %}>
       <div class="sp-visuel">{% if p.photo_url or p.image_url or c.affiche %}<img src="/studio-posts/post/{{ p.id }}/image.jpg?v={{ c.version }}" alt="Image du {{ date_lisible(c.publier_le) }}" loading="lazy">{% else %}<span>Sans image</span>{% endif %}</div>
       <p class="sp-quand">{{ date_lisible(c.publier_le)|capitalize }}</p>
-      <p><span class="sp-badge">{{ "LinkedIn à valider" if c.a_valider else etats[c.etat] }}</span> <span class="texte-discret">{{ p.sujet }}</span></p>
-      {% if c.a_valider %}<p class="sp-demande">Relis le texte LinkedIn puis valide-le. Instagram et Facebook restent programmés à l'heure prévue.</p>{% endif %}
+      <p><span class="sp-badge">{{ c.a_valider_noms ~ " à valider" if c.a_valider else etats[c.etat] }}</span> <span class="texte-discret">{{ p.sujet }}</span></p>
+      {% if c.a_valider %}<p class="sp-demande">Relis le texte {{ c.a_valider_noms }} puis valide-le. {{ "Instagram et Facebook restent programmés" if c.a_valider_noms == "LinkedIn" else "Le reste de la publication reste programmé" }} à l'heure prévue.</p>{% endif %}
       {% if p.demande %}<p class="sp-demande"><strong>Le client demande :</strong> {{ p.demande }}</p>{% endif %}
       {% if c.erreur %}<p class="sp-message">{{ c.erreur }}</p>{% endif %}
       {% if c.mots and c.etat != "PUBLIEE" %}<p class="sp-demande">Mot à vérifier : « {{ c.mots|join(" », « ") }} ».</p>{% endif %}
@@ -89,17 +98,22 @@
       {% if c.etat == "PUBLIEE" %}
       <p class="sp-extrait">{{ p.texte }}</p>
       {% else %}
-      {% set avec_li = "linkedin" in c.reseaux %}{% set avec_meta = "instagram" in c.reseaux or "facebook" in c.reseaux %}
-      {% if avec_meta or not avec_li %}<label class="sp-champ">{{ "Texte Instagram" if p.texte_facebook else "Texte Instagram et Facebook" if avec_li else "Texte" }} <textarea name="texte" rows="8" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
+      {% set avec_li = "linkedin" in c.reseaux %}{% set avec_g = "google" in c.reseaux %}{% set avec_meta = "instagram" in c.reseaux or "facebook" in c.reseaux %}
+      {% if avec_meta or not (avec_li or avec_g) %}<label class="sp-champ">{{ "Texte Instagram" if p.texte_facebook else "Texte Instagram et Facebook" if (avec_li or avec_g) and "instagram" in c.reseaux and "facebook" in c.reseaux else "Texte " ~ ("Instagram" if "instagram" in c.reseaux else "Facebook") if (avec_li or avec_g) else "Texte" }} <textarea name="texte" rows="8" maxlength="{{ max_texte }}">{{ p.texte }}</textarea></label>
       {% if p.texte_facebook %}<label class="sp-champ">Texte Facebook <textarea name="texte_facebook" rows="6" maxlength="{{ max_texte }}">{{ p.texte_facebook }}</textarea></label>{% endif %}{% endif %}
+      {% if avec_g %}<label class="sp-champ">Texte Google <textarea name="texte_google" rows="8" maxlength="{{ max_google }}">{{ p.texte_google }}</textarea></label>
+      {% if c.contact_google %}<p class="sp-demande">Google refuse les numéros de téléphone, liens et e-mails dans le texte : ils seront retirés à l'envoi.</p>{% endif %}
+      <p><button type="button" class="bouton-secondaire bouton-mini" data-action="rediger-google">✨ Réécrire pour Google</button></p>
+      <label class="sp-champ">Bouton Google <select name="bouton_google">{% for valeur, libelle in boutons_google.items() %}<option value="{{ valeur }}" {% if valeur == p.bouton_google %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
+      <label class="sp-champ sp-url-google" {% if p.bouton_google in ("", "CALL") %}hidden{% endif %}>Adresse du bouton <input type="url" name="url_google" value="{{ p.url_google or client.site_web or '' }}" placeholder="https://…"></label>{% endif %}
       {% if avec_li %}<label class="sp-champ">Texte LinkedIn <textarea name="texte_linkedin" rows="8" maxlength="{{ max_linkedin }}">{{ p.texte_linkedin or p.texte }}</textarea></label>
-      <p><button type="button" class="bouton-secondaire bouton-mini" data-action="linkedin-rediger">✨ Réécrire pour LinkedIn</button></p>{% endif %}
+      <p><button type="button" class="bouton-secondaire bouton-mini" data-action="rediger-linkedin">✨ Réécrire pour LinkedIn</button></p>{% endif %}
       <label class="sp-champ">Date et heure <input type="datetime-local" name="quand" value="{{ c.publier_le.strftime('%Y-%m-%dT%H:%M') }}"></label>
       <label class="sp-champ">Format de l'image <select name="format">{% for valeur, libelle in formats.items() %}<option value="{{ valeur }}" {% if valeur == c.format %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
-      <p class="sp-reseaux">{% for r, nom_reseau in noms.items() %}{% if r != "linkedin" or connectes.linkedin or r in c.reseaux %}<label><input type="checkbox" name="reseaux" value="{{ r }}" {% if r in c.reseaux %}checked{% endif %}> {{ nom_reseau }}</label>{% endif %}{% endfor %}</p>
+      <p class="sp-reseaux">{% for r, nom_reseau in noms.items() %}{% if r in ("instagram", "facebook") or connectes[r] or r in c.reseaux %}<label><input type="checkbox" name="reseaux" value="{{ r }}" {% if r in c.reseaux %}checked{% endif %}> {{ nom_reseau }}</label>{% endif %}{% endfor %}</p>
       <p class="sp-info" data-role="enregistre"></p>
       <div class="sp-actions">
-        {% if c.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if c.etat == "BROUILLON" else "✅ Valider LinkedIn" if c.a_valider else "Reprogrammer" }}</button>{% endif %}
+        {% if c.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if c.etat == "BROUILLON" else "✅ Valider " ~ c.a_valider_noms if c.a_valider else "Reprogrammer" }}</button>{% endif %}
         {% if c.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
         <button type="button" class="bouton-secondaire bouton-mini" data-action="affiche">🪧 Affiche de marque</button>
         <button type="button" class="bouton-secondaire bouton-mini" data-action="photos">🖼️ Changer la photo</button>
@@ -166,6 +180,7 @@
   .sp-dialogue textarea{width:100%}
   .sp-dialogue-boutons{position:sticky;bottom:-1rem;background:var(--carte);padding:.7rem 0}
   .sp-champ select{width:100%}
+  .sp-champ[hidden],#sp-google-ligne[hidden]{display:none}
   .sp-alerte{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.7rem .9rem;margin:.6rem 0;line-height:1.45}
   .sp-alerte a{color:#5c4300;text-decoration:underline}
   .sp-etape{margin:1.6rem 0;padding-top:1rem;border-top:1px solid var(--carte-bordure)}
@@ -264,15 +279,25 @@
     preparer.disabled = !n || n > MAX_PUBLICATIONS;
     preparer.textContent = !n ? "Choisis au moins un jour" : n > MAX_PUBLICATIONS ? n + " publications : " + MAX_PUBLICATIONS + " au plus à la fois" : "✨ Préparer " + n + " publication" + (n > 1 ? "s" : "");
     el("sp-sans-personne-ligne").hidden = el("sp-images").value !== "ia";
+    const google = document.querySelector("[name=sp-reseau][value=google]"), ligne = el("sp-google-ligne");
+    if (ligne) {
+      ligne.hidden = !google.checked;
+      el("sp-url-ligne").hidden = ["", "CALL"].includes(el("sp-bouton").value);
+    }
   }
   ["sp-depart", "sp-duree", "sp-heure", "sp-images"].forEach((id) => el(id).addEventListener("change", compter));
-  tous("[name=sp-jour]").forEach((c) => c.addEventListener("change", compter));
+  tous("[name=sp-jour], [name=sp-reseau]").forEach((c) => c.addEventListener("change", compter));
+  if (el("sp-bouton")) el("sp-bouton").addEventListener("change", compter);
   compter();
 
   preparer.addEventListener("click", async () => {
     const dates = datesChoisies(), zone = el("sp-etat-preparer");
     const reglages = { reseaux: tous("[name=sp-reseau]:checked").map((c) => c.value), adapter: !!el("sp-adapter").value,
                        images: el("sp-images").value, format: el("sp-format").value, consignes: el("sp-consignes").value };
+    if (el("sp-bouton")) {
+      reglages.bouton_google = el("sp-bouton").value;
+      reglages.url_google = ["", "CALL"].includes(reglages.bouton_google) ? "" : el("sp-url").value.trim();
+    }
     const miseEnPage = el("sp-affiche").value;
     const sansPersonne = el("sp-sans-personne").checked;
     preparer.disabled = true;
@@ -403,21 +428,26 @@
 
   tous(".sp-carte[data-id]").forEach((carte) => {
     const id = carte.dataset.id, message = carte.querySelector("[data-role=message]");
-    tous("textarea, input[name=quand], input[name=reseaux], select[name=format]", carte).forEach((champ) => champ.addEventListener("change", async () => {
-      const avecLinkedin = !!carte.querySelector("[name=texte_linkedin]");
-      // LinkedIn coche : l'IA ecrit son texte ; coche ou decoche, la carte se redessine avec les bons champs
-      if (champ.name === "reseaux" && champ.value === "linkedin" && champ.checked && !avecLinkedin) return ajouterLinkedin(carte, champ);
-      const corps = champ.name === "reseaux" ? { reseaux: tous("[name=reseaux]:checked", carte).map((c) => c.value) } : { [champ.name]: champ.value };
+    tous("textarea, input[name=quand], input[name=reseaux], input[name=url_google], select[name=format], select[name=bouton_google]", carte).forEach((champ) => champ.addEventListener("change", async () => {
+      const aTextePropre = !!carte.querySelector("[name=texte_linkedin], [name=texte_google]");
+      // Google ou LinkedIn coche : l'IA ecrit son texte ; coche ou decoche, la carte se redessine avec les bons champs
+      if (champ.name === "reseaux" && champ.checked && RESEAUX_A_TEXTE[champ.value] && !carte.querySelector("[name=texte_" + champ.value + "]")) return ajouterReseau(carte, champ, champ.value);
+      let corps = champ.name === "reseaux" ? { reseaux: tous("[name=reseaux]:checked", carte).map((c) => c.value) } : { [champ.name]: champ.value };
+      if (champ.name === "bouton_google" || champ.name === "url_google") {      // le bouton et son adresse s'enregistrent ensemble
+        const bouton = carte.querySelector("[name=bouton_google]").value, avecAdresse = !["", "CALL"].includes(bouton);
+        carte.querySelector(".sp-url-google").hidden = !avecAdresse;
+        corps = { bouton_google: bouton, url_google: avecAdresse ? carte.querySelector("[name=url_google]").value.trim() : "" };
+      }
       const ok = await enregistrer(carte, corps);
       if (ok && champ.name === "format") montrerImage(carte);
-      if (ok && champ.name === "reseaux" && avecLinkedin) recharger("pub-" + id);
+      if (ok && champ.name === "reseaux" && aTextePropre) recharger("pub-" + id);
     }));
     tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
       const action = bouton.dataset.action, avant = bouton.textContent;
       if (action === "photos") return choisirPhoto(carte);
       if (action === "image-ia") return ouvrirIA(carte, bouton);
       if (action === "affiche") return ouvrirAffiche(carte);
-      if (action === "linkedin-rediger") return reecrireLinkedin(carte, bouton);
+      if (action.startsWith("rediger-")) return reecrire(carte, bouton, action.slice(8));
       if (action === "supprimer" && !confirm("Supprimer cette publication ?")) return;
       bouton.disabled = true; bouton.textContent = "…";
       message.hidden = true;
@@ -449,45 +479,44 @@
     image.src = "/studio-posts/post/" + carte.dataset.id + "/image.jpg?v=" + Date.now();
   }
 
-  // ---------- LinkedIn
-  const MESSAGE_PAUSE = "Texte LinkedIn écrit : relis-le, puis clique sur « Valider LinkedIn ».";
-  async function ajouterLinkedin(carte, caseCochee) {
-    const id = carte.dataset.id, info = carte.querySelector("[data-role=enregistre]"), message = carte.querySelector("[data-role=message]");
-    info.textContent = "L'IA écrit le texte LinkedIn…"; message.hidden = true; caseCochee.disabled = true;
+  // ---------- Google et LinkedIn : un texte propre a chacun
+  const RESEAUX_A_TEXTE = { google: "Google", linkedin: "LinkedIn" };
+  async function ajouterReseau(carte, caseCochee, reseau) {
+    const id = carte.dataset.id, nom = RESEAUX_A_TEXTE[reseau], info = carte.querySelector("[data-role=enregistre]"), message = carte.querySelector("[data-role=message]");
+    info.textContent = "L'IA écrit le texte " + nom + "…"; message.hidden = true; caseCochee.disabled = true;
     try {
       if (enCours[id]) await enCours[id];
-      const r = await envoyer("/studio-posts/post/" + id + "/linkedin", {});
-      if (r.en_pause) garder({ [id]: MESSAGE_PAUSE });
+      const r = await envoyer("/studio-posts/post/" + id + "/" + reseau, {});
+      if (r.en_pause) garder({ [id]: "Texte " + nom + " écrit : relis-le, puis clique sur « Valider " + nom + " »." });
       recharger("pub-" + id);
     } catch (e) {
       info.textContent = ""; message.textContent = e.message; message.hidden = false;
       caseCochee.checked = false; caseCochee.disabled = false;
     }
   }
-  async function reecrireLinkedin(carte, bouton) {
+  async function reecrire(carte, bouton, reseau) {
     const id = carte.dataset.id, message = carte.querySelector("[data-role=message]"), avant = bouton.textContent;
     bouton.disabled = true; bouton.textContent = "L'IA écrit…"; message.hidden = true;
     try {
       if (enCours[id]) await enCours[id];
-      const r = await envoyer("/studio-posts/post/" + id + "/linkedin", { rediger: true });
-      carte.querySelector("[name=texte_linkedin]").value = r.texte;
+      const r = await envoyer("/studio-posts/post/" + id + "/" + reseau, { rediger: true });
+      carte.querySelector("[name=texte_" + reseau + "]").value = r.texte;
       carte.querySelector("[data-role=enregistre]").textContent = "Enregistré ✓" + (r.mots.length ? " · mot à vérifier : « " + r.mots.join(" », « ") + " »" : "");
     } catch (e) { message.textContent = e.message; message.hidden = false; }
     bouton.disabled = false; bouton.textContent = avant;
   }
-  const toutLinkedin = el("sp-tout-linkedin");
-  if (toutLinkedin) toutLinkedin.addEventListener("click", async () => {
-    const cartes = tous(".sp-carte[data-peut-linkedin]"), zone = el("sp-etat-tout");
-    toutLinkedin.disabled = true;
+  tous("[data-tout-reseau]").forEach((boutonTout) => boutonTout.addEventListener("click", async () => {
+    const reseau = boutonTout.dataset.toutReseau, nom = RESEAUX_A_TEXTE[reseau], cartes = tous(".sp-carte[data-peut-" + reseau + "]"), zone = el("sp-etat-tout");
+    boutonTout.disabled = true;
     let faites = 0, souci = "";
     for (const carte of cartes) {
-      zone.textContent = "Textes LinkedIn… " + faites + " sur " + cartes.length + " (garde cette page ouverte)";
-      try { await envoyer("/studio-posts/post/" + carte.dataset.id + "/linkedin", {}); faites += 1; }
-      catch (e) { souci = "LinkedIn ajouté à " + faites + " sur " + cartes.length + ". " + e.message; break; }
+      zone.textContent = "Textes " + nom + "… " + faites + " sur " + cartes.length + " (garde cette page ouverte)";
+      try { await envoyer("/studio-posts/post/" + carte.dataset.id + "/" + reseau, {}); faites += 1; }
+      catch (e) { souci = nom + " ajouté à " + faites + " sur " + cartes.length + ". " + e.message; break; }
     }
     garder(souci ? { tout: souci } : {});
     recharger("publications");
-  });
+  }));
 
   // ---------- affiche de marque : une seule fenetre pour toutes les publications
   const dialogueAffiche = el("sp-affiche-dialogue"), champsAffiche = tous("[data-affiche]", dialogueAffiche);

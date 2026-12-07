@@ -66,6 +66,7 @@
               <span class="etiquette-statut etiquette-{{ post.statut|lower }}">
                 {% if post.statut == "A_PUBLIER" %}Programmé
                 {% elif post.statut == "BROUILLON" %}Brouillon
+                {% elif post.statut == "EN_PAUSE" %}En pause
                 {% elif post.statut == "ECHEC_PUBLICATION" %}Échec
                 {% elif post.statut == "PUBLIE_LIVE" %}Publié
                 {% elif post.statut == "IGNORE" %}Rejeté

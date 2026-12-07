@@ -3,7 +3,8 @@
 {% block titre %}Programmer une période — Fiche Locale{% endblock %}
 {% block contenu %}
 <h1>Programmer une période</h1>
-<p class="texte-discret">Un mois de publications Instagram, Facebook et LinkedIn d'un coup : choisis un client, l'IA prépare, tu relis tout sur une page et tu programmes.</p>
+<p class="texte-discret">Un mois de publications Google, Instagram, Facebook et LinkedIn d'un coup : choisis un client, l'IA prépare, tu relis tout sur une page et tu programmes.</p>
+<p class="sp-espaces">📍 Un seul texte Google pour toutes les fiches d'un groupe (GoldUnion…) : <a href="/mois-google">Mois de posts Google par espace</a></p>
 
 <div class="sp-outils">
   {% if espaces %}
@@ -21,7 +22,7 @@
   {% for l in lignes %}
   <li data-nom="{{ l.client.nom|lower }}">
     <div class="sp-nom"><strong>{{ l.client.nom }}</strong>
-      <span class="texte-discret">{{ l.reseaux or "Ni Instagram ni Facebook ni LinkedIn connectés" }}{% if l.jusquau %} · programmé jusqu'au {{ l.jusquau }}{% endif %}</span>
+      <span class="texte-discret">{{ l.reseaux or "Ni Instagram ni Facebook ni LinkedIn ni Google connectés" }}{% if l.jusquau %} · programmé jusqu'au {{ l.jusquau }}{% endif %}</span>
     </div>
     <div class="sp-etats">
       {% if l.pauses %}<span class="etiquette-avertissement">{{ l.pauses }} en pause</span>{% endif %}
@@ -36,6 +37,7 @@
 </ul>
 
 <style>
+  .sp-espaces{border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);color:var(--texte);padding:.6rem .9rem}
   .sp-outils{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:flex-end;margin:.8rem 0}
   .sp-outils label{display:flex;flex-direction:column;gap:.2rem}
   .sp-liste{list-style:none;padding:0;margin:0}

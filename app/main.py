@@ -1471,6 +1471,7 @@ def historique(request: Request, filtre: str = "", db: Session = Depends(obtenir
 STATUTS_POST_GOOGLE_RESUME = {
     "PUBLIE_LIVE": "Publié",
     "A_PUBLIER": "Programmé",
+    "EN_PAUSE": "En pause",
     "PUBLIE_REJECTED": "Rejeté",
     "ECHEC_PUBLICATION": "Échec",
 }
@@ -1792,7 +1793,8 @@ def _publications_multi_reseaux(
             "date": post.date_prevue or post.cree_le.date(),
             "heure": post.heure_prevue or "",
             "id": post.id,
-            "a_venir": post.statut == "A_PUBLIER",
+            # en pause (demande du client) : toujours annoncee ; ajoute mais pas encore valide par Jonathan : jamais montre
+            "a_venir": post.statut == "A_PUBLIER" or (post.statut == "EN_PAUSE" and post.erreur_publication != publications_serie.A_RELIRE),
             "statut_brut": post.statut,
             "statut_libelle": STATUTS_POST_GOOGLE_RESUME[post.statut],
             "erreur": post.erreur_publication or "" if post.statut == "ECHEC_PUBLICATION" else "",
