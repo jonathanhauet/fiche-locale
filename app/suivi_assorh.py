@@ -103,6 +103,22 @@ class DemandePubSuiviAssoRH(Base):
     cree_le = Column(DateTime, default=datetime.utcnow)
 
 
+class DemandeReseauSuiviAssoRH(Base):
+    """Onglet Réseaux sociaux : une modification suggérée par Franck sur une publication à venir (demande de Jonathan, 07/12/2026).
+    cible = « reseau:id » d'une ligne de la publication (PostLinkedInProgramme, PostMetaProgramme ou PostInstagramProgramme)."""
+    __tablename__ = "suivi_assorh_demandes_reseaux"
+
+    id = Column(Integer, primary_key=True)
+    cible = Column(String, nullable=False, index=True)
+    quand = Column(String, default="")               # date de la publication, telle qu'affichée
+    extrait = Column(String, default="")             # début du texte de la publication
+    texte = Column(Text, nullable=False)
+    pause = Column(Boolean, default=False)           # la publication a été mise en pause par la demande
+    faite = Column(Boolean, default=False)
+    faite_le = Column(DateTime, nullable=True)
+    cree_le = Column(DateTime, default=datetime.utcnow)
+
+
 class DemandeDemoAssoRH(Base):
     """Une demande de démo envoyée sur assorh.fr/demo, signalée par le workflow Softr « DEMO #01 » (étape Call API).
     Aucune donnée personnelle : ni nom, ni e-mail, ni téléphone, ni nom d'association. Seulement la date, la provenance (utm)
@@ -221,17 +237,48 @@ def page_frequentation(jeton: str, request: Request, db: Session = Depends(obten
 # La lecture est fournie par main.py (FOURNISSEUR_RESEAUX), ou se trouvent les files de publication, pour eviter un import circulaire.
 
 FOURNISSEUR_RESEAUX = None
+# Demande de modification de Franck sur une publication a venir : fonction (db, carte, texte) -> True si mise en pause, fournie par main.py.
+FOURNISSEUR_DEMANDE_RESEAUX = None
+MAX_DEMANDES_RESEAUX_PAR_HEURE = 20
+
+
+def _reseaux(db: Session) -> dict:
+    return FOURNISSEUR_RESEAUX(db) if FOURNISSEUR_RESEAUX else {"a_venir": [], "publiees": []}
 
 
 @routeur.get("/assorh/{jeton}/reseaux", response_class=HTMLResponse)
 def page_reseaux(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
-    """Onglet « Réseaux sociaux » : publications a venir, puis les dernieres publiees."""
+    """Onglet « Réseaux sociaux » : publications a venir (chacune avec les modifications suggerees par Franck), puis les dernieres publiees."""
     if not _correspond(jeton, EMPREINTE_JETON):
         return _introuvable()
-    donnees = FOURNISSEUR_RESEAUX(db) if FOURNISSEUR_RESEAUX else {"a_venir": [], "publiees": []}
+    donnees = _reseaux(db)
+    demandes = defaultdict(list)
+    for d in db.query(DemandeReseauSuiviAssoRH).order_by(DemandeReseauSuiviAssoRH.cree_le, DemandeReseauSuiviAssoRH.id).all():
+        demandes[d.cible].append({"texte": d.texte, "faite": bool(d.faite), "quand": libelle_moment(d.cree_le) if d.cree_le else "",
+                                  "faite_quand": libelle_moment(d.faite_le) if d.faite_le else ""})
+    a_venir = [dict(c, demandes=[d for cible in c.get("cibles", []) for d in demandes.get(cible, [])]) for c in donnees["a_venir"]]
     return _templates.TemplateResponse(request, "suivi_assorh_reseaux.html", {
-        "jeton": jeton, "onglet": "reseaux", "a_venir": donnees["a_venir"], "publiees": donnees["publiees"],
+        "jeton": jeton, "onglet": "reseaux", "a_venir": a_venir, "publiees": donnees["publiees"],
     }, headers=ENTETES)
+
+
+@routeur.post("/assorh/{jeton}/reseaux/demande")
+def demander_modif_reseau(jeton: str, cible: str = Form(""), texte: str = Form(""), db: Session = Depends(obtenir_session)):
+    """Franck suggere une modification d'une publication a venir : enregistree ici, puis pause et notification (main.py)."""
+    if not _correspond(jeton, EMPREINTE_JETON):
+        return _introuvable()
+    texte = (texte or "").strip()[:TAILLE_DEMANDE]
+    carte = next((c for c in _reseaux(db)["a_venir"] if cible in c.get("cibles", [])), None)
+    recentes = db.query(DemandeReseauSuiviAssoRH).filter(DemandeReseauSuiviAssoRH.cree_le >= datetime.utcnow() - timedelta(hours=1)).count()
+    if texte and carte and recentes < MAX_DEMANDES_RESEAUX_PAR_HEURE:
+        demande = DemandeReseauSuiviAssoRH(cible=carte["cible"], quand=carte.get("quand", ""), extrait=" ".join(carte.get("texte", "").split())[:160], texte=texte)
+        db.add(demande)
+        db.commit()
+        if FOURNISSEUR_DEMANDE_RESEAUX:
+            demande.pause = bool(FOURNISSEUR_DEMANDE_RESEAUX(db, carte, texte))
+            db.commit()
+    ancre = f"#post-{carte['cible'].replace(':', '-')}" if carte else ""
+    return RedirectResponse(f"/assorh/{jeton}/reseaux{ancre}", status_code=303, headers=ENTETES)
 
 
 # ---------- onglet « Publicités » : les pubs preparees pour Franck (fichiers exportes par AssoRH/pubs/exporter_pour_suivi.py)
@@ -425,6 +472,38 @@ async def api_marquer_demande(demande_id: int, request: Request, db: Session = D
     demande.faite_le = datetime.utcnow() if demande.faite else None
     db.commit()
     return JSONResponse({"ok": True, "demande": _demande_json(demande)}, headers=ENTETES)
+
+
+def _demande_reseau_json(d: DemandeReseauSuiviAssoRH) -> dict:
+    return {"id": d.id, "cible": d.cible, "quand": d.quand, "extrait": d.extrait, "texte": d.texte, "pause": bool(d.pause), "faite": bool(d.faite),
+            "faite_le": d.faite_le.isoformat() if d.faite_le else "", "cree_le": d.cree_le.isoformat() if d.cree_le else ""}
+
+
+@routeur.get("/api/assorh/reseaux/demandes")
+def api_demandes_reseaux(request: Request, db: Session = Depends(obtenir_session)):
+    """Modifications suggérées par Franck sur les publications à venir."""
+    if not _cle_valide(request):
+        return _refus()
+    demandes = db.query(DemandeReseauSuiviAssoRH).order_by(DemandeReseauSuiviAssoRH.cree_le, DemandeReseauSuiviAssoRH.id).all()
+    return JSONResponse({"demandes": [_demande_reseau_json(d) for d in demandes]}, headers=ENTETES)
+
+
+@routeur.post("/api/assorh/reseaux/demandes/{demande_id}")
+async def api_marquer_demande_reseau(demande_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """Jonathan marque une modification suggérée comme faite : {"faite": true} (false pour la rouvrir)."""
+    if not _cle_valide(request):
+        return _refus()
+    try:
+        corps = await request.json()
+    except ValueError:
+        corps = {}
+    demande = db.get(DemandeReseauSuiviAssoRH, demande_id)
+    if not demande:
+        return JSONResponse({"erreur": "demande introuvable"}, status_code=404, headers=ENTETES)
+    demande.faite = bool(corps.get("faite", True)) if isinstance(corps, dict) else True
+    demande.faite_le = datetime.utcnow() if demande.faite else None
+    db.commit()
+    return JSONResponse({"ok": True, "demande": _demande_reseau_json(demande)}, headers=ENTETES)
 
 
 # ---------- demandes de démo : signalées par Softr, comptées sur l'onglet « Fréquentation du site »

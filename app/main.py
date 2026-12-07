@@ -4287,8 +4287,9 @@ def _publications_reseaux_assorh(db: Session) -> dict:
             continue
         cle = (publiee, post.publier_le.replace(second=0, microsecond=0), " ".join((post.texte or "").split()))
         g = groupes.setdefault(cle, {"publier_le": post.publier_le, "texte": (post.texte or "").strip(), "reseaux": [], "image": "",
-                                     "video": False, "pause": False, "publiee": publiee})
+                                     "video": False, "pause": False, "publiee": publiee, "cibles": []})
         g["reseaux"].append(reseau)
+        g["cibles"].append(f"{reseau}:{post.id}")
         g["image"] = g["image"] or image
         g["video"] = g["video"] or video
         g["pause"] = g["pause"] or post.etat == "EN_PAUSE"
@@ -4301,7 +4302,8 @@ def _publications_reseaux_assorh(db: Session) -> dict:
             "publier_le": quand, "publiee": g["publiee"], "image": g["image"], "video": g["video"], "pause": g["pause"],
             "quand": f"{JOURS_FR[quand.weekday()].capitalize()} {quand.day}{'er' if quand.day == 1 else ''} {MOIS_FR[quand.month - 1]} à {quand.hour} h{quand.minute:02d}".replace(" h00", " h"),
             "reseaux": [NOMS_RESEAUX_ASSORH[r] for r in ("linkedin", "facebook", "instagram") if r in g["reseaux"]],
-            "debut": coupe, "suite": texte[len(coupe):].strip(),
+            "debut": coupe, "suite": texte[len(coupe):].strip(), "texte": texte,
+            "cibles": sorted(g["cibles"]), "cible": sorted(g["cibles"])[0],
         })
     a_venir = sorted((c for c in cartes if not c["publiee"]), key=lambda c: c["publier_le"])
     publiees = sorted((c for c in cartes if c["publiee"]), key=lambda c: c["publier_le"], reverse=True)[:MAX_PUBLIEES_ASSORH]
@@ -4309,6 +4311,36 @@ def _publications_reseaux_assorh(db: Session) -> dict:
 
 
 suivi_assorh.FOURNISSEUR_RESEAUX = _publications_reseaux_assorh
+
+
+def _demande_modif_reseaux_assorh(db: Session, carte: dict, message: str) -> bool:
+    """
+    Franck suggere une modification d'une publication a venir (onglet Reseaux sociaux, suivi_assorh.FOURNISSEUR_DEMANDE_RESEAUX) :
+    meme circuit que la page client (DemandeClient, pause si la publication vient de « Programmer une periode », notification).
+    Renvoie True si la publication a ete mise en pause.
+    """
+    client = _client_assorh(db)
+    if client is None:
+        return False
+    reseaux = ", ".join(carte["reseaux"])
+    db.add(models.DemandeClient(client_id=client.id, type="modification", reseau=carte["cible"].split(":")[0],
+                                extrait=" ".join(carte["texte"].split())[:160], date_post=carte["quand"], message=message[:1000]))
+    db.commit()
+    en_pause = False
+    for cible in carte["cibles"]:
+        reseau, _, ident = cible.partition(":")
+        if publications_serie.demander_modification(db, client, reseau, int(ident), message[:1000]) is not None:
+            en_pause = True
+            break
+    notifications.notifier(
+        "Franck : publication à modifier (mise en pause)" if en_pause else "Franck : demande de modification",
+        f"{client.nom} ({reseaux}, {carte['quand']}) : {message[:140]}",
+        url=f"https://web-production-bf59a.up.railway.app/studio-posts/{client.id}" if en_pause else f"https://web-production-bf59a.up.railway.app/clients/{client.id}#page-client",
+    )
+    return en_pause
+
+
+suivi_assorh.FOURNISSEUR_DEMANDE_RESEAUX = _demande_modif_reseaux_assorh
 
 
 def _client_par_token(db: Session, token: str):

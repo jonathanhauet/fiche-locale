@@ -24,12 +24,20 @@ details.suite summary { cursor: pointer; color: var(--accent); font-weight: 600;
 details.suite[open] summary { margin-bottom: 6px; }
 .vide { background: var(--surface); color: var(--muted); border: 1px dashed var(--line); border-radius: 12px; padding: 18px 20px; margin: 0; }
 .publiee { opacity: .92; }
+.post:target { outline: 3px solid var(--accent); outline-offset: 2px; }
+.demandes { display: grid; gap: 6px; }
+.demande { background: var(--note-bg); color: var(--note-ink); border: 1px solid var(--note-line); border-radius: 8px; padding: 8px 12px; display: grid; gap: 2px; font-size: .9rem; }
+.demande .qui { font-size: .75rem; font-weight: 700; color: var(--note-ink); }
+.demande p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; color: var(--note-ink); }
+.demande.faite { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.demande.faite .qui, .demande.faite p { color: var(--ok); }
+.note-pause { margin: 0; font-size: .82rem; color: var(--muted); }
 {% endblock %}
 
-{% block intro %}<p>Franck, voici les publications prévues sur ton profil LinkedIn et sur les pages Facebook et Instagram d'AssoRH, puis les dernières parues. La liste se met à jour toute seule dès que j'en programme de nouvelles. Un mot ou une phrase à changer ? Laisse-moi une remarque dans l'onglet Journal. Jonathan</p>{% endblock %}
+{% block intro %}<p>Franck, voici les publications prévues sur ton profil LinkedIn et sur les pages Facebook et Instagram d'AssoRH, puis les dernières parues. La liste se met à jour toute seule dès que j'en programme de nouvelles. Un mot, une phrase ou une image à changer ? Clique sur « Suggérer une modification » sous la publication : je suis prévenu tout de suite et elle ne part pas avant que je l'aie reprise. Jonathan</p>{% endblock %}
 
-{% macro carte(p, classe="") %}
-<article class="post {{ classe }}">
+{% macro carte(p, classe="", a_venir=False) %}
+<article class="post {{ classe }}"{% if a_venir %} id="post-{{ p.cible|replace(':', '-') }}"{% endif %}>
   <div class="post-tete">
     <span class="quand">{{ p.quand }}</span>
     <span class="reseaux">{% for r in p.reseaux %}<span class="reseau {{ r|lower }}">{{ r }}</span>{% endfor %}{% if p.pause %}<span class="pause">En pause</span>{% endif %}</span>
@@ -40,6 +48,22 @@ details.suite[open] summary { margin-bottom: 6px; }
   <p class="texte">{{ p.debut }}…</p>
   <details class="suite"><summary>Lire la suite</summary><p class="texte">{{ p.suite }}</p></details>
   {% else %}<p class="texte">{{ p.debut }}</p>{% endif %}
+  {% if a_venir %}
+  {% if p.demandes %}
+  <div class="demandes">
+    {% for d in p.demandes %}<div class="demande{% if d.faite %} faite{% endif %}"><span class="qui">{% if d.faite %}Prise en compte le {{ d.faite_quand }}{% else %}Ta suggestion, le {{ d.quand }}{% endif %}</span><p>{{ d.texte }}</p></div>{% endfor %}
+  </div>
+  {% if p.pause %}<p class="note-pause">Publication en pause : elle ne partira pas avant que je l'aie reprise.</p>{% endif %}
+  {% endif %}
+  <details class="ecrire">
+    <summary>Suggérer une modification</summary>
+    <form method="post" action="/assorh/{{ jeton }}/reseaux/demande">
+      <input type="hidden" name="cible" value="{{ p.cible }}">
+      <textarea name="texte" maxlength="2000" required aria-label="Ta suggestion de modification pour la publication du {{ p.quand }}" placeholder="Ex. : remplacer « paperasse » par « papiers », ou changer l'image"></textarea>
+      <div class="ligne-envoi"><span></span><button type="submit">Envoyer</button></div>
+    </form>
+  </details>
+  {% endif %}
 </article>
 {% endmacro %}
 
@@ -47,7 +71,7 @@ details.suite[open] summary { margin-bottom: 6px; }
 <section class="bloc" aria-labelledby="t-avenir">
   <h2 id="t-avenir">À venir{% if a_venir %} ({{ a_venir|length }}){% endif %}</h2>
   {% if a_venir %}
-  <div class="posts">{% for p in a_venir %}{{ carte(p) }}{% endfor %}</div>
+  <div class="posts">{% for p in a_venir %}{{ carte(p, a_venir=True) }}{% endfor %}</div>
   {% else %}<p class="vide">Aucune publication programmée pour le moment.</p>{% endif %}
 </section>
 
