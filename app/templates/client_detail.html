@@ -1028,12 +1028,59 @@
       </div>
       {% if d.extrait %}<div class="texte-discret">« {{ d.extrait }}{% if d.extrait|length >= 160 %}…{% endif %} »</div>{% endif %}
       {% if d.type == "modification" %}<div>{{ d.message }}</div>{% endif %}
-      <form method="post" action="/clients/{{ client.id }}/demandes/{{ d.id }}/traitee">
-        <button type="submit" class="bouton-secondaire bouton-mini">Marquer comme traitée</button>
+      <form class="reponse-demande" data-url="/clients/{{ client.id }}/demandes/{{ d.id }}/repondre" style="margin-top:0.6rem">
+        <label style="display:block">Votre réponse
+          <textarea name="texte" rows="6" maxlength="5000" style="width:100%">{{ amorce_reponse_demande }}</textarea>
+        </label>
+        <label style="display:block;margin-top:0.4rem">Envoyée par e-mail à
+          <input type="email" name="destinataire" value="{{ client.email or '' }}" placeholder="adresse e-mail du client" required style="width:100%;max-width:26rem">
+        </label>
+        {% if not client.email %}<p class="texte-discret">Aucune adresse sur la fiche : saisissez-la ici (elle sert à cet envoi seulement).</p>{% endif %}
+        {% if d.type == "modification" %}<p class="texte-discret">L'envoi ne modifie pas la publication : faites d'abord la correction (et reprogrammez-la si elle est en pause).</p>{% endif %}
+        <button type="submit" class="bouton bouton-mini">✉️ Envoyer la réponse et marquer comme traitée</button>
+        <p class="reponse-etat" role="alert" hidden style="margin:0.4rem 0 0;font-weight:600"></p>
+      </form>
+      <form method="post" action="/clients/{{ client.id }}/demandes/{{ d.id }}/traitee" style="margin-top:0.4rem">
+        <button type="submit" class="bouton-secondaire bouton-mini">Marquer comme traitée sans répondre</button>
       </form>
     </div>
     {% endfor %}
   </div>
+  <script>
+    document.querySelectorAll("form.reponse-demande").forEach((formulaire) => {
+      formulaire.addEventListener("submit", async (evenement) => {
+        evenement.preventDefault();
+        const bouton = formulaire.querySelector("button"), etat = formulaire.querySelector(".reponse-etat");
+        const destinataire = formulaire.destinataire.value.trim();
+        if (bouton.disabled || !confirm("Envoyer cette réponse par e-mail à " + destinataire + " ?")) return;
+        const ancien = bouton.textContent;
+        bouton.disabled = true; bouton.textContent = "⏳ Envoi…"; etat.hidden = true;
+        const echec = (texte) => { etat.textContent = texte; etat.hidden = false; bouton.disabled = false; bouton.textContent = ancien; };
+        try {
+          const reponse = await fetch(formulaire.dataset.url, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ texte: formulaire.texte.value, destinataire }),
+          });
+          const donnees = await reponse.json().catch(() => ({}));
+          if (!reponse.ok) return echec(donnees.erreur || "L'envoi a échoué.");
+          location.hash = "page-client";
+          location.reload();
+        } catch (e) { echec("Erreur réseau : rechargez la page pour voir si la demande est traitée avant de renvoyer."); }
+      });
+    });
+  </script>
+  {% endif %}
+  {% if reponses_envoyees %}
+  <details style="margin-top:0.9rem">
+    <summary>✉️ Réponses envoyées ({{ reponses_envoyees|length }})</summary>
+    {% for r in reponses_envoyees %}
+    <div style="border-top:1px solid var(--carte-bordure);padding:0.6rem 0">
+      <div class="texte-discret">{{ r.envoye_le | heure_locale("%d/%m/%Y %H:%M") }} · à {{ r.destinataire }}</div>
+      {% if r.demande.type == "modification" %}<div class="texte-discret">Demande : {{ r.demande.message }}</div>{% endif %}
+      <div style="white-space:pre-line">{{ r.texte }}</div>
+    </div>
+    {% endfor %}
+  </details>
   {% endif %}
 </div>
 

@@ -25,6 +25,7 @@ import random
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
+from html import escape as echapper_html
 from time import monotonic
 from types import SimpleNamespace
 from urllib.parse import quote_plus, urlencode, urlparse
@@ -4001,6 +4002,12 @@ def _reponse_detail_client(
                 db.query(models.DemandeClient).filter_by(client_id=client.id, statut="NOUVELLE")
                 .order_by(models.DemandeClient.cree_le.desc()).all()
             ),
+            "amorce_reponse_demande": _amorce_reponse_demande(client),
+            "reponses_envoyees": (
+                db.query(models.ReponseDemandeClient).join(models.DemandeClient)
+                .filter(models.DemandeClient.client_id == client.id)
+                .order_by(models.ReponseDemandeClient.envoye_le.desc()).limit(20).all()
+            ),
             "stories_client": stories.resume_client(db, client.id),
             "nom_template_tuto": whatsapp_business.NOM_TEMPLATE_TUTO,
             "texte_modele_tuto": whatsapp_business.TEXTE_MODELE_TUTO,
@@ -4606,6 +4613,83 @@ def marquer_demande_traitee(client_id: int, demande_id: int, request: Request, d
         demande.statut = "TRAITEE"
         db.commit()
     return RedirectResponse(f"/clients/{client_id}#page-client", status_code=303)
+
+
+def _amorce_reponse_demande(client) -> str:
+    """Texte deja present dans la zone de reponse : ce qui est ecrit a l'ecran est exactement ce qui part."""
+    prenom = (client.prenom or "").strip()
+    return (f"Bonjour {prenom}," if prenom else "Bonjour,") + "\n\n\n\nJonathan"
+
+
+def _email_reponse_demande(demande, texte: str, lien_page: str) -> tuple[str, str]:
+    """
+    Sujet et corps de l'e-mail. Formulations neutres (ni « tu » ni « vous » imposes : c'est le texte de Jonathan qui donne le ton).
+    La demande n'est citee que pour une modification : pour un « interet », le message enregistre n'a pas ete ecrit par le client.
+    """
+    modification = demande.type == "modification"
+    reseau = "story" if demande.reseau == "story" else NOMS_RESEAUX_PAGE_CLIENT.get(demande.reseau, demande.reseau)
+    sujet = "Réponse à la demande de modification" if modification else "Réponse à la demande d'information"
+    if modification and demande.date_post:
+        sujet += f" ({reseau}, {demande.date_post})"
+
+    def en_html(valeur: str) -> str:
+        return echapper_html(valeur).replace("\r", "").replace("\n", "<br>")
+
+    corps = (
+        '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1f2937;background:#ffffff">'
+        f"<p>{en_html(texte)}</p>"
+    )
+    if modification:
+        concerne = f"publication {reseau}" + (f" du {demande.date_post}" if demande.date_post else "")
+        if demande.reseau == "story":
+            concerne = "story" + (f" du {demande.date_post}" if demande.date_post else "")
+        corps += (
+            '<div style="margin-top:22px;border-left:3px solid #d1d5db;padding:2px 0 2px 12px;color:#4b5563;font-size:13px">'
+            f"Demande reçue le {heure_locale(demande.cree_le, '%d/%m/%Y')}, {en_html(concerne)} :<br>"
+            f"<em>{en_html(demande.message or '')}</em></div>"
+        )
+    if lien_page:
+        corps += f'<p style="margin-top:18px"><a href="{echapper_html(lien_page)}" style="color:#1d4ed8">Voir la page de suivi des publications</a></p>'
+    return sujet[:200], corps + "</div>"
+
+
+@app.post("/clients/{client_id}/demandes/{demande_id}/repondre")
+def repondre_demande_client(client_id: int, demande_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+    """Envoie la reponse de Jonathan par e-mail et marque la demande traitee. Rien ne part sans ce clic."""
+    if rediriger_si_non_connecte(request):
+        return JSONResponse({"erreur": "Reconnectez-vous puis recommencez."}, status_code=401)
+    demande = db.get(models.DemandeClient, demande_id)
+    if not demande or demande.client_id != client_id:
+        return JSONResponse({"erreur": "Demande introuvable."}, status_code=404)
+    client = demande.client
+    texte = str(corps.get("texte") or "").replace("\r\n", "\n").strip()
+    destinataire = str(corps.get("destinataire") or "").strip()
+    if not texte or " ".join(texte.split()) == " ".join(_amorce_reponse_demande(client).split()):
+        return JSONResponse({"erreur": "Écrivez votre réponse avant de l'envoyer."}, status_code=400)
+    if len(texte) > 5000:
+        return JSONResponse({"erreur": "Réponse trop longue (5 000 caractères au plus)."}, status_code=400)
+    if not re.fullmatch(r"[^@\s,;<>\"']+@[^@\s,;<>\"']+\.[^@\s,;<>\"'.]+", destinataire):
+        return JSONResponse({"erreur": "Indiquez une seule adresse e-mail valide."}, status_code=400)
+    if not brevo_email.identifiants_configures():
+        return JSONResponse({"erreur": "L'envoi d'e-mails n'est pas configuré (Brevo)."}, status_code=400)
+
+    # La demande est reservee avant l'envoi : un double clic ou un second onglet ne peut pas envoyer deux fois.
+    prise = db.query(models.DemandeClient).filter_by(id=demande.id, statut="NOUVELLE").update({"statut": "TRAITEE"})
+    db.commit()
+    if not prise:
+        return JSONResponse({"erreur": "Cette demande est déjà traitée : rechargez la page."}, status_code=409)
+    sujet, contenu = _email_reponse_demande(demande, texte, _lien_page_client(request, client))
+    retour = EMAIL_NOTIFICATION_LEADS if re.fullmatch(r"[^@\s,;]+@[^@\s,;]+", EMAIL_NOTIFICATION_LEADS.strip()) else ""
+    try:
+        brevo_email.envoyer_email(destinataire, (client.prenom or client.nom or "").strip(), sujet, contenu, repondre_a=retour.strip())
+    except (RuntimeError, requests.RequestException) as e:
+        demande.statut = "NOUVELLE"
+        db.commit()
+        incertain = " Brevo n'a pas répondu : vérifiez dans Brevo que rien n'est parti avant de renvoyer." if isinstance(e, requests.Timeout) else ""
+        return JSONResponse({"erreur": f"L'e-mail n'est pas parti, la demande reste à traiter.{incertain} ({str(e)[:200]})"}, status_code=502)
+    db.add(models.ReponseDemandeClient(demande_id=demande.id, destinataire=destinataire, texte=texte))
+    db.commit()
+    return JSONResponse({"ok": True})
 
 
 _SUGGESTIONS_PHOTO = {}                 # post -> (instant, photo suggeree) : une seule analyse par heure et par brouillon, meme si la page est rechargee

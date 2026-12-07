@@ -1290,6 +1290,21 @@ class DemandeClient(Base):
     cree_le = Column(DateTime, default=datetime.utcnow)
 
     client = relationship("Client", back_populates="demandes_client")
+    reponses = relationship("ReponseDemandeClient", back_populates="demande", cascade="all, delete-orphan")
+
+
+class ReponseDemandeClient(Base):
+    """Reponse de Jonathan a une demande, envoyee par e-mail au client depuis sa fiche : on garde la trace de ce qui est parti."""
+
+    __tablename__ = "reponses_demandes_client"
+
+    id = Column(Integer, primary_key=True)
+    demande_id = Column(Integer, ForeignKey("demandes_client.id"), nullable=False)
+    destinataire = Column(String, default="")
+    texte = Column(Text, default="")
+    envoye_le = Column(DateTime, default=datetime.utcnow)
+
+    demande = relationship("DemandeClient", back_populates="reponses")
 
 
 class ProfilVideoClient(Base):

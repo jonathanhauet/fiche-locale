@@ -25,9 +25,12 @@ def identifiants_configures() -> bool:
 
 def envoyer_email(
     destinataire_email: str, destinataire_nom: str, sujet: str, contenu_html: str,
-    pieces_jointes: list[tuple[str, bytes]] = None,
+    pieces_jointes: list[tuple[str, bytes]] = None, repondre_a: str = "",
 ) -> None:
-    """pieces_jointes : [(nom_fichier, octets), ...], optionnel (ex. PDF d'audit joint)."""
+    """
+    pieces_jointes : [(nom_fichier, octets), ...], optionnel (ex. PDF d'audit joint).
+    repondre_a : adresse qui recoit la reponse du destinataire, si ce n'est pas l'expediteur.
+    """
     if not identifiants_configures():
         raise RuntimeError("BREVO_API_KEY / BREVO_EMAIL_EXPEDITEUR manquants dans plateforme_web/.env.")
 
@@ -37,6 +40,8 @@ def envoyer_email(
         "subject": sujet,
         "htmlContent": contenu_html,
     }
+    if repondre_a:
+        corps["replyTo"] = {"email": repondre_a}
     if pieces_jointes:
         corps["attachment"] = [
             {"name": nom_fichier, "content": base64.b64encode(octets).decode()}
