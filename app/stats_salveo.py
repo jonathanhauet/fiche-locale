@@ -4,7 +4,8 @@ Page de statistiques Google de Salvéo Forme & Détente (client, Loubens), sur l
 - /salveo/<jeton> : page publique sans mot de passe, par lien secret (pour Julien). Le jeton est derive de SECRET_KEY : rien dans le depot.
 - /stats-salveo : la meme page pour Jonathan connecte, avec le lien a partager et la connexion Google.
 
-Source : Search Console seulement. Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
+Sources : Search Console, et Brevo pour les newsletters (meme cle que les Actus Salvéo, lecture seule ; chiffres gardes a part dans
+StatsSalveoBrevo pour qu'une panne de l'un n'efface pas l'autre). Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
 (ConnexionSalveo, meme adresse de retour /search-console/callback que l'agence). Si elle n'existe pas, celle de l'agence est essayee.
 
 Les chiffres sont gardes en base et relus en arriere-plan au plus toutes les DUREE_CACHE ; une lecture ratee garde les anciens chiffres.
@@ -30,7 +31,7 @@ from google.oauth2.credentials import Credentials
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import google_oauth, search_console
+from . import actus_salveo, google_oauth, search_console
 from .database import Base, SessionLocal, obtenir_session
 
 URL_SITE = "https://salveo-forme-detente.fr/"
@@ -38,6 +39,10 @@ NB_JOURS = 28
 NB_JOURS_QUESTIONS = 90
 DUREE_CACHE = timedelta(hours=12)                 # Google publie ses chiffres une fois par jour
 DELAI_APRES_ERREUR = timedelta(minutes=30)
+NB_JOURS_BREVO = 365                              # newsletters des 12 derniers mois
+MAX_MAILS = 40
+MIN_DELIVRES = 5                                  # en dessous : envoi de test, pas montre
+MAX_RAPPORTS = 15                                 # campagnes sans chiffres dans la liste : rapport complet demande une a une
 DELAI_ACTUALISER = timedelta(minutes=10)          # garde-fou du bouton « Actualiser »
 ENTETES = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 APPAREILS = {"MOBILE": "Téléphone", "DESKTOP": "Ordinateur", "TABLET": "Tablette"}
@@ -73,6 +78,18 @@ class StatsSalveo(Base):
     erreur = Column(Text, default="")
     maj_le = Column(DateTime, nullable=True)                   # derniere lecture reussie
     essai_le = Column(DateTime, nullable=True)                 # derniere tentative
+
+
+class StatsSalveoBrevo(Base):
+    """Derniere lecture des chiffres des newsletters Brevo (une seule ligne)."""
+
+    __tablename__ = "stats_salveo_brevo"
+
+    id = Column(Integer, primary_key=True)
+    donnees_json = Column(Text, default="")
+    erreur = Column(Text, default="")
+    maj_le = Column(DateTime, nullable=True)
+    essai_le = Column(DateTime, nullable=True)
 
 
 # ---------- acces
@@ -189,6 +206,60 @@ def lire(identifiants, site: str, aujourd_hui: date) -> dict:
     }
 
 
+# ---------- lecture Brevo (newsletters)
+
+def _chiffres_campagne(c: dict) -> dict:
+    """Totaux d'une campagne : globalStats, sinon la somme des listes (campaignStats)."""
+    stats = c.get("statistics") or {}
+    totaux = dict(stats.get("globalStats") or {})
+    if not totaux.get("delivered"):
+        totaux = {}
+        for par_liste in stats.get("campaignStats") or []:
+            for cle, valeur in par_liste.items():
+                if cle != "listId" and isinstance(valeur, (int, float)) and not cle.lower().endswith("rate"):
+                    totaux[cle] = totaux.get(cle, 0) + valeur
+    return totaux
+
+
+def lire_brevo(aujourd_hui: date) -> dict:
+    """Newsletters envoyees ces 12 derniers mois, avec leurs chiffres. Leve actus_salveo.ErreurActus avec une phrase claire."""
+    depuis = aujourd_hui - timedelta(days=NB_JOURS_BREVO)
+    liste = actus_salveo._brevo("emailCampaigns", type="classic", status="sent", limit=50, sort="desc", excludeHtmlContent="true")
+    mails, rapports = [], 0
+    for c in liste.get("campaigns") or []:
+        if c.get("status") != "sent" or not c.get("id"):
+            continue
+        envoyee = actus_salveo._date_brevo(c.get("sentDate"))
+        if not envoyee or envoyee.date() < depuis:
+            continue
+        chiffres = _chiffres_campagne(c)
+        if not chiffres.get("delivered") and rapports < MAX_RAPPORTS:
+            rapports += 1
+            chiffres = _chiffres_campagne(actus_salveo._brevo(f"emailCampaigns/{int(c['id'])}", excludeHtmlContent="true"))
+        n = lambda cle: int(chiffres.get(cle) or 0)
+        mails.append({"id": int(c["id"]), "nom": str(c.get("name") or "").strip(), "sujet": str(c.get("subject") or "").strip(),
+                      "envoyee_le": envoyee.isoformat(timespec="minutes"), "envoyes": n("sent"), "delivres": n("delivered"),
+                      "ouvertures": n("uniqueViews"), "clics": n("uniqueClicks"), "desinscrits": n("unsubscriptions"),
+                      "rebonds": n("hardBounces") + n("softBounces"), "apple": n("appleMppOpens")})
+    mails.sort(key=lambda m: m["envoyee_le"], reverse=True)
+    return {"lu_le": aujourd_hui.isoformat(), "mails": mails[:MAX_MAILS]}
+
+
+def _rafraichir_brevo(db: Session, aujourd_hui: date) -> str:
+    if not actus_salveo.cle_brevo():
+        return ""
+    ligne = db.query(StatsSalveoBrevo).first() or StatsSalveoBrevo()
+    ligne.essai_le = datetime.utcnow()
+    try:
+        ligne.donnees_json = json.dumps(lire_brevo(aujourd_hui), ensure_ascii=False)
+        ligne.maj_le, ligne.erreur = datetime.utcnow(), ""
+    except Exception as erreur:                                # noqa: BLE001 - affichee a Jonathan seulement ; les anciens chiffres restent
+        ligne.erreur = str(erreur)[:500]
+    db.add(ligne)
+    db.commit()
+    return ligne.erreur
+
+
 def rafraichir(db: Session, aujourd_hui: date = None) -> str:
     """Relit la Search Console et garde le resultat. Renvoie '' ou l'erreur (les anciens chiffres restent alors en place)."""
     with _verrou:
@@ -204,7 +275,9 @@ def rafraichir(db: Session, aujourd_hui: date = None) -> str:
                 ligne.erreur = str(erreur)[:500]
             db.add(ligne)
             db.commit()
-            return ligne.erreur
+            erreur_google = ligne.erreur
+            _rafraichir_brevo(db, aujourd_hui or date.today())
+            return erreur_google
         finally:
             _en_cours.clear()
 
@@ -223,9 +296,11 @@ def relancer_si_perime(db: Session) -> bool:
     """Lance une relecture en arriere-plan si les chiffres sont vieux. True si une lecture est en cours."""
     if _en_cours.is_set():
         return True
-    ligne = db.query(StatsSalveo).first()
-    attente = DELAI_APRES_ERREUR if ligne and ligne.erreur else DUREE_CACHE
-    if ligne and ligne.essai_le and datetime.utcnow() - ligne.essai_le < attente:
+    def perime(ligne):
+        attente = DELAI_APRES_ERREUR if ligne and ligne.erreur else DUREE_CACHE
+        return not (ligne and ligne.essai_le and datetime.utcnow() - ligne.essai_le < attente)
+
+    if not perime(db.query(StatsSalveo).first()) and not (actus_salveo.cle_brevo() and perime(db.query(StatsSalveoBrevo).first())):
         return False
     _en_cours.set()
     threading.Thread(target=_rafraichir_silencieux, daemon=True).start()
@@ -504,6 +579,61 @@ def vue(donnees: dict) -> dict:
     }
 
 
+def _taux(partie: int, total: int):
+    return 100 * partie / total if total else None
+
+
+def _pct(valeur, decimales: int = 1) -> str:
+    return "—" if valeur is None else f"{nombre(valeur, decimales)} %"
+
+
+def _date_mail(iso: str) -> str:
+    d = datetime.fromisoformat(iso)
+    return f"{_jour(d.date().isoformat())} {d.year}"
+
+
+def vue_brevo(donnees: dict, maintenant: datetime = None) -> dict:
+    """Section Newsletters : un mail par ligne (le plus recent en haut), moyennes ponderees, phrases « En clair »."""
+    mails = [m for m in (donnees or {}).get("mails", []) if m["delivres"] >= MIN_DELIVRES]
+    if not mails:
+        return {}
+    maintenant = maintenant or datetime.now(ZoneInfo("Europe/Paris")).replace(tzinfo=None)
+    lignes = []
+    for m in mails:
+        ouv, clic = _taux(m["ouvertures"], m["delivres"]), _taux(m["clics"], m["delivres"])
+        recent = maintenant - datetime.fromisoformat(m["envoyee_le"]) < timedelta(days=3)
+        lignes.append(dict(m, taux_ouv=ouv, taux_clic=clic, ouv_txt=_pct(ouv, 0), clic_txt=_pct(clic), delivres_txt=nombre(m["delivres"]),
+                           desinscrits_txt=nombre(m["desinscrits"]), date_txt=_date_mail(m["envoyee_le"]), titre=m["sujet"] or m["nom"],
+                           note="envoyé il y a moins de 3 jours : les chiffres montent encore" if recent else ""))
+    delivres = sum(m["delivres"] for m in mails)
+    ouv_moy, clic_moy = _taux(sum(m["ouvertures"] for m in mails), delivres), _taux(sum(m["clics"] for m in mails), delivres)
+    desinscrits, apple = sum(m["desinscrits"] for m in mails), sum(m["apple"] for m in mails)
+    maxi_ouv = max(l["taux_ouv"] for l in lignes) or 1
+    lignes = [dict(l, largeur=round(100 * l["taux_ouv"] / maxi_ouv, 1)) for l in lignes]
+    tuiles = [
+        {"valeur": nombre(len(mails)), "titre": f"newsletter{'s' if len(mails) > 1 else ''} envoyée{'s' if len(mails) > 1 else ''}",
+         "aide": "Sur les 12 derniers mois (les envois de test ne sont pas comptés)."},
+        {"valeur": _pct(ouv_moy, 0), "titre": "taux d'ouverture moyen", "aide": "Sur 100 personnes qui ont reçu le mail, combien l'ont ouvert."},
+        {"valeur": _pct(clic_moy), "titre": "taux de clic moyen", "aide": "Sur 100 personnes qui ont reçu le mail, combien ont cliqué sur un lien. C'est le chiffre le plus fiable."},
+        {"valeur": nombre(desinscrits), "titre": f"désinscription{'s' if desinscrits > 1 else ''}", "aide": f"Personnes qui ont demandé à ne plus recevoir les mails, sur {nombre(delivres)} mails reçus en tout."},
+    ]
+    clair = {"resume": f"En 12 mois, Salvéo a envoyé {_s(len(mails), 'newsletter')}. En moyenne, environ {nombre(round(ouv_moy / 10))} personnes sur 10 "
+                       f"les ouvrent et {nombre(clic_moy, 1)} sur 100 cliquent sur un lien."}
+    if len(lignes) > 1:
+        haut_ouv, haut_clic = max(lignes, key=lambda l: l["taux_ouv"]), max(lignes, key=lambda l: l["taux_clic"])
+        clair["meilleurs"] = (f"Le plus ouvert : « {haut_ouv['titre']} » ({haut_ouv['ouv_txt']}). "
+                              f"Celui qui a fait le plus cliquer : « {haut_clic['titre']} » ({haut_clic['clic_txt']}).")
+        dernier = lignes[0]
+        if not dernier["note"]:
+            ecart = round(dernier["taux_ouv"] - ouv_moy)
+            sens = "autant que la moyenne" if abs(ecart) < 3 else ("mieux que la moyenne" if ecart > 0 else "moins que la moyenne")
+            clair["dernier"] = f"Le dernier mail, « {dernier['titre']} », a été ouvert par {dernier['ouv_txt']} des gens : c'est {sens} ({_pct(ouv_moy, 0)})."
+    if apple:
+        clair["apple"] = (f"Environ {nombre(round(100 * apple / max(1, sum(m['ouvertures'] for m in mails))))} % des ouvertures viennent d'iPhone ou de Mac "
+                          "qui ouvrent le mail tout seuls. Le taux d'ouverture est donc un peu trop beau ; le taux de clic, lui, ne triche pas.")
+    return {"tuiles": tuiles, "mails": lignes, "clair": clair, "ouv_moy": ouv_moy, "clic_moy": clic_moy}
+
+
 # ---------- pages
 
 def _page(request: Request, db: Session, admin: bool, message: str = ""):
@@ -515,8 +645,10 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
         local = ligne.maj_le.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Paris"))
         maj = f"{_jour(local.date().isoformat())} à {local.hour}h{local.minute:02d}"
     connexion = db.query(ConnexionSalveo).first()
+    brevo = db.query(StatsSalveoBrevo).first()
     return _templates.TemplateResponse(request, "stats_salveo.html", {
-        "v": vue(donnees), "maj": maj, "en_lecture": en_lecture, "admin": admin, "jeton": jeton(), "url_site": URL_SITE, "nb_jours": NB_JOURS,
+        "v": vue(donnees), "b": vue_brevo(json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}),
+        "brevo_cle": bool(actus_salveo.cle_brevo()), "erreur_brevo": (brevo.erreur if brevo else "") if admin else "", "maj": maj, "en_lecture": en_lecture, "admin": admin, "jeton": jeton(), "url_site": URL_SITE, "nb_jours": NB_JOURS,
         "lien": str(request.url_for("stats_salveo_publique", valeur=jeton())) if admin else "",
         "compte": connexion.libelle if admin and connexion else "", "erreur": (ligne.erreur if ligne else "") if admin else "",
         "message": message if admin else "",

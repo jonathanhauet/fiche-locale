@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Statistiques Google · Salvéo Forme & Détente</title>
+<title>Statistiques · Salvéo Forme & Détente</title>
 <style>
 :root{--vert:#00534f;--barre:#2f7d75;--or:#d4a84a;--fond:#faf7f0;--ligne:#e4ddc9;--encre:#2d2a24;--gris:#6b6358;--jauge:#f1e9d5;
   --bon:#1d5a3c;--bon-f:#e2f0e8;--mal:#7f1420;--mal-f:#f8dde0}
@@ -87,6 +87,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 .chiffre .titre{font-weight:700;color:var(--encre);font-size:14px}
 .chiffre .expl{margin-top:8px;font-size:13px}
 .mots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;margin:8px 0 0}
+.chiffres.quatre{grid-template-columns:repeat(4,minmax(0,1fr))}
 .mots dt{color:var(--vert)}.mots dd{margin:0;color:var(--encre);font-size:14px}
 @media (max-width:900px){
   .cadre{grid-template-columns:minmax(0,1fr);padding:12px 12px 50px;gap:10px}
@@ -95,7 +96,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   .deux,.mots{grid-template-columns:minmax(0,1fr)}
   .haut{padding:9px 12px}.maj,.marque small,.voir{display:none}
   .chiffres{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .chiffre{padding:12px}.chiffre strong{font-size:25px}
+  .chiffre{padding:12px}.chiffre strong{font-size:25px}.chiffres.quatre{grid-template-columns:repeat(2,minmax(0,1fr))}
   .barres{gap:2px;height:160px}.jours small{font-size:8px}.jours small:nth-child(even){visibility:hidden}.jours{gap:2px}
 }
 @media (max-width:480px){.facultatif{display:none}}
@@ -117,7 +118,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 </div>
 {% endmacro %}
 <header class="haut">
-  <div class="marque"><img src="/static/salveo-logo.png" alt="Salvéo Forme & Détente"><span>Statistiques<small>Recherches Google du site</small></span></div>
+  <div class="marque"><img src="/static/salveo-logo.png" alt="Salvéo Forme & Détente"><span>Statistiques<small>Google et newsletters</small></span></div>
   <div class="actions">
     {% if maj %}<span class="maj">Chiffres lus le {{ maj }}</span>{% endif %}
     <form method="post" action="/salveo/{{ jeton }}/actualiser" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Lecture…'"><button class="btn">↻ Actualiser</button></form>
@@ -127,11 +128,13 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 <div class="cadre">
   <nav class="menu" aria-label="Sections">
     <a href="#mots">Mots à connaître</a><a href="#resume">Résumé</a><a href="#jours">Jour par jour</a><a href="#recherches">Recherches</a><a href="#progresser">Où progresser</a><a href="#pages">Pages</a>
-    <a href="#tendances">Hausses et baisses</a><a href="#questions">Questions</a><a href="#mois">Mois par mois</a>
+    <a href="#tendances">Hausses et baisses</a><a href="#questions">Questions</a><a href="#mois">Mois par mois</a>{% if b %}<a href="#newsletters">Newsletters</a>{% endif %}
   </nav>
   <main>
     {% if admin %}<div class="admin">
       {% if message %}<p class="note" role="status">{{ message }}</p>{% endif %}
+      {% if erreur_brevo %}<div class="note mal"><strong>Newsletters : lecture Brevo impossible.</strong> {{ erreur_brevo }}</div>{% endif %}
+      {% if not brevo_cle %}<p class="note">Newsletters : la clé Brevo de Salvéo n'est pas installée (variable SALVEO_BREVO_API_KEY), la partie Newsletters ne s'affiche pas.</p>{% endif %}
       {% if erreur %}<div class="note mal"><strong>Lecture impossible.</strong> {{ erreur }}<br><a class="btn" href="/stats-salveo/connecter">Connecter le compte Google de Salvéo</a></div>{% endif %}
       <div class="carte"><h3>Réglages (visibles par toi seul)</h3>
         <p class="petit">{% if compte %}Compte Google utilisé : {{ compte }}. <a href="/stats-salveo/connecter">Changer de compte</a>{% else %}Pas encore de compte Google propre à Salvéo. <a href="/stats-salveo/connecter">Connecter un compte</a>{% endif %}</p>
@@ -140,7 +143,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       </div></div>{% endif %}
 
     <h1>Statistiques Google de Salvéo</h1>
-    <p class="petit">Cette page montre ce qui se passe quand quelqu'un cherche sur Google et voit, ou visite, le site de Salvéo. Elle ne compte pas les visites venues de Facebook, d'Instagram ou des e-mails.</p>
+    <p class="petit">Cette page montre ce qui se passe quand quelqu'un cherche sur Google et voit, ou visite, le site de Salvéo. Elle ne compte pas les visites venues de Facebook, d'Instagram ou des e-mails.{% if b %} Tout en bas, une partie à part montre les <a href="#newsletters">newsletters</a> envoyées par e-mail.{% endif %}</p>
     <div class="carte" id="mots"><h3>4 mots à connaître</h3><dl class="mots">
       <div><dt>Affichage</dt><dd>Le site apparaît dans les résultats de Google. La personne n'a pas forcément cliqué.</dd></div>
       <div><dt>Clic</dt><dd>La personne a cliqué sur le site de Salvéo.</dd></div>
@@ -211,7 +214,24 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% for m in v.mois %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.nom }}{% if m.note %}<span class="sous">{{ m.note }}</span>{% endif %}</span></td><td class="n">{{ m.clics_txt }}</td><td class="n">{% if m.evo %}{{ evo(m.evo) }}{% else %}—{% endif %}</td><td class="n facultatif">{{ m.affichages_txt }}</td><td class="n facultatif">{{ m.position_txt }}</td></tr>{% endfor %}</table></div></div>
     {% endif %}
 
-    <p class="petit">Ces chiffres viennent de Google Search Console, l'outil gratuit de Google pour les sites.</p>
+    {% if b %}
+    <h2 id="newsletters">Newsletters</h2>
+    <p class="petit">Les mails envoyés aux contacts de Salvéo avec Brevo, sur les 12 derniers mois. Ces chiffres n'ont rien à voir avec Google.</p>
+    <p class="phrase"><strong>En clair :</strong> {{ b.clair.resume }}</p>
+    <div class="chiffres quatre">{% for t in b.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span><span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
+    <div class="carte"><h3>Mail par mail</h3>
+      {{ aide("chaque newsletter, la plus récente en haut : combien de personnes l'ont reçue, ouverte, et combien ont cliqué sur un lien.",
+              "« Reçus » = mails arrivés dans une boîte (sans les adresses en erreur). « Ouvert » et « Cliqué » sont comptés sur 100 mails reçus, une fois par personne. La barre montre les mails les plus ouverts. Les chiffres d'un mail continuent de bouger quelques jours après l'envoi.",
+              "comparer les sujets : un mail très ouvert a un bon objet (la ligne qu'on voit dans la boîte), un mail très cliqué a un contenu qui donne envie. Ce qui marche peut être refait.", b.clair.meilleurs) }}
+      {% if b.clair.dernier %}<p class="phrase"><strong>Le dernier :</strong> {{ b.clair.dernier }}</p>{% endif %}
+      <div class="defile"><table class="tab"><tr><th>Mail</th><th class="n">Reçus</th><th class="n">Ouvert</th><th class="n">Cliqué</th><th class="n facultatif">Désinscrits</th></tr>
+      {% for m in b.mails %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.titre }}<span class="sous">{{ m.date_txt }}{% if m.note %} · {{ m.note }}{% endif %}</span></span></td><td class="n">{{ m.delivres_txt }}</td><td class="n">{{ m.ouv_txt }}</td><td class="n">{{ m.clic_txt }}</td><td class="n facultatif">{{ m.desinscrits_txt }}</td></tr>{% endfor %}</table></div>
+      <details><summary>Pourquoi le taux d'ouverture est à prendre avec des pincettes</summary>
+        <p class="petit" style="margin-top:8px">Sur iPhone et sur Mac, l'application Mail d'Apple ouvre souvent les mails toute seule, pour protéger la vie privée : ils sont comptés comme « ouverts » même si personne ne les a lus. Le taux d'ouverture est donc un peu plus beau que la réalité. Il reste utile pour comparer les mails entre eux. Le taux de clic, lui, compte de vraies personnes qui ont cliqué.{% if b.clair.apple %} {{ b.clair.apple }}{% endif %}</p></details>
+    </div>
+    {% endif %}
+
+    <p class="petit">Les chiffres Google viennent de Google Search Console, l'outil gratuit de Google pour les sites.{% if b %} Ceux des newsletters viennent de Brevo, le logiciel d'envoi des mails.{% endif %}</p>
   </main>
 </div>
 <div id="bulle" role="status"></div>
