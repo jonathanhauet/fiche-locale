@@ -835,6 +835,11 @@ def vue_brevo(donnees: dict, maintenant: datetime = None) -> dict:
     return {"tuiles": tuiles, "mails": lignes, "clair": clair, "ouv_moy": ouv_moy, "clic_moy": clic_moy}
 
 
+def _base_sms(c: dict) -> int:
+    """SMS envoyes : un par destinataire (nbSent d'allmysms compte aussi les SMS deja arrives, il ne s'additionne pas)."""
+    return max(c["contacts"], c["recus"] + c["non_recus"])
+
+
 def vue_sms(donnees: dict) -> dict:
     """Section SMS : une campagne par ligne (la plus recente en haut). Pas de taux d'ouverture : un SMS ne dit pas s'il a ete lu."""
     campagnes = [c for c in (donnees or {}).get("sms", []) if c["contacts"] >= MIN_DELIVRES]
@@ -842,15 +847,17 @@ def vue_sms(donnees: dict) -> dict:
         return {}
     lignes = []
     for c in campagnes:
-        envoyes = c["recus"] + c["non_recus"] + c["sans_accuse"]
+        envoyes = _base_sms(c)
         clic = _taux(c["clics"], c["recus"]) if c["suivi"] else None
-        texte = c["message"] if len(c["message"]) <= 110 else c["message"][:107].rstrip() + "…"
+        message = re.sub(r"#pr[ée]nom#", "[prénom]", c["message"], flags=re.I)
+        texte = message if len(message) <= 110 else message[:107].rstrip() + "…"
+        nom = "" if re.fullmatch(r"(sms|campagne)?\s*[\d/.:hH -]*", c["nom"], flags=re.I) else c["nom"]    # « SMS 19/11/2026 10h46 » : nom automatique
         lignes.append(dict(c, taux_recus=_taux(c["recus"], envoyes), taux_clic=clic, recus_txt=_pct(_taux(c["recus"], envoyes), 0),
                            clic_txt=_pct(clic) if clic is not None else "pas de lien suivi", contacts_txt=nombre(c["contacts"]),
                            stops_txt=nombre(c["stops"]), reponses_txt=nombre(c["reponses"]), date_txt=_date_mail(c["envoye_le"]),
-                           titre=c["nom"] or texte, texte=texte if c["nom"] else ""))
+                           titre=nom or texte, texte=texte if nom else ""))
     contacts, stops = sum(c["contacts"] for c in campagnes), sum(c["stops"] for c in campagnes)
-    envoyes = sum(c["recus"] + c["non_recus"] + c["sans_accuse"] for c in campagnes)
+    envoyes = sum(_base_sms(c) for c in campagnes)
     recus_moy = _taux(sum(c["recus"] for c in campagnes), envoyes)
     suivis = [c for c in campagnes if c["suivi"]]
     clic_moy = _taux(sum(c["clics"] for c in suivis), sum(c["recus"] for c in suivis)) if suivis else None
