@@ -7,7 +7,9 @@ Page de statistiques Google de Salvéo Forme & Détente (client, Loubens), sur l
 Sources : Search Console, et Brevo pour les newsletters (meme cle que les Actus Salvéo, lecture seule ; chiffres gardes a part dans
 StatsSalveoBrevo pour qu'une panne de l'un n'efface pas l'autre ; les campagnes archivees dans Brevo ne sont pas montrees, demande du
 08/12/2026), et allmysms pour les campagnes SMS (StatsSalveoSms ; lecture seulement : seules les routes GET /campaign sont appelees,
-jamais un envoi, jamais le detail par numero de telephone). Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
+jamais un envoi, jamais le detail par numero de telephone), et la fiche Google de Salvéo (Business Profile : client de la plateforme dont le nom
+contient Salveo, lu avec le compte Google de l'agence qui gere la fiche ; StatsSalveoFiche). Les envois (newsletters, SMS) sont marques sous
+la courbe jour par jour. Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
 (ConnexionSalveo, meme adresse de retour /search-console/callback que l'agence). Si elle n'existe pas, celle de l'agence est essayee.
 
 Les chiffres sont gardes en base et relus en arriere-plan au plus toutes les DUREE_CACHE ; une lecture ratee garde les anciens chiffres.
@@ -35,7 +37,7 @@ from google.oauth2.credentials import Credentials
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import actus_salveo, google_oauth, search_console
+from . import actus_salveo, google_oauth, google_performance, models, search_console
 from .database import Base, SessionLocal, obtenir_session
 
 URL_SITE = "https://salveo-forme-detente.fr/"
@@ -103,6 +105,18 @@ class StatsSalveoSms(Base):
     """Derniere lecture des chiffres des campagnes SMS allmysms (une seule ligne)."""
 
     __tablename__ = "stats_salveo_sms"
+
+    id = Column(Integer, primary_key=True)
+    donnees_json = Column(Text, default="")
+    erreur = Column(Text, default="")
+    maj_le = Column(DateTime, nullable=True)
+    essai_le = Column(DateTime, nullable=True)
+
+
+class StatsSalveoFiche(Base):
+    """Derniere lecture des chiffres de la fiche Google de Salvéo (Business Profile, une seule ligne)."""
+
+    __tablename__ = "stats_salveo_fiche"
 
     id = Column(Integer, primary_key=True)
     donnees_json = Column(Text, default="")
@@ -378,6 +392,51 @@ def lire_sms(aujourd_hui: date) -> dict:
     return {"lu_le": aujourd_hui.isoformat(), "sms": sms, "diag": diag, "individuels": len(campagnes) - len(groupees)}
 
 
+# ---------- lecture de la fiche Google (Business Profile)
+
+def client_salveo(db: Session):
+    """Le client Salvéo de la plateforme avec sa fiche Google reliee (nom contenant « Salveo », accents, espaces et casse ignores), ou None."""
+    clients = (db.query(models.Client).filter(models.Client.location_id != "", models.Client.compte_google_id.isnot(None))
+               .order_by(models.Client.id).all())
+    return next((c for c in clients if "salveo" in re.sub(r"[^a-z]", "", _sans_accents(c.nom or ""))), None)
+
+
+def _mois_decale(jour: date, decalage: int) -> date:
+    """1er jour du mois situe `decalage` mois avant celui de `jour`."""
+    rang = jour.year * 12 + jour.month - 1 - decalage
+    return date(rang // 12, rang % 12 + 1, 1)
+
+
+def lire_fiche(db: Session, aujourd_hui: date) -> dict:
+    """Chiffres jour par jour de la fiche Google (18 mois, le maximum garde par Google) et recherches qui l'ont fait voir (3 derniers mois complets)."""
+    client = client_salveo(db)
+    if not client:
+        raise RuntimeError("Aucune fiche Google de Salvéo n'est reliée à la plateforme.")
+    identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+    if not identifiants:
+        raise RuntimeError("La connexion Google qui gère la fiche de Salvéo a expiré : reconnecte ce compte dans la plateforme (Comptes Google).")
+    par_jour = google_performance.recuperer_statistiques_par_jour(identifiants, client.location_id, _mois_decale(aujourd_hui, 17), aujourd_hui)
+    lib = google_performance.LIBELLES
+    jours = []
+    for d, valeurs in sorted(par_jour.items()):
+        g = lambda m: int(valeurs.get(lib[m], 0) or 0)
+        jours.append({"cle": d.isoformat(), "appels": g("CALL_CLICKS"), "itineraires": g("BUSINESS_DIRECTION_REQUESTS"), "site": g("WEBSITE_CLICKS"),
+                      "messages": g("BUSINESS_CONVERSATIONS"),
+                      "maps": g("BUSINESS_IMPRESSIONS_DESKTOP_MAPS") + g("BUSINESS_IMPRESSIONS_MOBILE_MAPS"),
+                      "recherche": g("BUSINESS_IMPRESSIONS_DESKTOP_SEARCH") + g("BUSINESS_IMPRESSIONS_MOBILE_SEARCH"),
+                      "mobile": g("BUSINESS_IMPRESSIONS_MOBILE_MAPS") + g("BUSINESS_IMPRESSIONS_MOBILE_SEARCH")})
+    while jours and not any(v for k, v in jours[-1].items() if k != "cle"):
+        jours.pop()                                            # derniers jours pas encore publies par Google (renvoyes a 0)
+    fin_m = aujourd_hui.replace(day=1) - timedelta(days=1)
+    debut_m, erreur_mots = _mois_decale(fin_m, 2), ""
+    try:
+        mots = google_performance.recuperer_mots_cles_recherche(identifiants, client.location_id, debut_m, fin_m, limite=20)
+    except Exception as erreur:                                # noqa: BLE001 - les chiffres de la fiche restent utiles sans les recherches
+        mots, erreur_mots = [], str(erreur)[:300]
+    return {"lu_le": aujourd_hui.isoformat(), "nom": client.nom, "jours": jours, "mots": mots, "mots_du": debut_m.isoformat(),
+            "mots_au": fin_m.isoformat(), "erreur_mots": erreur_mots}
+
+
 def _rafraichir_source(db: Session, modele, lecture, active: bool, aujourd_hui: date) -> str:
     """Relit une source (Brevo, allmysms) et garde le resultat a part ; les anciens chiffres restent en cas d'erreur."""
     if not active:
@@ -402,6 +461,10 @@ def _rafraichir_sms(db: Session, aujourd_hui: date) -> str:
     return _rafraichir_source(db, StatsSalveoSms, lire_sms, bool(identifiants_sms()), aujourd_hui)
 
 
+def _rafraichir_fiche(db: Session, aujourd_hui: date) -> str:
+    return _rafraichir_source(db, StatsSalveoFiche, lambda jour: lire_fiche(db, jour), client_salveo(db) is not None, aujourd_hui)
+
+
 def rafraichir(db: Session, aujourd_hui: date = None) -> str:
     """Relit la Search Console et garde le resultat. Renvoie '' ou l'erreur (les anciens chiffres restent alors en place)."""
     with _verrou:
@@ -420,6 +483,7 @@ def rafraichir(db: Session, aujourd_hui: date = None) -> str:
             erreur_google = ligne.erreur
             _rafraichir_brevo(db, aujourd_hui or date.today())
             _rafraichir_sms(db, aujourd_hui or date.today())
+            _rafraichir_fiche(db, aujourd_hui or date.today())
             return erreur_google
         finally:
             _en_cours.clear()
@@ -444,7 +508,8 @@ def relancer_si_perime(db: Session) -> bool:
         return not (ligne and ligne.essai_le and datetime.utcnow() - ligne.essai_le < attente)
 
     if (not perime(db.query(StatsSalveo).first()) and not (actus_salveo.cle_brevo() and perime(db.query(StatsSalveoBrevo).first()))
-            and not (identifiants_sms() and perime(db.query(StatsSalveoSms).first()))):
+            and not (identifiants_sms() and perime(db.query(StatsSalveoSms).first()))
+            and not (client_salveo(db) is not None and perime(db.query(StatsSalveoFiche).first()))):
         return False
     _en_cours.set()
     threading.Thread(target=_rafraichir_silencieux, daemon=True).start()
@@ -667,7 +732,8 @@ def _barres(jours: list) -> tuple:
             nom, haut, bas = f"semaine du {_jour(liste[0]['cle'])} {d.year}", str(d.day), MOIS[d.month - 1][:4]
         else:
             nom, haut, bas = f"{MOIS[d.month - 1]} {d.year}", MOIS[d.month - 1][:4], f"{d.year % 100:02d}"
-        barres.append({"valeur": clics, "clics": nombre(clics), "affichages": nombre(affichages), "jour": nom, "initiale": haut, "numero": bas})
+        barres.append({"valeur": clics, "clics": nombre(clics), "affichages": nombre(affichages), "jour": nom, "initiale": haut, "numero": bas,
+                       "du": liste[0]["cle"], "au": liste[-1]["cle"]})
     return barres, unite
 
 
@@ -693,8 +759,8 @@ def choisir_periode(donnees: dict, periode: str = "", du: str = "", au: str = ""
     return (borne(fin_donnees - timedelta(days=nb - 1)) if nb else premier), fin_donnees, periode
 
 
-def vue(donnees: dict) -> dict:
-    """Tout ce que le gabarit affiche, deja calcule."""
+def vue(donnees: dict, envois: list = None) -> dict:
+    """Tout ce que le gabarit affiche, deja calcule. `envois` : newsletters et SMS (envois_salveo) marques sous les barres."""
     if not donnees:
         return {}
     fin_donnees, jours = date.fromisoformat(donnees["fin"]), donnees["jours"]
@@ -738,6 +804,12 @@ def vue(donnees: dict) -> dict:
     barres, unite = _barres(t28j)
     maxi = max((b["valeur"] for b in barres), default=0)
     barres = [dict(b, hauteur=round(100 * b["valeur"] / (maxi or 1), 1)) for b in barres]
+    envois = [e for e in (envois or []) if t28j[0]["cle"] <= e["jour"] <= t28j[-1]["cle"]]
+    for b in barres:
+        b["envois"] = [e for e in envois if b["du"] <= e["jour"] <= b["au"]]
+        b["bulle"] = (f"{b['jour'].capitalize()} : {b['clics']} clics, {b['affichages']} affichages"
+                      + "".join(f" · {e['nature']} « {e['titre']} »" for e in b["envois"][:3])
+                      + (f" · et {len(b['envois']) - 3} autres envois" if len(b["envois"]) > 3 else ""))
 
     recents = [j for j in tranche(0, 84, fin_donnees) if jours and j["cle"] >= jours[0]["cle"]]                  # 12 semaines
     semaine = []
@@ -763,8 +835,13 @@ def vue(donnees: dict) -> dict:
     mois = _mois(jours, fin_donnees)
     debut = date.fromisoformat(t28j[0]["cle"])
     annees = debut.year != fin.year
+    clair = _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois, nb)
+    effet = _effet_envois(t28j, envois)
+    if effet:
+        clair["envois"] = effet
     return {
-        "clair": _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois, nb), **listes,
+        "clair": clair, **listes, "avec_envois": bool(envois),
+        "avec_newsletter": any(e["type"] == "newsletter" for e in envois), "avec_sms": any(e["type"] == "sms" for e in envois),
         "debut": _jour(debut.isoformat()) + (f" {debut.year}" if annees else ""), "fin": _jour(fin.isoformat()) + (f" {fin.year}" if annees else ""),
         "nb": nb, "nb_txt": nombre(nb), "unite": unite, "du": debut.isoformat(), "au": fin.isoformat(),
         "premier_jour": jours[0]["cle"] if jours else fin_donnees.isoformat(), "dernier_jour": fin_donnees.isoformat(),
@@ -778,6 +855,45 @@ def vue(donnees: dict) -> dict:
         "appareils": [dict(a, part=round(100 * a["clics"] / (total_app or 1))) for a in _format(appareils)],
         "questions": _format(questions, "affichages"), "mois": mois,
     }
+
+
+def _court(texte: str, longueur: int = 70) -> str:
+    texte = " ".join((texte or "").split())
+    return texte if len(texte) <= longueur else texte[:longueur - 1].rstrip() + "…"
+
+
+def _titre_sms(c: dict) -> tuple:
+    """(titre, texte) d'une campagne SMS : son nom, ou son message quand le nom est automatique (« SMS 19/11/2026 10h46 »)."""
+    message = re.sub(r"#pr[ée]nom#", "[prénom]", c.get("message") or "", flags=re.I)
+    texte = message if len(message) <= 110 else message[:107].rstrip() + "…"
+    nom = "" if re.fullmatch(r"(sms|campagne)?\s*[\d/.:hH -]*", c.get("nom") or "", flags=re.I) else c["nom"]
+    return (nom, texte) if nom else (texte, "")
+
+
+def envois_salveo(brevo: dict, sms: dict) -> list:
+    """Newsletters et campagnes SMS (memes que celles des sections du bas), pour les reperes sous les barres."""
+    liste = [{"jour": m["envoyee_le"][:10], "type": "newsletter", "nature": "Newsletter", "titre": _court(m["sujet"] or m["nom"], 60)}
+             for m in (brevo or {}).get("mails", []) if m.get("delivres", 0) >= MIN_DELIVRES]
+    liste += [{"jour": c["envoye_le"][:10], "type": "sms", "nature": "SMS", "titre": _court(_titre_sms(c)[0], 60)}
+              for c in (sms or {}).get("sms", []) if c.get("contacts", 0) >= MIN_DELIVRES]
+    return sorted(liste, key=lambda e: e["jour"])
+
+
+def _effet_envois(jours: list, envois: list) -> str:
+    """Clics Google moyens les jours d'envoi et leurs lendemains, contre les autres jours de la periode."""
+    if len({e["jour"] for e in envois}) < 2:
+        return ""
+    marques = set()
+    for e in envois:
+        d = date.fromisoformat(e["jour"])
+        marques |= {d.isoformat(), (d + timedelta(days=1)).isoformat()}
+    avec = [j["clics"] for j in jours if j["cle"] in marques]
+    sans = [j["clics"] for j in jours if j["cle"] not in marques]
+    if not avec or len(sans) < 7:
+        return ""
+    return (f"Les jours d'envoi d'une newsletter ou d'un SMS et leurs lendemains, le site a reçu en moyenne {nombre(sum(avec) / len(avec), 1)} clics "
+            f"Google par jour, contre {nombre(sum(sans) / len(sans), 1)} les autres jours de la période. À lire avec prudence : le jour de la semaine "
+            "et la saison jouent aussi.")
 
 
 def _taux(partie: int, total: int):
@@ -849,13 +965,11 @@ def vue_sms(donnees: dict) -> dict:
     for c in campagnes:
         envoyes = _base_sms(c)
         clic = _taux(c["clics"], c["recus"]) if c["suivi"] else None
-        message = re.sub(r"#pr[ée]nom#", "[prénom]", c["message"], flags=re.I)
-        texte = message if len(message) <= 110 else message[:107].rstrip() + "…"
-        nom = "" if re.fullmatch(r"(sms|campagne)?\s*[\d/.:hH -]*", c["nom"], flags=re.I) else c["nom"]    # « SMS 19/11/2026 10h46 » : nom automatique
+        titre, texte = _titre_sms(c)
         lignes.append(dict(c, taux_recus=_taux(c["recus"], envoyes), taux_clic=clic, recus_txt=_pct(_taux(c["recus"], envoyes), 0),
                            clic_txt=_pct(clic) if clic is not None else "pas de lien suivi", contacts_txt=nombre(c["contacts"]),
                            stops_txt=nombre(c["stops"]), reponses_txt=nombre(c["reponses"]), date_txt=_date_mail(c["envoye_le"]),
-                           titre=nom or texte, texte=texte if nom else ""))
+                           titre=titre, texte=texte))
     contacts, stops = sum(c["contacts"] for c in campagnes), sum(c["stops"] for c in campagnes)
     envoyes = sum(_base_sms(c) for c in campagnes)
     recus_moy = _taux(sum(c["recus"] for c in campagnes), envoyes)
@@ -872,6 +986,100 @@ def vue_sms(donnees: dict) -> dict:
         clair["stops"] = (f"Le SMS qui a fait le plus répondre STOP (en proportion) : « {pire['titre']} », avec {nombre(pire['stops'])} STOP "
                           f"pour {nombre(_base_sms(pire))} envois.")
     return {"tuiles": tuiles, "sms": lignes, "clair": clair}
+
+
+FICHE = ("appels", "itineraires", "site", "messages", "maps", "recherche", "mobile")
+
+
+def vue_fiche(donnees: dict, du: str = "", au: str = "") -> dict:
+    """Section « Fiche Google » : meme periode que le haut de la page (decalee si Google n'a pas encore publie les derniers jours)."""
+    jours = (donnees or {}).get("jours") or []
+    if not jours:
+        return {}
+    par = {j["cle"]: j for j in jours}
+    premiere, derniere = date.fromisoformat(jours[0]["cle"]), date.fromisoformat(jours[-1]["cle"])
+    try:
+        debut, fin = date.fromisoformat(du), date.fromisoformat(au)
+    except (TypeError, ValueError):
+        fin = derniere
+        debut = fin - timedelta(days=NB_JOURS - 1)
+    nb = (fin - debut).days + 1
+    decalee = fin > derniere
+    if decalee:
+        fin = derniere
+        debut = fin - timedelta(days=nb - 1)
+    debut = max(debut, premiere)
+    nb = (fin - debut).days + 1
+
+    def somme(depart, longueur):
+        cles = [(depart + timedelta(days=i)).isoformat() for i in range(longueur)]
+        t = {k: sum(par.get(c, {}).get(k, 0) for c in cles) for k in FICHE}
+        return dict(t, vues=t["maps"] + t["recherche"], actions=t["appels"] + t["itineraires"] + t["site"])
+
+    t = somme(debut, nb)
+    compare = debut - timedelta(days=nb) >= premiere
+    p = somme(debut - timedelta(days=nb), nb) if compare else {k: 0 for k in (*FICHE, "vues", "actions")}
+    avant = f"{nombre(nb)} jours d'avant : "
+
+    def tuile(cle, titre, aide):
+        return {"valeur": nombre(t[cle]), "titre": titre, "aide": aide, "evo": evolution(t[cle], p[cle]) if compare else None, "vs": avant + nombre(p[cle])}
+
+    tuiles = [
+        tuile("appels", "appels depuis la fiche", "Personnes qui ont touché « Appeler » sur la fiche (sur téléphone, l'appel part tout de suite)."),
+        tuile("itineraires", "demandes d'itinéraire", "Personnes qui ont demandé le chemin jusqu'au club."),
+        tuile("site", "clics vers le site", "Personnes qui sont allées sur le site depuis la fiche."),
+        tuile("vues", "vues de la fiche", "Personnes qui ont vu la fiche sur Google Maps ou dans les résultats de Google (une personne comptée une fois par jour)."),
+    ]
+    annees = debut.year != fin.year
+    du_txt, au_txt = _jour(debut.isoformat()) + (f" {debut.year}" if annees else ""), _jour(fin.isoformat()) + (f" {fin.year}" if annees else "")
+    clair = {}
+    if t["vues"] or t["actions"]:
+        clair["resume"] = (f"Du {du_txt} au {au_txt}, la fiche Google de Salvéo a été vue {nombre(t['vues'])} fois. Elle a amené "
+                           f"{_s(t['appels'], 'appel')}, {_s(t['itineraires'], 'demande')} d'itinéraire et {_s(t['site'], 'clic')} vers le site.")
+        ecart = _compare(t["actions"], p["actions"]) if compare else ""
+        if ecart:
+            clair["resume"] += f" En tout, {_s(t['actions'], 'action')} : c'est {ecart} les {nombre(nb)} jours d'avant ({nombre(p['actions'])})."
+        if t["messages"]:
+            clair["resume"] += f" Et {_s(t['messages'], 'message')} reçu{'s' if t['messages'] > 1 else ''} par la fiche."
+    part_maps = round(100 * t["maps"] / t["vues"]) if t["vues"] else None
+    if t["vues"]:
+        clair["vues"] = (f"{part_maps} % des vues viennent de Google Maps, le reste des résultats de recherche Google. "
+                         f"{round(100 * t['mobile'] / t['vues'])} % viennent d'un téléphone.")
+
+    par_mois = {}
+    for j in jours:
+        par_mois.setdefault(j["cle"][:7], []).append(j)
+    mois = []
+    for cle, liste in sorted(par_mois.items(), reverse=True)[:13]:
+        annee, numero = int(cle[:4]), int(cle[5:])
+        actions = sum(j["appels"] + j["itineraires"] + j["site"] for j in liste)
+        an_dernier = par_mois.get(f"{annee - 1}-{numero:02d}", [])
+        complet = lambda l: bool(l) and l[0]["cle"].endswith("-01")
+        dernier_jour = int(liste[-1]["cle"][8:])
+        entier = complet(liste) and (date.fromisoformat(liste[-1]["cle"]) + timedelta(days=1)).month != numero
+        if complet(an_dernier) and complet(liste):
+            base = sum(j["appels"] + j["itineraires"] + j["site"] for j in an_dernier if entier or int(j["cle"][8:]) <= dernier_jour)
+        else:
+            base = 0
+        mois.append({"nom": f"{MOIS[numero - 1].capitalize()} {annee}", "actions": actions,
+                     "appels_txt": nombre(sum(j["appels"] for j in liste)), "itineraires_txt": nombre(sum(j["itineraires"] for j in liste)),
+                     "site_txt": nombre(sum(j["site"] for j in liste)), "vues_txt": nombre(sum(j["maps"] + j["recherche"] for j in liste)),
+                     "note": "" if entier else (f"jusqu'au {_jour(liste[-1]['cle'])}" if complet(liste) else "mois incomplet"),
+                     "evo": evolution(actions, base) if base else None})
+    maxi = max((m["actions"] for m in mois), default=0) or 1
+    mois = [dict(m, largeur=round(100 * m["actions"] / maxi, 1), actions_txt=nombre(m["actions"])) for m in mois]
+
+    mots = donnees.get("mots") or []
+    maxi_m = max((m["impressions"] for m in mots), default=0) or 1
+    mots = [{"cle": m["mot_cle"], "txt": ("moins de " if m.get("est_seuil") else "") + nombre(m["impressions"]),
+             "largeur": round(100 * m["impressions"] / maxi_m, 1)} for m in mots]
+    mots_periode = ""
+    if donnees.get("mots_du") and donnees.get("mots_au"):
+        d0, d1 = date.fromisoformat(donnees["mots_du"]), date.fromisoformat(donnees["mots_au"])
+        mots_periode = f"de {MOIS[d0.month - 1]} à {MOIS[d1.month - 1]} {d1.year}"
+    return {"tuiles": tuiles, "clair": clair, "du_txt": du_txt, "au_txt": au_txt, "nb_txt": nombre(nb), "decalee": decalee, "compare": compare,
+            "part_maps": part_maps, "vues_maps": nombre(t["maps"]), "vues_recherche": nombre(t["recherche"]),
+            "mois": mois, "mots": mots, "mots_periode": mots_periode}
 
 
 # ---------- pages
@@ -916,10 +1124,16 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
         local = ligne.maj_le.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Paris"))
         maj = f"{_jour(local.date().isoformat())} à {local.hour}h{local.minute:02d}"
     connexion = db.query(ConnexionSalveo).first()
-    brevo, sms = db.query(StatsSalveoBrevo).first(), db.query(StatsSalveoSms).first()
+    brevo, sms, fiche = db.query(StatsSalveoBrevo).first(), db.query(StatsSalveoSms).first(), db.query(StatsSalveoFiche).first()
+    brevo_d = json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}
+    sms_d = json.loads(sms.donnees_json) if sms and sms.donnees_json else {}
+    fiche_d = json.loads(fiche.donnees_json) if fiche and fiche.donnees_json else {}
+    v = vue(donnees, envois_salveo(brevo_d, sms_d))
+    client_fiche = client_salveo(db) if admin else None
     return _templates.TemplateResponse(request, "stats_salveo.html", {
-        "v": vue(donnees), "choix": choix, "periodes": PERIODES, "alerte_periode": alerte_periode, "b": vue_brevo(json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}),
-        "s": vue_sms(json.loads(sms.donnees_json) if sms and sms.donnees_json else {}), "sms_cle": bool(identifiants_sms()),
+        "v": v, "f": vue_fiche(fiche_d, v.get("du", ""), v.get("au", "")), "choix": choix,
+        "fiche_reliee": client_fiche.nom if client_fiche else "", "erreur_fiche": (fiche.erreur if fiche else "") if admin else "",
+        "erreur_mots": fiche_d.get("erreur_mots", "") if admin else "", "periodes": PERIODES, "alerte_periode": alerte_periode, "b": vue_brevo(brevo_d), "s": vue_sms(sms_d), "sms_cle": bool(identifiants_sms()),
         "erreur_sms": (sms.erreur if sms else "") if admin else "",
         "diag_sms": (json.loads(sms.donnees_json).get("diag") if sms and sms.donnees_json else None) if admin else None,
         "sms_individuels": (json.loads(sms.donnees_json).get("individuels", 0) if sms and sms.donnees_json else 0) if admin else 0,

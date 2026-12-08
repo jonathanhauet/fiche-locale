@@ -6,106 +6,141 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Statistiques · Salvéo Forme & Détente</title>
 <style>
-:root{--vert:#00534f;--barre:#2f7d75;--or:#d4a84a;--fond:#faf7f0;--ligne:#e4ddc9;--encre:#2d2a24;--gris:#6b6358;--jauge:#f1e9d5;
-  --bon:#1d5a3c;--bon-f:#e2f0e8;--mal:#7f1420;--mal-f:#f8dde0}
+:root{--nuit:#0f2f2c;--vert:#00534f;--barre:#2a8a7c;--menthe:#167a6b;--or:#d4a84a;--fond:#f2f5f4;--ligne:#e2e8e6;--encre:#14211f;--gris:#5a6966;--jauge:#e9f2ef;
+  --bon:#1d5a3c;--bon-f:#e2f0e8;--mal:#7f1420;--mal-f:#f8dde0;--bleu:#3563c9;--violet:#6a4fd0}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:84px}
-body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--fond);color:var(--encre);font-size:15px;line-height:1.45}
-a{color:var(--vert)}
-h1{font-size:25px;color:var(--vert);margin:0 0 4px;line-height:1.2}
-h2{font-size:20px;color:var(--vert);margin:30px 0 10px}
-h3{font-size:16px;color:var(--vert);margin:0 0 4px}
-.haut{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 20px;background:var(--vert);color:#fff}
-.marque{display:flex;align-items:center;gap:12px;font-weight:700;color:#fff}
-.marque img{height:40px;width:auto;background:#fff;border-radius:8px;padding:4px 8px}
-.marque small{display:block;font-weight:500;font-size:12px;color:#dcebe9}
-.actions{display:flex;gap:8px;align-items:center}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;font-family:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--fond);color:var(--encre);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:var(--menthe)}
+h1{font-size:27px;color:var(--encre);margin:0;line-height:1.2;letter-spacing:-.02em}
+h2{font-size:21px;color:var(--encre);margin:38px 0 4px;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+h2::before{content:"";width:6px;height:22px;border-radius:3px;background:var(--menthe)}
+h3{font-size:15px;color:var(--encre);margin:0 0 6px;letter-spacing:-.005em}
+.cadre{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+.cote{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--nuit);color:#e3efec;padding:22px 16px;display:flex;flex-direction:column;gap:18px}
+.marque{display:flex;align-items:center;gap:10px;font-weight:700;color:#fff}
+.marque img{height:38px;width:auto;background:#fff;border-radius:10px;padding:4px 8px}
+.marque span{font-size:15px;line-height:1.2}
+.marque small{display:block;font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#9fc7bf}
+.menu{display:flex;flex-direction:column;gap:2px}
+.menu .groupe{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#8fb9b1;font-weight:700;margin:12px 12px 4px}
+.menu a{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:10px;color:#dbe9e6;font-weight:500;font-size:14px;text-decoration:none}
+.menu a::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.7;flex:0 0 auto}
+.menu a:hover{background:rgba(255,255,255,.08);color:#fff}
+.menu a.actif{background:var(--menthe);color:#fff;font-weight:600}
+.bas{margin-top:auto;display:grid;gap:8px}
+.maj{font-size:12px;color:#a9cdc6}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .actions form{margin:0}
-.maj{font-size:12px;color:#dcebe9;white-space:nowrap}
 .btn{display:inline-block;border:0;border-radius:10px;padding:9px 14px;font:600 14px/1.2 inherit;font-family:inherit;cursor:pointer;background:var(--or);color:#1f2b1c;text-decoration:none;white-space:nowrap}
 .btn:hover{filter:brightness(1.07)}
-.btn.clair{background:#fff;color:var(--vert)}
+.btn.clair{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25)}
 .btn[disabled]{opacity:.7;cursor:wait}
 .btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--or);outline-offset:2px}
-.cadre{display:grid;grid-template-columns:210px minmax(0,1fr);max-width:1280px;margin:0 auto;gap:24px;padding:24px 20px 60px}
-.menu{position:sticky;top:84px;align-self:start;display:flex;flex-direction:column;gap:4px}
-.menu a{padding:9px 12px;border-radius:10px;color:var(--encre);font-weight:600;text-decoration:none}
-.menu a:hover{background:#fff;color:var(--vert)}
-.carte,.chiffre{background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:14px}
-.carte{padding:16px 18px;margin-bottom:14px;min-width:0}
-.petit{color:var(--gris);font-size:13px;margin:0 0 10px}
-.deux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+main{padding:28px 36px 70px;max-width:1180px;width:100%;min-width:0}
+.entete{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:6px}
+.entete .sous-titre{color:var(--gris);font-size:14px;margin:4px 0 0}
+.etat{display:inline-flex;align-items:center;gap:7px;background:#e3f3ee;color:#11523f;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.etat::before{content:"";width:8px;height:8px;border-radius:50%;background:#1f9d6e}
+.etat.lecture{background:#fff4d9;color:#5a420a}.etat.lecture::before{background:var(--or)}
+.carte,.chiffre{background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:16px;box-shadow:0 1px 2px rgba(15,47,44,.04),0 6px 18px rgba(15,47,44,.04)}
+.carte{padding:18px 20px;margin-bottom:16px;min-width:0}
+.petit{color:var(--gris);font-size:13px;margin:0 0 12px}
+.deux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
 .deux .carte{margin-bottom:0}
-.deux{margin-bottom:14px}
-.chiffres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
-.chiffre{padding:16px}
-.chiffre strong{display:block;font-size:32px;line-height:1.1;color:var(--vert);font-variant-numeric:tabular-nums}
+.chiffres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:14px 0 18px}
+.chiffre{padding:15px 16px 14px;border-left:4px solid var(--c,var(--menthe));display:flex;flex-direction:column}
+.chiffre:nth-child(4n+1){--c:var(--menthe);--t:#0f6b5d}.chiffre:nth-child(4n+2){--c:var(--bleu);--t:#2c55ad}
+.chiffre:nth-child(4n+3){--c:var(--violet);--t:#5640b0}.chiffre:nth-child(4n+4){--c:var(--or);--t:#7d5a10}
+.chiffre strong{display:block;font-size:30px;line-height:1.1;color:var(--encre);font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:4px}
 .chiffre span{display:block;color:var(--gris);font-size:13px}
-.chiffre .evo{display:inline-block;margin-top:8px}
-.chiffre .vs{font-size:12px;margin-top:2px}
-.evo{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:#efe9d9;color:#4a4238;white-space:nowrap}
+.chiffre .titre{order:-1;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--gris)}
+.chiffre .evo{display:inline-block;align-self:flex-start;margin-top:8px}
+.chiffre .vs{font-size:12px;margin-top:3px;color:var(--t,var(--gris));font-weight:600}
+.chiffre .expl{margin-top:8px;font-size:12.5px;line-height:1.4}
+.chiffres.quatre{grid-template-columns:repeat(4,minmax(0,1fr))}
+.evo{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:#eef1f0;color:#3c4a47;white-space:nowrap}
 .chiffre .evo.bon,.evo.bon{background:var(--bon-f);color:var(--bon)}
 .chiffre .evo.mauvais,.evo.mauvais{background:var(--mal-f);color:var(--mal)}
-.barres{display:flex;align-items:flex-end;gap:3px;height:200px;border-bottom:1px solid var(--ligne)}
+.barres{display:flex;align-items:flex-end;gap:3px;height:210px;border-bottom:1px solid var(--ligne);background:repeating-linear-gradient(to top,transparent 0,transparent 51.5px,#eef2f1 51.5px,#eef2f1 52.5px)}
 .barre{flex:1;height:100%;display:flex;align-items:flex-end;min-width:0;position:relative;cursor:default}
 .barre i{display:block;width:100%;background:var(--barre);border-radius:4px 4px 0 0;min-height:2px}
 .barre:hover i,.barre:focus-visible i{background:var(--vert)}
 .barre:focus-visible{outline:2px solid var(--or)}
+.envois{display:flex;gap:3px;margin-top:5px;min-height:16px}
+.envois span{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px}
+.pastille{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:9px;font-weight:800;line-height:1;font-style:normal}
+.pastille.newsletter{background:var(--or);color:#2d2205}.pastille.sms{background:var(--bleu);color:#fff}.pastille.plus{background:#dfe6e4;color:var(--encre)}
+.legende-envois{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--gris);margin:10px 0 0;align-items:center}
+.legende-envois span{display:inline-flex;align-items:center;gap:6px}
 .jours{display:flex;gap:3px;margin-top:4px}
 .jours small{flex:1;min-width:0;font-size:10px;line-height:1.15;text-align:center;color:var(--gris)}
-#bulle{position:fixed;z-index:9;pointer-events:none;background:#1d2b29;color:#fff;border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.35;max-width:220px;display:none}
+#bulle{position:fixed;z-index:9;pointer-events:none;background:#10211f;color:#fff;border-radius:10px;padding:8px 11px;font-size:13px;line-height:1.4;max-width:260px;display:none;box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .tab{width:100%;border-collapse:collapse;font-size:14px}
-.tab th{text-align:left;color:var(--gris);font-size:12px;font-weight:600;padding:6px 5px;vertical-align:bottom}
-.tab td{padding:7px 5px;border-top:1px solid var(--ligne);overflow-wrap:anywhere;color:var(--encre)}
+.tab th{text-align:left;color:var(--gris);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:6px 6px;vertical-align:bottom}
+.tab td{padding:8px 6px;border-top:1px solid var(--ligne);overflow-wrap:anywhere;color:var(--encre)}
 .tab .n{text-align:right;white-space:nowrap;width:1%;padding-left:10px;font-variant-numeric:tabular-nums}
 .jauge{position:relative}
-.jauge i{position:absolute;left:0;top:4px;bottom:4px;background:var(--jauge);border-radius:4px}
+.jauge i{position:absolute;left:0;top:5px;bottom:5px;background:var(--jauge);border-radius:6px}
 .jauge span,.jauge a{position:relative}
 .sous{display:block;font-size:12px;color:var(--gris)}
 .tab td.plus{color:var(--bon);font-weight:700}.tab td.moins{color:var(--mal);font-weight:700}
 .semaine{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .semaine li{display:grid;grid-template-columns:82px 1fr 46px;gap:10px;align-items:center;font-size:14px}
+.semaine li>span:nth-child(2){background:#f1f5f4;border-radius:999px}
 .semaine b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
-.semaine i{display:block;height:14px;background:var(--barre);border-radius:0 4px 4px 0;min-width:2px}
-.partage{display:flex;height:16px;gap:2px;margin:6px 0 8px}
-.partage i{display:block;min-width:2px}
-.partage i:first-child{background:var(--vert);border-radius:4px 0 0 4px}.partage i:last-child{background:var(--or);border-radius:0 4px 4px 0}
-.legende{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:0 0 4px;padding:0;list-style:none}
-.legende li::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px;background:var(--vert)}
+.semaine i{display:block;height:12px;background:var(--barre);border-radius:999px;min-width:4px}
+.rond{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin:6px 0 4px}
+.donut{--p:50;width:132px;height:132px;flex:0 0 auto;border-radius:50%;background:conic-gradient(var(--vert) calc(var(--p) * 1%),#fff 0 calc(var(--p) * 1% + .6%),var(--or) 0 99.4%,#fff 0);display:grid;place-items:center}
+.donut::after{content:"";grid-area:1/1;width:88px;height:88px;border-radius:50%;background:#fff}
+.donut b{grid-area:1/1;z-index:1;font-size:24px;line-height:1;text-align:center;letter-spacing:-.02em}
+.donut b small{display:block;font-size:10.5px;font-weight:600;color:var(--gris);letter-spacing:0;margin-top:3px}
+.legende{display:grid;gap:8px;font-size:14px;margin:0;padding:0;list-style:none;flex:1;min-width:200px}
+.legende li{display:flex;gap:8px;align-items:baseline}
+.legende li::before{content:"";flex:0 0 auto;width:11px;height:11px;border-radius:3px;background:var(--vert);transform:translateY(1px)}
 .legende li:last-child::before{background:var(--or)}
 .note{background:#fff7e0;color:#4d3a08;border:1px solid #ead396;border-radius:12px;padding:12px 16px;margin:0 0 14px}
 .note.mal{background:var(--mal-f);color:var(--mal);border-color:#e5b3b9}
 .note .btn{margin-top:8px}
+.admin{margin-bottom:8px}
 .lien{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .lien input{flex:1;min-width:200px;border:1px solid var(--ligne);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;background:#fff;color:var(--encre)}
-details summary{cursor:pointer;color:var(--vert);font-weight:600;margin-top:12px}
+details summary{cursor:pointer;color:var(--menthe);font-weight:600;margin-top:12px}
 dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 .defile{overflow-x:auto}
-.aide{display:grid;gap:5px;margin:0 0 12px;font-size:14px;color:var(--encre)}
-.aide p{margin:0}.aide b{color:var(--vert)}
-.phrase{background:#e8f1ef;color:#12413d;border-left:4px solid var(--barre);border-radius:0 10px 10px 0;padding:9px 13px;margin:0 0 12px;font-size:15px}
-.chiffre .titre{font-weight:700;color:var(--encre);font-size:14px}
-.chiffre .expl{margin-top:8px;font-size:13px}
+.aide{display:grid;gap:4px;margin:0 0 12px;font-size:13.5px;color:#34413e}
+.aide p{margin:0}.aide b{color:var(--menthe)}
+.phrase{background:#e9f4f1;color:#0f3f39;border-left:4px solid var(--menthe);border-radius:0 12px 12px 0;padding:10px 14px;margin:0 0 12px;font-size:15px}
 .mots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;margin:8px 0 0}
-.chiffres.quatre{grid-template-columns:repeat(4,minmax(0,1fr))}
-.periode{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:14px;padding:12px 16px;margin:0 0 12px}
-.periode label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--gris)}
-.periode select,.periode input{font:inherit;font-size:15px;color:var(--encre);background:#fff;border:1px solid var(--ligne);border-radius:8px;padding:7px 9px}
+.mots dt{color:var(--menthe)}.mots dd{margin:0;color:var(--encre);font-size:14px}
+.periode{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:16px;padding:12px 16px;margin:14px 0 10px}
+.periode label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gris)}
+.periode select,.periode input{font:inherit;font-size:15px;letter-spacing:0;text-transform:none;color:var(--encre);background:#fff;border:1px solid var(--ligne);border-radius:10px;padding:7px 10px}
 .periode .dates{display:flex;gap:10px;flex-wrap:wrap}
 .periode .dates[hidden]{display:none}
-.mots dt{color:var(--vert)}.mots dd{margin:0;color:var(--encre);font-size:14px}
+@media (max-width:1100px){.chiffres.quatre{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){
-  .cadre{grid-template-columns:minmax(0,1fr);padding:12px 12px 50px;gap:10px}
-  .menu{position:static;flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:6px}
-  .menu a{flex:0 0 auto;background:#fff;border:1px solid var(--ligne);padding:8px 11px;font-size:14px}
+  .cadre{grid-template-columns:minmax(0,1fr)}
+  .cote{position:sticky;top:0;z-index:5;height:auto;padding:10px 12px;gap:8px;flex-direction:column}
+  .haut-mobile{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .marque img{height:32px}.marque small{display:none}
+  .menu{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:2px;scrollbar-width:none}.menu::-webkit-scrollbar{display:none}
+  .menu .groupe{display:none}
+  .menu a{flex:0 0 auto;background:rgba(255,255,255,.08);padding:7px 11px;font-size:13px}
+  .menu a::before{display:none}
+  .bas{margin:0}.bas .maj,.bas .voir{display:none}
+  main{padding:16px 12px 50px}
+  .entete{flex-direction:column;gap:8px}
   .deux,.mots{grid-template-columns:minmax(0,1fr)}
-  .haut{padding:9px 12px}.maj,.marque small,.voir{display:none}
-  .chiffres{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .chiffre{padding:12px}.chiffre strong{font-size:25px}.chiffres.quatre{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .barres{gap:2px;height:160px}.jours small{font-size:8px}.jours small:nth-child(even){visibility:hidden}.jours{gap:2px}
+  .chiffres,.chiffres.quatre{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .chiffre{padding:12px}.chiffre strong{font-size:24px}
+  .barres{gap:2px;height:160px}.jours small{font-size:8px}.jours small:nth-child(even){visibility:hidden}.jours,.envois{gap:2px}
+  .pastille{width:7px;height:7px;font-size:0}
+  html{scroll-padding-top:120px}
 }
-@media (max-width:480px){.facultatif{display:none}}
-@media print{.haut,.menu,.admin,.periode{display:none}.cadre{display:block}}
+@media (min-width:901px){.haut-mobile{display:contents}.menu{order:2}.bas{order:3}}
+@media (max-width:480px){.facultatif{display:none}.donut{width:110px;height:110px}.donut::after{width:72px;height:72px}}
+@media print{.cote,.admin,.periode{display:none}.cadre{display:block}main{padding:0}}
 </style>
 </head>
 <body>
@@ -122,19 +157,26 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   {% for m in liste %}<tr><td>{{ m.cle }}</td><td class="n">{{ m.avant }} → {{ m.apres }}</td><td class="n {{ sens }}">{{ m.ecart_txt }}</td></tr>{% endfor %}</table>{% endif %}
 </div>
 {% endmacro %}
-<header class="haut">
-  <div class="marque"><img src="/static/salveo-logo.png" alt="Salvéo Forme & Détente"><span>Statistiques<small>Google, newsletters{% if s %} et SMS{% endif %}</small></span></div>
-  <div class="actions">
-    {% if en_lecture and maj %}<span class="maj">Lecture en cours…</span>{% elif maj %}<span class="maj">Chiffres lus le {{ maj }}</span>{% endif %}
-    <form method="post" action="/salveo/{{ jeton }}/actualiser" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Lecture…'"><button class="btn">↻ Actualiser</button></form>
-    <a class="btn clair voir" href="{{ url_site }}" target="_blank" rel="noopener">Voir le site ↗</a>
-  </div>
-</header>
 <div class="cadre">
-  <nav class="menu" aria-label="Sections">
-    <a href="#mots">Mots à connaître</a><a href="#resume">Résumé</a><a href="#jours">Jour par jour</a><a href="#recherches">Recherches</a><a href="#progresser">Où progresser</a><a href="#pages">Pages</a>
-    <a href="#tendances">Hausses et baisses</a><a href="#questions">Questions</a><a href="#mois">Mois par mois</a>{% if b %}<a href="#newsletters">Newsletters</a>{% endif %}{% if s %}<a href="#sms">SMS</a>{% endif %}
-  </nav>
+  <aside class="cote">
+    <div class="haut-mobile">
+      <div class="marque"><img src="/static/salveo-logo.png" alt="Salvéo Forme & Détente"><span><small>Tableau de bord</small>Statistiques</span></div>
+      <div class="bas">
+        {% if en_lecture and maj %}<span class="maj">Lecture en cours…</span>{% elif maj %}<span class="maj">Chiffres lus le {{ maj }}</span>{% endif %}
+        <div class="actions">
+          <form method="post" action="/salveo/{{ jeton }}/actualiser" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Lecture…'"><button class="btn">↻ Actualiser</button></form>
+          <a class="btn clair voir" href="{{ url_site }}" target="_blank" rel="noopener">Voir le site ↗</a>
+        </div>
+      </div>
+    </div>
+    <nav class="menu" aria-label="Sections">
+      <span class="groupe">Le site dans Google</span>
+      <a href="#mots">Mots à connaître</a><a href="#resume">Résumé</a><a href="#jours">{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] if v else "Jour par jour" }}</a><a href="#recherches">Recherches</a><a href="#progresser">Où progresser</a><a href="#pages">Pages</a>
+      <a href="#tendances">Hausses et baisses</a><a href="#questions">Questions</a><a href="#mois">Mois par mois</a>
+      {% if f %}<span class="groupe">Google Maps</span><a href="#fiche">Fiche Google</a>{% endif %}
+      {% if b or s %}<span class="groupe">Envois</span>{% endif %}{% if b %}<a href="#newsletters">Newsletters</a>{% endif %}{% if s %}<a href="#sms">SMS</a>{% endif %}
+    </nav>
+  </aside>
   <main>
     {% if admin %}<div class="admin">
       {% if message %}<p class="note" role="status">{{ message }}</p>{% endif %}
@@ -144,6 +186,9 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% if s and sms_individuels %}<p class="petit">SMS : {{ sms_individuels }} envoi{{ "s" if sms_individuels > 1 }} à moins de 5 personnes (rappels, messages individuels, tests) ne {{ "sont" if sms_individuels > 1 else "est" }} pas compté{{ "s" if sms_individuels > 1 }}.</p>{% endif %}
       {% if diag_sms and not s %}<p class="note">SMS : allmysms a répondu sans campagne à montrer (campagnes annoncées : {{ diag_sms.annonce }}, reçues : {{ diag_sms.recues }}, avec une date lisible : {{ diag_sms.datees }}, statuts : {{ diag_sms.statuts }}, exemple de date : « {{ diag_sms.exemple_date }} », forme : {{ diag_sms.forme }}).</p>{% endif %}
       {% if not sms_cle %}<p class="note">SMS : les identifiants allmysms ne sont pas installés (SALVEO_ALLMYSMS_LOGIN et SALVEO_ALLMYSMS_API_KEY), la partie SMS ne s'affiche pas.</p>{% endif %}
+      {% if not fiche_reliee %}<p class="note">Fiche Google : aucun client « Salvéo » avec sa fiche Google reliée sur la plateforme. Relie la fiche au client Salvéo pour afficher la partie Fiche Google.</p>{% endif %}
+      {% if erreur_fiche %}<div class="note mal"><strong>Fiche Google : lecture impossible.</strong> {{ erreur_fiche }}</div>{% endif %}
+      {% if erreur_mots %}<p class="petit">Fiche Google : les recherches qui font voir la fiche n'ont pas pu être lues ({{ erreur_mots }}).</p>{% endif %}
       {% if not brevo_cle %}<p class="note">Newsletters : la clé Brevo de Salvéo n'est pas installée (variable SALVEO_BREVO_API_KEY), la partie Newsletters ne s'affiche pas.</p>{% endif %}
       {% if erreur %}<div class="note mal"><strong>Lecture impossible.</strong> {{ erreur }}<br><a class="btn" href="/stats-salveo/connecter">Connecter le compte Google de Salvéo</a></div>{% endif %}
       <div class="carte"><h3>Réglages (visibles par toi seul)</h3>
@@ -152,8 +197,11 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
         <div class="lien"><input id="lien" readonly value="{{ lien }}" aria-label="Lien à partager"><button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('lien').value);this.textContent='Copié'">Copier</button></div>
       </div></div>{% endif %}
 
-    <h1>Statistiques Google de Salvéo</h1>
-    <p class="petit">Cette page montre ce qui se passe quand quelqu'un cherche sur Google et voit, ou visite, le site de Salvéo. Elle ne compte pas les visites venues de Facebook, d'Instagram ou des e-mails.{% if b or s %} Tout en bas, des parties à part montrent {% if b %}les <a href="#newsletters">newsletters</a> envoyées par e-mail{% endif %}{% if b and s %} et {% endif %}{% if s %}les <a href="#sms">SMS</a>{% endif %}.{% endif %}</p>
+    <div class="entete">
+      <div><h1>Statistiques de Salvéo</h1><p class="sous-titre">Salvéo Forme &amp; Détente · le site dans Google{% if f %}, la fiche Google{% endif %}{% if b %}, les newsletters{% endif %}{% if s %}, les SMS{% endif %}</p></div>
+      {% if en_lecture %}<span class="etat lecture">Lecture en cours</span>{% elif maj %}<span class="etat">À jour · {{ maj }}</span>{% endif %}
+    </div>
+    <p class="petit">Cette page montre d'abord ce qui se passe quand quelqu'un cherche sur Google et voit, ou visite, le site de Salvéo. Ces chiffres ne comptent pas les visites venues de Facebook, d'Instagram ou des e-mails.{% if f or b or s %} Plus bas, des parties à part montrent {% if f %}la <a href="#fiche">fiche Google</a> (Google Maps){% endif %}{% if f and (b or s) %}, {% endif %}{% if b %}les <a href="#newsletters">newsletters</a> envoyées par e-mail{% endif %}{% if b and s %} et {% endif %}{% if s %}les <a href="#sms">SMS</a>{% endif %}.{% endif %}</p>
     <div class="carte" id="mots"><h3>4 mots à connaître</h3><dl class="mots">
       <div><dt>Affichage</dt><dd>Le site apparaît dans les résultats de Google. La personne n'a pas forcément cliqué.</dd></div>
       <div><dt>Clic</dt><dd>La personne a cliqué sur le site de Salvéo.</dd></div>
@@ -182,10 +230,12 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 
     <h2 id="jours">{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] }}</h2>
     <div class="carte"><h3>Clics par {{ v.unite }} depuis Google ({{ v.nb_txt }} jours)</h3>
-      {{ aide("combien de clics Google a amenés sur le site, " ~ {"jour": "chaque jour", "semaine": "chaque semaine", "mois": "chaque mois"}[v.unite] ~ ".", "une barre = " ~ {"jour": "un jour", "semaine": "une semaine (du lundi au dimanche)", "mois": "un mois"}[v.unite] ~ ". Plus elle est haute, plus il y a eu de clics. Passez sur une barre (ou touchez-la) pour voir le chiffre. La barre la plus haute a fait " ~ v.barres_max ~ " clics.", "voir si un e-mail, une publication ou un événement a fait monter les recherches ce jour-là.", "") }}
-      <div class="barres">{% for b in v.barres %}<div class="barre" tabindex="0" data-bulle="{{ b.jour|capitalize }} : {{ b.clics }} clics, {{ b.affichages }} affichages" aria-label="{{ b.jour }} : {{ b.clics }} clics, {{ b.affichages }} affichages"><i style="height:{{ b.hauteur }}%"></i></div>{% endfor %}</div>
+      {{ aide("combien de clics Google a amenés sur le site, " ~ {"jour": "chaque jour", "semaine": "chaque semaine", "mois": "chaque mois"}[v.unite] ~ ".", "une barre = " ~ {"jour": "un jour", "semaine": "une semaine (du lundi au dimanche)", "mois": "un mois"}[v.unite] ~ ". Plus elle est haute, plus il y a eu de clics. Passez sur une barre (ou touchez-la) pour voir le chiffre. La barre la plus haute a fait " ~ v.barres_max ~ " clics.", "voir si un e-mail, une publication ou un événement a fait monter les recherches ce jour-là." ~ (" Les pastilles sous les barres marquent les envois (N = newsletter, S = SMS). Un clic dans le mail ou le SMS lui-même ne passe pas par Google et n'est pas compté ici : on voit les gens qui cherchent Salvéo sur Google après l'envoi." if v.avec_envois else ""), v.clair.envois) }}
+      <div class="barres">{% for b in v.barres %}<div class="barre" tabindex="0" data-bulle="{{ b.bulle }}" aria-label="{{ b.bulle }}"><i style="height:{{ b.hauteur }}%"></i></div>{% endfor %}</div>
+      {% if v.avec_envois %}<div class="envois" aria-hidden="true">{% for b in v.barres %}<span>{% for e in b.envois[:2] %}<i class="pastille {{ e.type }}">{{ "N" if e.type == "newsletter" else "S" }}</i>{% endfor %}{% if b.envois|length > 2 %}<i class="pastille plus">+</i>{% endif %}</span>{% endfor %}</div>{% endif %}
       <div class="jours" aria-hidden="true">{% for b in v.barres %}<small>{{ b.initiale }}<br>{{ b.numero }}</small>{% endfor %}</div>
-      <details><summary>Voir les chiffres {{ {"jour": "jour par jour", "semaine": "semaine par semaine", "mois": "mois par mois"}[v.unite] }}</summary><table class="tab"><tr><th>{{ v.unite|capitalize }}</th><th class="n">Clics</th><th class="n">Affichages</th></tr>{% for b in v.barres|reverse %}<tr><td>{{ b.jour|capitalize }}</td><td class="n">{{ b.clics }}</td><td class="n">{{ b.affichages }}</td></tr>{% endfor %}</table></details>
+      <details><summary>Voir les chiffres {{ {"jour": "jour par jour", "semaine": "semaine par semaine", "mois": "mois par mois"}[v.unite] }}</summary><table class="tab"><tr><th>{{ v.unite|capitalize }}</th><th class="n">Clics</th><th class="n">Affichages</th>{% if v.avec_envois %}<th>Envois</th>{% endif %}</tr>{% for b in v.barres|reverse %}<tr><td>{{ b.jour|capitalize }}</td><td class="n">{{ b.clics }}</td><td class="n">{{ b.affichages }}</td>{% if v.avec_envois %}<td>{% for e in b.envois %}{{ e.nature }} « {{ e.titre }} »{% if not loop.last %}<br>{% endif %}{% endfor %}</td>{% endif %}</tr>{% endfor %}</table></details>
+      {% if v.avec_envois %}<p class="legende-envois">{% if v.avec_newsletter %}<span><i class="pastille newsletter">N</i>Newsletter</span>{% endif %}{% if v.avec_sms %}<span><i class="pastille sms">S</i>SMS</span>{% endif %}<span>Passez sur une barre pour voir le nom de l'envoi.</span></p>{% endif %}
     </div>
     <div class="deux">
       <div class="carte"><h3>Les jours où l'on cherche le plus Salvéo</h3>{{ aide("le nombre moyen de clics pour chaque jour de la semaine, sur les 12 dernières semaines.", "", "savoir quand les gens cherchent Salvéo, par exemple pour choisir le jour d'une publication.", v.clair.semaine) }}
@@ -196,9 +246,9 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 
     <h2 id="recherches">Ce que les gens tapent dans Google</h2>
     {% if v.part_marque is not none %}<div class="carte"><h3>Connaissent-ils déjà Salvéo ?</h3>
-      {{ aide("si les gens ont tapé le nom « Salvéo », ou autre chose comme « spa Langon ».", "la partie verte, ce sont les gens qui connaissent déjà le nom. La partie dorée, ce sont ceux qui cherchaient une activité et sont tombés sur Salvéo.", "la partie dorée amène de nouvelles personnes. C'est elle qu'on cherche à faire grandir.", v.clair.marque) }}
-      <div class="partage" role="img" aria-label="{{ v.part_marque }} % des clics avec le nom Salvéo, {{ 100 - v.part_marque }} % sans"><i style="width:{{ v.part_marque }}%"></i><i style="width:{{ 100 - v.part_marque }}%"></i></div>
-      <ul class="legende"><li><strong>{{ v.part_marque }} %</strong> des clics : ils ont tapé le nom Salvéo ({{ v.clics_marque }})</li><li><strong>{{ 100 - v.part_marque }} %</strong> : ils cherchaient une activité et ont trouvé Salvéo ({{ v.clics_decouverte }})</li></ul>
+      {{ aide("si les gens ont tapé le nom « Salvéo », ou autre chose comme « spa Langon ».", "la partie verte du cercle, ce sont les gens qui connaissent déjà le nom. La partie dorée, ce sont ceux qui cherchaient une activité et sont tombés sur Salvéo.", "la partie dorée amène de nouvelles personnes. C'est elle qu'on cherche à faire grandir.", v.clair.marque) }}
+      <div class="rond"><div class="donut" style="--p:{{ v.part_marque }}" role="img" aria-label="{{ v.part_marque }} % des clics avec le nom Salvéo, {{ 100 - v.part_marque }} % sans"><b>{{ 100 - v.part_marque }} %<small>nouvelles<br>personnes</small></b></div>
+      <ul class="legende"><li><span><strong>{{ v.part_marque }} %</strong> des clics : ils ont tapé le nom Salvéo ({{ v.clics_marque }})</span></li><li><span><strong>{{ 100 - v.part_marque }} %</strong> : ils cherchaient une activité et ont trouvé Salvéo ({{ v.clics_decouverte }})</span></li></ul></div>
       {% if v.clair.detail_marque %}<p class="petit" style="margin:6px 0 0">{{ v.clair.detail_marque }}</p>{% endif %}</div>{% endif %}
     {% macro recherches(liste, vide) %}<div class="defile"><table class="tab"><tr><th>Recherche</th><th class="n">Clics</th><th class="n">Affich.</th><th class="n facultatif">Position</th></tr>
       {% for r in liste %}<tr><td class="jauge"><i style="width:{{ r.largeur }}%"></i><span>{{ r.cle }}</span></td><td class="n">{{ r.clics_txt }}</td><td class="n">{{ r.affichages_txt }}</td><td class="n facultatif">{{ r.position_txt }}</td></tr>{% else %}<tr><td colspan="4">{{ vide }}</td></tr>{% endfor %}</table></div>{% endmacro %}
@@ -234,6 +284,23 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% for m in v.mois %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.nom }}{% if m.note %}<span class="sous">{{ m.note }}</span>{% endif %}</span></td><td class="n">{{ m.clics_txt }}</td><td class="n">{% if m.evo %}{{ evo(m.evo) }}{% else %}—{% endif %}</td><td class="n facultatif">{{ m.affichages_txt }}</td><td class="n facultatif">{{ m.position_txt }}</td></tr>{% endfor %}</table></div></div>
     {% endif %}
 
+    {% if f %}
+    <h2 id="fiche">La fiche Google (Maps)</h2>
+    <p class="petit">La fiche de Salvéo sur Google Maps et dans les résultats de Google : ce que les gens font directement depuis la fiche, souvent sans passer par le site. Du {{ f.du_txt }} au {{ f.au_txt }} ({{ f.nb_txt }} jours){% if f.compare %}, comparé aux {{ f.nb_txt }} jours juste avant{% endif %}.{% if f.decalee %} Google publie les chiffres de la fiche avec quelques jours de retard : la période est décalée d'autant.{% else %} Même période que le haut de la page.{% endif %}</p>
+    {% if f.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ f.clair.resume }}</p>{% endif %}
+    <div class="chiffres quatre">{% for t in f.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
+    <div class="deux">
+      <div class="carte"><h3>Où la fiche a été vue</h3>{{ aide("si les gens ont vu la fiche sur Google Maps ou dans les résultats de recherche Google.", "partie verte : Google Maps. Partie dorée : la recherche Google (la fiche s'affiche à droite sur ordinateur, ou en haut sur téléphone).", "", f.clair.vues) }}
+        {% if f.part_maps is not none %}<div class="rond"><div class="donut" style="--p:{{ f.part_maps }}" role="img" aria-label="{{ f.part_maps }} % des vues sur Google Maps, {{ 100 - f.part_maps }} % dans la recherche Google"><b>{{ f.part_maps }} %<small>sur Maps</small></b></div>
+        <ul class="legende"><li><span><strong>{{ f.vues_maps }}</strong> vues sur Google Maps</span></li><li><span><strong>{{ f.vues_recherche }}</strong> vues dans la recherche Google</span></li></ul></div>{% else %}<p class="petit">Pas de vue sur cette période.</p>{% endif %}</div>
+      <div class="carte"><h3>Ce que les gens tapent pour trouver la fiche</h3>{{ aide("les recherches qui ont fait apparaître la fiche, " ~ (f.mots_periode or "sur les 3 derniers mois complets") ~ ".", "« moins de 15 » : Google ne donne pas le chiffre exact quand il est petit.", "vérifier que la fiche sort sur les activités du club, et pas seulement sur son nom.", "") }}
+        <div class="defile"><table class="tab"><tr><th>Recherche</th><th class="n">Vues</th></tr>{% for m in f.mots %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.cle }}</span></td><td class="n">{{ m.txt }}</td></tr>{% else %}<tr><td colspan="2">Google n'a pas encore donné ces recherches.</td></tr>{% endfor %}</table></div></div>
+    </div>
+    <div class="carte"><h3>La fiche mois par mois</h3>{{ aide("chaque mois, ce que les gens ont fait depuis la fiche : appeler, demander l'itinéraire, aller sur le site.", "« Actions » = appels + itinéraires + clics vers le site. « Sur un an » compare avec le même mois de l'année d'avant (un tiret : Google n'a pas gardé assez de chiffres).", "voir les saisons du club, et si la fiche amène plus de monde qu'il y a un an.", "") }}
+      <div class="defile"><table class="tab"><tr><th>Mois</th><th class="n">Actions</th><th class="n">Sur un an</th><th class="n">Appels</th><th class="n facultatif">Itinéraires</th><th class="n facultatif">Site</th><th class="n facultatif">Vues</th></tr>
+      {% for m in f.mois %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.nom }}{% if m.note %}<span class="sous">{{ m.note }}</span>{% endif %}</span></td><td class="n">{{ m.actions_txt }}</td><td class="n">{% if m.evo %}{{ evo(m.evo) }}{% else %}—{% endif %}</td><td class="n">{{ m.appels_txt }}</td><td class="n facultatif">{{ m.itineraires_txt }}</td><td class="n facultatif">{{ m.site_txt }}</td><td class="n facultatif">{{ m.vues_txt }}</td></tr>{% endfor %}</table></div></div>
+    {% endif %}
+
     {% if b %}
     <h2 id="newsletters">Newsletters</h2>
     <p class="petit">Les mails envoyés aux contacts de Salvéo avec Brevo, sur les 12 derniers mois. Ces chiffres n'ont rien à voir avec Google.</p>
@@ -259,13 +326,13 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     <div class="carte"><h3>Campagne par campagne</h3>
       {{ aide("chaque envoi de SMS, le plus récent en haut : à combien de personnes, combien sont bien arrivés, combien ont répondu ou demandé à ne plus en recevoir.",
               "« Arrivés » = SMS reçus par le téléphone, sur 100 envoyés. Un SMS n'a pas de taux d'ouverture : le téléphone ne dit pas s'il a été lu (en pratique, presque tous les SMS le sont).",
-              "surveiller les STOP : beaucoup de STOP d'un coup veut dire que le message ou le moment ne plaisait pas. Pour voir l'effet d'un SMS sur le site, regarder les clics Google du jour dans « Jour par jour ».", s.clair.stops) }}
+              "surveiller les STOP : beaucoup de STOP d'un coup veut dire que le message ou le moment ne plaisait pas. Pour voir l'effet d'un SMS sur le site, regarder les pastilles S sous la courbe « Jour par jour ».", s.clair.stops) }}
       <div class="defile"><table class="tab"><tr><th>SMS</th><th class="n">Envoyés</th><th class="n">Arrivés</th><th class="n facultatif">Réponses</th><th class="n">STOP</th></tr>
       {% for c in s.sms %}<tr><td>{{ c.titre }}<span class="sous">{{ c.date_txt }}{% if c.texte %} · {{ c.texte }}{% endif %}</span></td><td class="n">{{ c.contacts_txt }}</td><td class="n">{{ c.recus_txt }}</td><td class="n facultatif">{{ c.reponses_txt }}</td><td class="n">{{ c.stops_txt }}</td></tr>{% endfor %}</table></div>
     </div>
     {% endif %}
 
-    <p class="petit">Les chiffres Google viennent de Google Search Console, l'outil gratuit de Google pour les sites.{% if b %} Ceux des newsletters viennent de Brevo, le logiciel d'envoi des mails.{% endif %}{% if s %} Ceux des SMS viennent d'allmysms.{% endif %}</p>
+    <p class="petit">Les chiffres Google viennent de Google Search Console, l'outil gratuit de Google pour les sites.{% if f %} Ceux de la fiche viennent de Google Business Profile.{% endif %}{% if b %} Ceux des newsletters viennent de Brevo, le logiciel d'envoi des mails.{% endif %}{% if s %} Ceux des SMS viennent d'allmysms.{% endif %}</p>
   </main>
 </div>
 <div id="bulle" role="status"></div>
@@ -284,6 +351,11 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     choix.addEventListener('change',function(){if(choix.value==='choix'){dates.hidden=false;return;}
       dates.querySelectorAll('input').forEach(function(i){i.disabled=true});document.body.style.cursor='wait';form.submit();});
     form.addEventListener('submit',function(){if(choix.value==='choix'){choix.disabled=true;}else{dates.querySelectorAll('input').forEach(function(i){i.disabled=true});}document.body.style.cursor='wait';});}
+  var liens=[].slice.call(document.querySelectorAll('.menu a'));
+  function actif(){var courant=null;liens.forEach(function(a){var c=document.getElementById(a.getAttribute('href').slice(1));if(c&&c.getBoundingClientRect().top<140)courant=a;});
+    liens.forEach(function(a){a.classList.toggle('actif',a===courant)});
+    if(courant&&innerWidth<=900){var m=courant.parentNode;if(courant.offsetLeft<m.scrollLeft||courant.offsetLeft+courant.offsetWidth>m.scrollLeft+m.clientWidth)m.scrollLeft=courant.offsetLeft-12;}}
+  addEventListener('scroll',actif,{passive:true});actif();
   {% if en_lecture %}var essais=0,t=setInterval(function(){if(++essais>30){clearInterval(t);return;}
     fetch('/salveo/{{ jeton }}/etat').then(function(r){return r.json()}).then(function(d){if(!d.en_lecture){clearInterval(t);location.reload();}}).catch(function(){});},3000);{% endif %}
 })();
