@@ -110,6 +110,17 @@ class StatsSalveoSms(Base):
     essai_le = Column(DateTime, nullable=True)
 
 
+class PeriodeSalveo(Base):
+    """Chiffres d'une periode choisie sur la page (autre que les 28 derniers jours), gardes DUREE_CACHE."""
+
+    __tablename__ = "stats_salveo_periodes"
+
+    id = Column(Integer, primary_key=True)
+    cle = Column(String, index=True)                           # « 2026-10-01_2026-10-31 »
+    donnees_json = Column(Text, default="")
+    lu_le = Column(DateTime, nullable=True)
+
+
 class ErreurSms(RuntimeError):
     """Phrase claire affichee a Jonathan seulement."""
 
@@ -206,9 +217,14 @@ def lire(identifiants, site: str, aujourd_hui: date) -> dict:
     jours = [_ligne(r) for r in _lire(identifiants, site, date(rang // 12, rang % 12 + 1, 1), aujourd_hui, ["date"], 600)]
     jours.sort(key=lambda j: j["cle"])
     fin = date.fromisoformat(jours[-1]["cle"]) if jours else aujourd_hui - timedelta(days=search_console.RETARD_DONNEES_JOURS)
-    debut = fin - timedelta(days=NB_JOURS - 1)
+    return {"site": site, "fin": fin.isoformat(), "jours": jours, **lire_periode(identifiants, site, fin - timedelta(days=NB_JOURS - 1), fin)}
+
+
+def lire_periode(identifiants, site: str, debut: date, fin: date) -> dict:
+    """Recherches, pages, appareils et questions d'une periode, plus la periode d'avant de meme longueur : 7 lectures chez Google."""
+    nb = (fin - debut).days + 1
     fin_prec = debut - timedelta(days=1)
-    debut_prec = fin_prec - timedelta(days=NB_JOURS - 1)
+    debut_prec = fin_prec - timedelta(days=nb - 1)
 
     def lignes(dimension, d, f, limite):
         return [_ligne(r) for r in _lire(identifiants, site, d, f, [dimension], limite)]
@@ -218,9 +234,8 @@ def lire(identifiants, site: str, aujourd_hui: date) -> dict:
         recherche, page = r["keys"]
         if r.get("impressions", 0) > page_de.get(recherche, ("", 0))[1]:
             page_de[recherche] = (page, r.get("impressions", 0))
-    debut_q = fin - timedelta(days=NB_JOURS_QUESTIONS - 1)
+    debut_q = min(debut, fin - timedelta(days=NB_JOURS_QUESTIONS - 1))        # au moins 3 mois : les questions sont rares
     return {
-        "site": site, "fin": fin.isoformat(), "jours": jours,
         "requetes": lignes("query", debut, fin, 1000), "requetes_prec": lignes("query", debut_prec, fin_prec, 1000),
         "pages": lignes("page", debut, fin, 300), "pages_prec": lignes("page", debut_prec, fin_prec, 300),
         "appareils": lignes("device", debut, fin, 5), "page_de": {q: p for q, (p, _) in page_de.items()},
@@ -543,16 +558,16 @@ def _place(position: float) -> str:
 
 
 def _en_clair(t28: dict, p28: dict, semaine: list, appareils: list, marque: list, decouverte: list, portee: list, pages: list, listes: dict,
-              questions: list, mois: list) -> dict:
+              questions: list, mois: list, nb: int = NB_JOURS) -> dict:
     """Une phrase simple par section, ecrite avec les chiffres du moment. Une section sans chiffre n'a pas de phrase."""
     r = {}
     if t28["clics"]:
-        r["resume"] = (f"En {NB_JOURS} jours, Google a montré Salvéo {nombre(t28['affichages'])} fois et {nombre(t28['clics'])} "
+        r["resume"] = (f"En {nombre(nb)} jours, Google a montré Salvéo {nombre(t28['affichages'])} fois et {nombre(t28['clics'])} "
                        f"clic{'s' if t28['clics'] > 1 else ''} ont amené quelqu'un sur le site : environ 1 clic pour "
                        f"{nombre(max(1, round(t28['affichages'] / t28['clics'])))} affichages.")
         ecart = _compare(t28["clics"], p28["clics"])
         if ecart:
-            r["resume"] += f" C'est {ecart} les {NB_JOURS} jours d'avant ({nombre(p28['clics'])} clics)."
+            r["resume"] += f" C'est {ecart} les {nombre(nb)} jours d'avant ({nombre(p28['clics'])} clics)."
     fort, calme = max(semaine, key=lambda s: s["moyenne"]), min(semaine, key=lambda s: s["moyenne"])
     if fort["moyenne"] > calme["moyenne"]:
         r["semaine"] = (f"Le {fort['nom'].lower()} est le jour le plus fort (environ {nombre(fort['moyenne'])} clics), "
@@ -591,7 +606,7 @@ def _en_clair(t28: dict, p28: dict, semaine: list, appareils: list, marque: list
         phrase = " ; ".join(morceaux)
         r["mouvements"] = f"Les plus gros changements : {phrase}."
     if questions:
-        r["questions"] = (f"La question la plus vue est « {questions[0]['cle']} » : {_s(questions[0]['affichages'], 'affichage')} en 3 mois."
+        r["questions"] = (f"La question la plus vue est « {questions[0]['cle']} » : {_s(questions[0]['affichages'], 'affichage')}" + (" en 3 mois." if nb < NB_JOURS_QUESTIONS else " sur la période.")
                           + (" C'est peu : ces chiffres donnent surtout des idées de sujets." if questions[0]["affichages"] < 50 else ""))
     complets = [m for m in mois if not m["note"]]
     if complets:
@@ -603,33 +618,85 @@ def _en_clair(t28: dict, p28: dict, semaine: list, appareils: list, marque: list
     return r
 
 
+def _barres(jours: list) -> tuple:
+    """Une barre par jour jusqu'a 2 mois, par semaine jusqu'a 200 jours, sinon par mois. Renvoie (barres, unite)."""
+    if len(jours) <= 62:
+        groupes = [(date.fromisoformat(j["cle"]), [j]) for j in jours]
+        unite = "jour"
+    else:
+        unite = "semaine" if len(jours) <= 200 else "mois"
+        par = {}
+        for j in jours:
+            d = date.fromisoformat(j["cle"])
+            cle = d - timedelta(days=d.weekday()) if unite == "semaine" else d.replace(day=1)
+            par.setdefault(cle, []).append(j)
+        groupes = sorted(par.items())
+    barres = []
+    for d, liste in groupes:
+        clics, affichages = sum(j["clics"] for j in liste), sum(j["affichages"] for j in liste)
+        if unite == "jour":
+            nom, haut, bas = f"{JOURS[d.weekday()]} {_jour(d.isoformat())}", JOURS[d.weekday()][:2], str(d.day)
+        elif unite == "semaine":
+            nom, haut, bas = f"semaine du {_jour(liste[0]['cle'])} {d.year}", str(d.day), MOIS[d.month - 1][:4]
+        else:
+            nom, haut, bas = f"{MOIS[d.month - 1]} {d.year}", MOIS[d.month - 1][:4], f"{d.year % 100:02d}"
+        barres.append({"valeur": clics, "clics": nombre(clics), "affichages": nombre(affichages), "jour": nom, "initiale": haut, "numero": bas})
+    return barres, unite
+
+
+PERIODES = (("7", "7 derniers jours", 7), ("28", "28 derniers jours", 28), ("90", "3 derniers mois", 91), ("180", "6 derniers mois", 182),
+            ("365", "12 derniers mois", 365), ("16m", "16 derniers mois (le maximum gardé par Google)", 0))
+
+
+def choisir_periode(donnees: dict, periode: str = "", du: str = "", au: str = "") -> tuple:
+    """(debut, fin, choix) de la periode demandee, bornee aux jours que Google a gardes. Par defaut : les 28 derniers jours."""
+    fin_donnees = date.fromisoformat(donnees["fin"])
+    premier = date.fromisoformat(donnees["jours"][0]["cle"]) if donnees.get("jours") else fin_donnees - timedelta(days=NB_JOURS - 1)
+    borne = lambda d: min(max(d, premier), fin_donnees)
+    try:
+        debut, fin = date.fromisoformat(du), date.fromisoformat(au)
+    except (TypeError, ValueError):
+        debut = fin = None
+    if debut and fin:
+        debut, fin = sorted((borne(debut), borne(fin)))
+        return debut, fin, "choix"
+    nb = dict((c, n) for c, _, n in PERIODES).get(periode)
+    if nb is None:
+        periode, nb = "28", NB_JOURS
+    return (borne(fin_donnees - timedelta(days=nb - 1)) if nb else premier), fin_donnees, periode
+
+
 def vue(donnees: dict) -> dict:
     """Tout ce que le gabarit affiche, deja calcule."""
     if not donnees:
         return {}
-    fin, jours = date.fromisoformat(donnees["fin"]), donnees["jours"]
+    fin_donnees, jours = date.fromisoformat(donnees["fin"]), donnees["jours"]
+    fin = date.fromisoformat(donnees.get("periode_fin") or donnees["fin"])      # periode choisie (28 derniers jours par defaut)
+    nb = int(donnees.get("periode_nb") or NB_JOURS)
     par_date = {j["cle"]: j for j in jours}
     vide = {"clics": 0, "affichages": 0, "position": 0.0}
 
-    def tranche(decalage, nb):
-        dates = [(fin - timedelta(days=decalage + i)).isoformat() for i in range(nb - 1, -1, -1)]
+    def tranche(decalage, longueur, bout=None):
+        bout = bout or fin
+        dates = [(bout - timedelta(days=decalage + i)).isoformat() for i in range(longueur - 1, -1, -1)]
         return [dict(par_date.get(c, vide), cle=c) for c in dates]
 
     def mesure(liste):                                         # on ne compare qu'a une periode entierement mesuree
         return bool(jours) and liste[0]["cle"] >= jours[0]["cle"]
 
-    t28j, p28j, t7j, p7j = tranche(0, NB_JOURS), tranche(NB_JOURS, NB_JOURS), tranche(0, 7), tranche(7, 7)
+    t28j, p28j, t7j, p7j = tranche(0, nb), tranche(nb, nb), tranche(0, 7), tranche(7, 7)
     compare = mesure(p28j)
     t28, t7 = _totaux(t28j), _totaux(t7j)
     p28, p7 = _totaux(p28j if compare else []), _totaux(p7j if mesure(p7j) else [])
     appareils = [dict(a, nom=APPAREILS.get(a["cle"].upper(), a["cle"])) for a in sorted(donnees["appareils"], key=lambda a: -a["clics"])]
     total_app = sum(a["clics"] for a in appareils)
     mobile = sum(a["clics"] for a in appareils if a["cle"].upper() == "MOBILE")
-    avant28, avant7 = f"{NB_JOURS} jours d'avant : ", "7 jours d'avant : "
+    avant28, avant7 = f"{nombre(nb)} jours d'avant : ", "7 jours d'avant : "
     tuiles = [
-        {"valeur": nombre(t7["clics"]), "titre": "clics sur 7 jours", "aide": "Arrivées sur le site depuis Google, la dernière semaine mesurée.",
+        {"valeur": nombre(t7["clics"]), "titre": "clics sur 7 jours", "aide": "Arrivées sur le site depuis Google, les 7 derniers jours de la période.",
          "evo": evolution(t7["clics"], p7["clics"]), "vs": avant7 + nombre(p7["clics"])},
-        {"valeur": nombre(t28["clics"]), "titre": f"clics sur {NB_JOURS} jours", "aide": "La même chose sur 4 semaines. C'est le chiffre le plus important.",
+        {"valeur": nombre(t28["clics"]), "titre": f"clics sur {nombre(nb)} jours",
+         "aide": ("La même chose sur 4 semaines." if nb == NB_JOURS else "La même chose sur toute la période choisie.") + " C'est le chiffre le plus important.",
          "evo": evolution(t28["clics"], p28["clics"]), "vs": avant28 + nombre(p28["clics"])},
         {"valeur": nombre(t28["affichages"]), "titre": "affichages dans Google", "aide": "Nombre de fois où le site est apparu dans les résultats, même sans clic.",
          "evo": evolution(t28["affichages"], p28["affichages"]), "vs": avant28 + nombre(p28["affichages"])},
@@ -639,14 +706,13 @@ def vue(donnees: dict) -> dict:
          "evo": _evolution_position(t28["position"], p28["position"]), "vs": avant28 + (nombre(p28["position"], 1) if p28["position"] else "—")},
         {"valeur": f"{round(100 * mobile / total_app)} %" if total_app else "—", "titre": "des clics sur téléphone", "aide": "Le reste vient d'un ordinateur ou d'une tablette.", "evo": None, "vs": ""},
     ]
-    maxi = max((j["clics"] for j in t28j), default=0)
-    barres = []
-    for j in t28j:
-        d = date.fromisoformat(j["cle"])
-        barres.append({"hauteur": round(100 * j["clics"] / (maxi or 1), 1), "clics": nombre(j["clics"]), "affichages": nombre(j["affichages"]),
-                       "jour": f"{JOURS[d.weekday()]} {_jour(j['cle'])}", "initiale": JOURS[d.weekday()][:2], "numero": d.day})
+    if nb <= 7:
+        tuiles = tuiles[1:]                                    # la tuile « 7 jours » redirait la meme chose
+    barres, unite = _barres(t28j)
+    maxi = max((b["valeur"] for b in barres), default=0)
+    barres = [dict(b, hauteur=round(100 * b["valeur"] / (maxi or 1), 1)) for b in barres]
 
-    recents = [j for j in tranche(0, 84) if jours and j["cle"] >= jours[0]["cle"]]                                # 12 semaines
+    recents = [j for j in tranche(0, 84, fin_donnees) if jours and j["cle"] >= jours[0]["cle"]]                  # 12 semaines
     semaine = []
     for i, nom in enumerate(JOURS):
         valeurs = [j["clics"] for j in recents if date.fromisoformat(j["cle"]).weekday() == i]
@@ -667,10 +733,16 @@ def vue(donnees: dict) -> dict:
     listes = {"pages_hausse": _mouvements(pages, pages_prec, True) if compare else [], "pages_baisse": _mouvements(pages, pages_prec, False) if compare else [],
               "requetes_hausse": _mouvements(requetes, donnees["requetes_prec"], True) if compare else [],
               "requetes_baisse": _mouvements(requetes, donnees["requetes_prec"], False) if compare else []}
-    mois = _mois(jours, fin)
+    mois = _mois(jours, fin_donnees)
+    debut = date.fromisoformat(t28j[0]["cle"])
+    annees = debut.year != fin.year
     return {
-        "clair": _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois), **listes,
-        "debut": _jour(t28j[0]["cle"]), "fin": _jour(donnees["fin"]), "vide": not t28["affichages"], "tuiles": tuiles,
+        "clair": _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois, nb), **listes,
+        "debut": _jour(debut.isoformat()) + (f" {debut.year}" if annees else ""), "fin": _jour(fin.isoformat()) + (f" {fin.year}" if annees else ""),
+        "nb": nb, "nb_txt": nombre(nb), "unite": unite, "du": debut.isoformat(), "au": fin.isoformat(),
+        "premier_jour": jours[0]["cle"] if jours else fin_donnees.isoformat(), "dernier_jour": fin_donnees.isoformat(),
+        "questions_3_mois": nb < NB_JOURS_QUESTIONS,
+        "vide": not t28["affichages"], "tuiles": tuiles,
         "barres": barres, "barres_max": nombre(maxi), "semaine": semaine, "compare": compare,
         "part_marque": round(100 * clics_m / (clics_m + clics_d)) if clics_m + clics_d else None,
         "clics_marque": nombre(clics_m), "clics_decouverte": nombre(clics_d),
@@ -775,10 +847,41 @@ def vue_sms(donnees: dict) -> dict:
 
 # ---------- pages
 
+def donnees_periode(db: Session, donnees: dict, debut: date, fin: date) -> dict:
+    """Chiffres de la periode choisie : ceux du cache pour les 28 derniers jours, sinon lus chez Google (gardes 12 h).
+    Les jours viennent toujours du cache (16 mois) ; seules les recherches, pages, appareils et questions sont relus."""
+    fin_donnees = date.fromisoformat(donnees["fin"])
+    nb = (fin - debut).days + 1
+    if fin == fin_donnees and nb == NB_JOURS:
+        return donnees
+    cle = f"{debut.isoformat()}_{fin.isoformat()}"
+    limite = datetime.utcnow() - DUREE_CACHE
+    gardee = db.query(PeriodeSalveo).filter(PeriodeSalveo.cle == cle, PeriodeSalveo.lu_le >= limite).first()
+    if gardee:
+        lue = json.loads(gardee.donnees_json)
+    else:
+        identifiants, site = acces_search_console(db)
+        lue = lire_periode(identifiants, site, debut, fin)
+        db.query(PeriodeSalveo).filter((PeriodeSalveo.lu_le < limite) | (PeriodeSalveo.cle == cle)).delete(synchronize_session=False)
+        db.add(PeriodeSalveo(cle=cle, donnees_json=json.dumps(lue, ensure_ascii=False), lu_le=datetime.utcnow()))
+        db.commit()
+    return dict(donnees, **lue, periode_fin=fin.isoformat(), periode_nb=nb)
+
+
 def _page(request: Request, db: Session, admin: bool, message: str = ""):
     en_lecture = relancer_si_perime(db)
     ligne = db.query(StatsSalveo).first()
     donnees = json.loads(ligne.donnees_json) if ligne and ligne.donnees_json else {}
+    choix, alerte_periode = "28", ""
+    if donnees:
+        q = request.query_params
+        debut, fin, choix = choisir_periode(donnees, q.get("periode", ""), q.get("du", ""), q.get("au", ""))
+        try:
+            donnees = donnees_periode(db, donnees, debut, fin)
+        except Exception as erreur:                            # noqa: BLE001 - on montre les 28 derniers jours plutot qu'une page cassee
+            db.rollback()
+            choix = "28"
+            alerte_periode = "Google n'a pas pu lire cette période pour l'instant : voici les 28 derniers jours." + (f" ({str(erreur)[:200]})" if admin else "")
     maj = ""
     if ligne and ligne.maj_le:
         local = ligne.maj_le.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Paris"))
@@ -786,7 +889,7 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
     connexion = db.query(ConnexionSalveo).first()
     brevo, sms = db.query(StatsSalveoBrevo).first(), db.query(StatsSalveoSms).first()
     return _templates.TemplateResponse(request, "stats_salveo.html", {
-        "v": vue(donnees), "b": vue_brevo(json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}),
+        "v": vue(donnees), "choix": choix, "periodes": PERIODES, "alerte_periode": alerte_periode, "b": vue_brevo(json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}),
         "s": vue_sms(json.loads(sms.donnees_json) if sms and sms.donnees_json else {}), "sms_cle": bool(identifiants_sms()),
         "erreur_sms": (sms.erreur if sms else "") if admin else "",
         "archivees": (json.loads(brevo.donnees_json).get("archivees", 0) if brevo and brevo.donnees_json else 0) if admin else 0,

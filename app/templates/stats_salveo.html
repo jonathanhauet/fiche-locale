@@ -88,6 +88,11 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 .chiffre .expl{margin-top:8px;font-size:13px}
 .mots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;margin:8px 0 0}
 .chiffres.quatre{grid-template-columns:repeat(4,minmax(0,1fr))}
+.periode{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:14px;padding:12px 16px;margin:0 0 12px}
+.periode label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--gris)}
+.periode select,.periode input{font:inherit;font-size:15px;color:var(--encre);background:#fff;border:1px solid var(--ligne);border-radius:8px;padding:7px 9px}
+.periode .dates{display:flex;gap:10px;flex-wrap:wrap}
+.periode .dates[hidden]{display:none}
 .mots dt{color:var(--vert)}.mots dd{margin:0;color:var(--encre);font-size:14px}
 @media (max-width:900px){
   .cadre{grid-template-columns:minmax(0,1fr);padding:12px 12px 50px;gap:10px}
@@ -100,7 +105,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   .barres{gap:2px;height:160px}.jours small{font-size:8px}.jours small:nth-child(even){visibility:hidden}.jours{gap:2px}
 }
 @media (max-width:480px){.facultatif{display:none}}
-@media print{.haut,.menu,.admin{display:none}.cadre{display:block}}
+@media print{.haut,.menu,.admin,.periode{display:none}.cadre{display:block}}
 </style>
 </head>
 <body>
@@ -157,23 +162,33 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     {% if not v %}
     <p class="note">{% if en_lecture %}Les chiffres sont en cours de lecture. La page va se mettre à jour toute seule.{% else %}Les chiffres ne sont pas encore disponibles.{% endif %}</p>
     {% else %}
-    <p class="petit">Du {{ v.debut }} au {{ v.fin }}. Google publie ses chiffres avec 2 à 3 jours de retard.</p>
+    {% if alerte_periode %}<p class="note" role="status">{{ alerte_periode }}</p>{% endif %}
+    <form class="periode" method="get" id="periode">
+      <label>Période affichée
+        <select name="periode" id="choix-periode">{% for c, nom, n in periodes %}<option value="{{ c }}"{% if choix == c %} selected{% endif %}>{{ nom }}</option>{% endfor %}<option value="choix"{% if choix == "choix" %} selected{% endif %}>Dates au choix…</option></select></label>
+      <span class="dates" id="dates"{% if choix != "choix" %} hidden{% endif %}>
+        <label>Du <input type="date" name="du" value="{{ v.du }}" min="{{ v.premier_jour }}" max="{{ v.dernier_jour }}"></label>
+        <label>Au <input type="date" name="au" value="{{ v.au }}" min="{{ v.premier_jour }}" max="{{ v.dernier_jour }}"></label>
+        <button class="btn" type="submit">Afficher</button>
+      </span>
+    </form>
+    <p class="petit">Du {{ v.debut }} au {{ v.fin }} ({{ v.nb_txt }} jours), comparé aux {{ v.nb_txt }} jours juste avant. Google publie ses chiffres avec 2 à 3 jours de retard et garde 16 mois. Les parties « Les jours où l'on cherche le plus » et « Mois par mois » ne changent pas avec la période.</p>
     {% if v.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ v.clair.resume }}</p>{% endif %}
     <p class="petit">Vert ▲ = mieux qu'avant. Rouge ▼ = moins bien qu'avant.</p>
     {% if v.vide %}<p class="note">Google n'a encore enregistré aucun affichage sur cette période.</p>{% endif %}
     <div class="chiffres">{% for t in v.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
 
-    <h2 id="jours">Jour par jour</h2>
-    <div class="carte"><h3>Clics par jour depuis Google ({{ nb_jours }} jours)</h3>
-      {{ aide("combien de clics Google a amenés sur le site, chaque jour.", "une barre = un jour. Plus elle est haute, plus il y a eu de clics. Passez sur une barre (ou touchez-la) pour voir le chiffre. Le jour le plus fort a fait " ~ v.barres_max ~ " clics.", "voir si un e-mail, une publication ou un événement a fait monter les recherches ce jour-là.", "") }}
+    <h2 id="jours">{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] }}</h2>
+    <div class="carte"><h3>Clics par {{ v.unite }} depuis Google ({{ v.nb_txt }} jours)</h3>
+      {{ aide("combien de clics Google a amenés sur le site, " ~ {"jour": "chaque jour", "semaine": "chaque semaine", "mois": "chaque mois"}[v.unite] ~ ".", "une barre = " ~ {"jour": "un jour", "semaine": "une semaine (du lundi au dimanche)", "mois": "un mois"}[v.unite] ~ ". Plus elle est haute, plus il y a eu de clics. Passez sur une barre (ou touchez-la) pour voir le chiffre. La barre la plus haute a fait " ~ v.barres_max ~ " clics.", "voir si un e-mail, une publication ou un événement a fait monter les recherches ce jour-là.", "") }}
       <div class="barres">{% for b in v.barres %}<div class="barre" tabindex="0" data-bulle="{{ b.jour|capitalize }} : {{ b.clics }} clics, {{ b.affichages }} affichages" aria-label="{{ b.jour }} : {{ b.clics }} clics, {{ b.affichages }} affichages"><i style="height:{{ b.hauteur }}%"></i></div>{% endfor %}</div>
       <div class="jours" aria-hidden="true">{% for b in v.barres %}<small>{{ b.initiale }}<br>{{ b.numero }}</small>{% endfor %}</div>
-      <details><summary>Voir les chiffres jour par jour</summary><table class="tab"><tr><th>Jour</th><th class="n">Clics</th><th class="n">Affichages</th></tr>{% for b in v.barres|reverse %}<tr><td>{{ b.jour|capitalize }}</td><td class="n">{{ b.clics }}</td><td class="n">{{ b.affichages }}</td></tr>{% endfor %}</table></details>
+      <details><summary>Voir les chiffres {{ {"jour": "jour par jour", "semaine": "semaine par semaine", "mois": "mois par mois"}[v.unite] }}</summary><table class="tab"><tr><th>{{ v.unite|capitalize }}</th><th class="n">Clics</th><th class="n">Affichages</th></tr>{% for b in v.barres|reverse %}<tr><td>{{ b.jour|capitalize }}</td><td class="n">{{ b.clics }}</td><td class="n">{{ b.affichages }}</td></tr>{% endfor %}</table></details>
     </div>
     <div class="deux">
       <div class="carte"><h3>Les jours où l'on cherche le plus Salvéo</h3>{{ aide("le nombre moyen de clics pour chaque jour de la semaine, sur les 12 dernières semaines.", "", "savoir quand les gens cherchent Salvéo, par exemple pour choisir le jour d'une publication.", v.clair.semaine) }}
         <ul class="semaine">{% for s in v.semaine %}<li><span>{{ s.nom }}</span><span><i style="width:{{ s.largeur }}%"></i></span><b>{{ s.txt }}</b></li>{% endfor %}</ul></div>
-      <div class="carte"><h3>Sur quel appareil</h3>{{ aide("avec quoi les gens ouvrent le site, sur les " ~ nb_jours ~ " derniers jours.", "", "si le téléphone est devant, c'est d'abord sur téléphone que le site doit être facile à utiliser.", v.clair.appareils) }}
+      <div class="carte"><h3>Sur quel appareil</h3>{{ aide("avec quoi les gens ouvrent le site, sur la période choisie (" ~ v.nb_txt ~ " jours).", "", "si le téléphone est devant, c'est d'abord sur téléphone que le site doit être facile à utiliser.", v.clair.appareils) }}
         <table class="tab"><tr><th>Appareil</th><th class="n">Clics</th><th class="n">Part</th></tr>{% for a in v.appareils %}<tr><td class="jauge"><i style="width:{{ a.part }}%"></i><span>{{ a.nom }}</span></td><td class="n">{{ a.clics_txt }}</td><td class="n">{{ a.part }} %</td></tr>{% else %}<tr><td colspan="3">Pas encore de données.</td></tr>{% endfor %}</table></div>
     </div>
 
@@ -196,18 +211,18 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% for r in v.portee %}<tr><td>{{ r.cle }}{% if r.page %}<a class="sous" href="{{ r.url }}" target="_blank" rel="noopener">{{ r.page }}</a>{% endif %}</td><td class="n">{{ r.affichages_txt }}</td><td class="n">{{ r.clics_txt }}</td><td class="n">{{ r.position_txt }}</td></tr>{% else %}<tr><td colspan="4">Aucune recherche dans ce cas pour l'instant.</td></tr>{% endfor %}</table></div></div>
 
     <h2 id="pages">Les pages du site</h2>
-    <div class="carte"><h3>Pages qui reçoivent le plus de clics ({{ nb_jours }} jours)</h3>
+    <div class="carte"><h3>Pages qui reçoivent le plus de clics ({{ v.nb_txt }} jours)</h3>
       {{ aide("les pages du site sur lesquelles les gens arrivent depuis Google.", "« Taux de clic » = clics pour 100 affichages. Le total des pages dépasse le total du résumé, car Google peut montrer plusieurs pages du site en même temps.", "une page très affichée mais peu cliquée a peut-être un titre à revoir. Pour une page comme les horaires, c'est souvent normal : Google donne déjà la réponse.", v.clair.pages) }}
       <div class="defile"><table class="tab"><tr><th>Page</th><th class="n">Clics</th><th class="n">Affich.</th><th class="n">Taux de clic</th><th class="n facultatif">Position</th></tr>
       {% for p in v.pages %}<tr><td class="jauge"><i style="width:{{ p.largeur }}%"></i><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.cle }}</a></td><td class="n">{{ p.clics_txt }}</td><td class="n">{{ p.affichages_txt }}</td><td class="n">{{ p.taux_txt }}</td><td class="n facultatif">{{ p.position_txt }}</td></tr>{% else %}<tr><td colspan="5">Pas encore de données.</td></tr>{% endfor %}</table></div></div>
 
     <h2 id="tendances">Hausses et baisses</h2>
-    <div class="carte">{{ aide("les pages et les recherches qui ont gagné ou perdu le plus de clics.", "« Avant → après » : les clics des " ~ nb_jours ~ " jours d'avant, puis ceux des " ~ nb_jours ~ " derniers jours. « Écart » est la différence.", "repérer vite ce qui change. Les petits écarts (3 ou 4 clics) sont souvent le hasard. Une page qui tombe à 0 a parfois juste changé d'adresse.", v.clair.mouvements) }}</div>
+    <div class="carte">{{ aide("les pages et les recherches qui ont gagné ou perdu le plus de clics.", "« Avant → après » : les clics des " ~ v.nb_txt ~ " jours d'avant, puis ceux de la période choisie (" ~ v.nb_txt ~ " jours). « Écart » est la différence.", "repérer vite ce qui change. Les petits écarts (3 ou 4 clics) sont souvent le hasard. Une page qui tombe à 0 a parfois juste changé d'adresse.", v.clair.mouvements) }}</div>
     <div class="deux">{{ mouvements(v.pages_hausse, "Pages en hausse 📈", "Page", "plus") }}{{ mouvements(v.pages_baisse, "Pages en baisse 📉", "Page", "moins") }}</div>
     <div class="deux">{{ mouvements(v.requetes_hausse, "Recherches en hausse 📈", "Recherche", "plus") }}{{ mouvements(v.requetes_baisse, "Recherches en baisse 📉", "Recherche", "moins") }}</div>
 
     <h2 id="questions">Questions posées à Google</h2>
-    <div class="carte">{{ aide("les questions tapées dans Google pour lesquelles Salvéo est apparu, sur les 3 derniers mois.", "la barre montre les questions les plus vues.", "trouver des idées : répondre à ces questions sur une page du site, ou dans une publication.", v.clair.questions) }}
+    <div class="carte">{{ aide("les questions tapées dans Google pour lesquelles Salvéo est apparu, " ~ ("sur les 3 mois qui finissent avec la période (les questions sont rares : moins de 3 mois en montrerait trop peu)." if v.questions_3_mois else "sur la période choisie."), "la barre montre les questions les plus vues.", "trouver des idées : répondre à ces questions sur une page du site, ou dans une publication.", v.clair.questions) }}
       <div class="defile"><table class="tab"><tr><th>Question</th><th class="n">Affich.</th><th class="n">Clics</th><th class="n">Position</th></tr>
       {% for q in v.questions %}<tr><td class="jauge"><i style="width:{{ q.largeur }}%"></i><span>{{ q.cle }}</span></td><td class="n">{{ q.affichages_txt }}</td><td class="n">{{ q.clics_txt }}</td><td class="n">{{ q.position_txt }}</td></tr>{% else %}<tr><td colspan="4">Aucune question pour l'instant.</td></tr>{% endfor %}</table></div></div>
 
@@ -262,6 +277,11 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   document.querySelectorAll('[data-bulle]').forEach(function(el){el.addEventListener('mouseenter',function(){montrer(el)});el.addEventListener('focus',function(){montrer(el)});
     el.addEventListener('mouseleave',cacher);el.addEventListener('blur',cacher);});
   addEventListener('scroll',cacher,{passive:true});
+  var choix=document.getElementById('choix-periode');
+  if(choix){var dates=document.getElementById('dates'),form=document.getElementById('periode');
+    choix.addEventListener('change',function(){if(choix.value==='choix'){dates.hidden=false;return;}
+      dates.querySelectorAll('input').forEach(function(i){i.disabled=true});document.body.style.cursor='wait';form.submit();});
+    form.addEventListener('submit',function(){if(choix.value==='choix'){choix.disabled=true;}else{dates.querySelectorAll('input').forEach(function(i){i.disabled=true});}document.body.style.cursor='wait';});}
   {% if en_lecture %}var essais=0,t=setInterval(function(){if(++essais>30){clearInterval(t);return;}
     fetch('/salveo/{{ jeton }}/etat').then(function(r){return r.json()}).then(function(d){if(!d.en_lecture){clearInterval(t);location.reload();}}).catch(function(){});},3000);{% endif %}
 })();
