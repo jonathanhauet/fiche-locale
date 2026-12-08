@@ -8838,6 +8838,17 @@ app.include_router(publications_serie.creer_routeur(templates, lambda request: u
 app.include_router(mois_google.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: variables_fiche(client), lambda db, client: _references_fiche_google(db, client), lambda erreur: explication_echec_publication(erreur)))
 app.include_router(pipette_routes.creer_routeur(templates, lambda request: rediriger_si_non_connecte(request)))
+
+
+def _legendes_pour_client(db: Session, client, vignettes: list, deja: list) -> list:
+    ville, pays = _ville_et_pays_fiche(db, client)
+    return claude_generation.legender_photos(client.nom, _contexte_ia_client(client), ville, pays, [m.texte for m in client.mots_cles], vignettes, deja)
+
+
+# --- Photos Instagram vers la fiche Google : comparaison avec la fiche, choix, descriptions (voir photos_instagram.py) ---------------------------
+from . import photos_instagram  # noqa: E402
+app.include_router(photos_instagram.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
+    lambda octets: _jpeg_normalise(octets), _legendes_pour_client))
 app.include_router(carte_prospect.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 app.include_router(audit_fiche_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request), lambda: SessionLocal()))
 

@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block titre %}Photos Instagram — {{ client.nom }}{% endblock %}
+{% block contenu %}
+<p><a href="/clients/{{ client.id }}#photos-fiche">‹ Photos de la fiche</a></p>
+<h1>Photos Instagram vers la fiche</h1>
+<p class="texte-discret">{{ client.nom }}. La plateforme compare les photos d'Instagram avec celles de la fiche Google ; tu choisis celles à ajouter.</p>
+
+{% if not fiche %}
+<p class="pi-alerte">Ce client n'a pas de fiche Google reliée.</p>
+{% else %}
+{% if not compte %}
+<p class="pi-alerte"><strong>Son Instagram n'est pas connecté.</strong> Instagram ne permet pas de lire un compte avec sa seule adresse : connecte-le dans
+  <a href="/instagram/comptes">Comptes Instagram</a> (avec les identifiants du client ; compte professionnel ou créateur).</p>
+{% endif %}
+<div class="pi-barre">
+  <label class="pi-champ">Compte Instagram
+    <input type="text" id="pi-adresse" list="pi-connectes" value="{{ 'https://www.instagram.com/' ~ compte ~ '/' if compte else '' }}" placeholder="https://www.instagram.com/…"></label>
+  <datalist id="pi-connectes">{% for n in connectes %}<option value="https://www.instagram.com/{{ n }}/">{% endfor %}</datalist>
+  <button type="button" class="bouton" id="pi-comparer">Comparer avec la fiche</button>
+</div>
+<p class="pi-etat" id="pi-etat" role="status"></p>
+
+<div id="pi-resultat" hidden>
+  <p id="pi-resume"></p>
+  <label class="etiquette-chip-case"><input type="checkbox" id="pi-tout-montrer"> Montrer aussi celles déjà sur la fiche</label>
+  <div class="pi-grille" id="pi-grille"></div>
+  <div class="pi-actions">
+    <strong id="pi-compte">0 photo choisie</strong>
+    <button type="button" class="bouton-secondaire" id="pi-decrire">✨ Proposer les descriptions</button>
+    <label>Catégorie <select id="pi-categorie">{% for valeur, libelle in categories %}<option value="{{ valeur }}"{% if valeur == "ADDITIONAL" %} selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></label>
+    <button type="button" class="bouton-secondaire" id="pi-preparer">Mettre en préparation</button>
+    <button type="button" class="bouton" id="pi-envoyer">Envoyer sur la fiche maintenant</button>
+    <span class="pi-etat" id="pi-etat-envoi" role="status"></span>
+  </div>
+</div>
+{% endif %}
+
+<style>
+  .pi-alerte{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.7rem .9rem;line-height:1.45}
+  .pi-alerte a{color:#5c4300;text-decoration:underline}
+  .pi-barre{display:flex;flex-wrap:wrap;gap:.6rem;align-items:flex-end;margin:.8rem 0}
+  .pi-champ{display:flex;flex-direction:column;gap:.2rem;flex:1;min-width:16rem;max-width:32rem}
+  .pi-etat{color:var(--texte-discret)}
+  .pi-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:.8rem;margin:.8rem 0;align-items:start}
+  .pi-carte{border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);padding:.5rem;display:flex;flex-direction:column;gap:.4rem}
+  .pi-carte.pi-choisie{border-color:var(--accent,#4f46e5);box-shadow:0 0 0 2px var(--accent,#4f46e5)}
+  .pi-carte .pi-photo{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
+  .pi-badge{align-self:flex-start;border-radius:99px;padding:.1rem .55rem;font-size:.78rem;font-weight:700;background:#e5e7eb;color:#1f2937}
+  .pi-absente .pi-badge{background:#d1fae5;color:#065f46}
+  .pi-ressemble .pi-badge{background:#fde68a;color:#713f12}
+  .pi-semblable{display:flex;gap:.5rem;align-items:center;font-size:.82rem;color:var(--texte-discret)}
+  .pi-semblable img{width:4rem;height:4rem;object-fit:cover;border-radius:6px}
+  .pi-carte textarea{width:100%}
+  .pi-petit{font-size:.8rem;color:var(--texte-discret);margin:0;overflow-wrap:anywhere}
+  .pi-actions{position:sticky;bottom:0;background:var(--carte);border:1px solid var(--carte-bordure);border-radius:var(--rayon);padding:.7rem .9rem;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+</style>
+<script>
+(function () {
+  const el = (id) => document.getElementById(id);
+  if (!el("pi-comparer")) return;
+  const base = "/clients/{{ client.id }}";
+  let photos = [];
+
+  async function envoyer(chemin, corps) {
+    const reponse = await fetch(base + chemin, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps || {}) });
+    let donnees = {};
+    try { donnees = await reponse.json(); } catch (e) { /* reponse illisible */ }
+    if (!reponse.ok) throw new Error(donnees.erreur || "Action impossible (erreur " + reponse.status + ").");
+    return donnees;
+  }
+  const element = (nom, classe, texte) => { const e = document.createElement(nom); if (classe) e.className = classe; if (texte) e.textContent = texte; return e; };
+  const choisies = () => photos.filter((p) => p.case && p.case.checked);
+  function compter() {
+    const n = choisies().length;
+    el("pi-compte").textContent = n + (n > 1 ? " photos choisies" : " photo choisie");
+    ["pi-decrire", "pi-preparer", "pi-envoyer"].forEach((id) => { el(id).disabled = !n; });
+  }
+  const NOMS = { absente: "Pas sur la fiche", ressemble: "Ressemble à une photo de la fiche", sur_la_fiche: "Déjà sur la fiche", en_preparation: "Déjà en préparation" };
+
+  function carte(p) {
+    const bloc = element("article", "pi-carte pi-" + p.etat);
+    const image = element("img", "pi-photo");
+    image.src = p.miniature; image.alt = "Photo Instagram du " + p.date;
+    bloc.append(image, element("span", "pi-badge", NOMS[p.etat]));
+    if (p.semblable) {
+      const zone = element("div", "pi-semblable"), autre = element("img");
+      autre.src = p.semblable; autre.alt = "Photo ressemblante de la fiche";
+      zone.append(autre, element("span", "", "Celle de la fiche : compare avant de choisir."));
+      bloc.append(zone);
+    }
+    const infos = element("p", "pi-petit", p.date.split("-").reverse().join("/") + (p.petite ? " · petite image" : "") + " · ");
+    const lien = element("a", "", "voir sur Instagram");
+    if (/^https:\/\/(www\.)?instagram\.com\//.test(p.lien)) { lien.href = p.lien; lien.target = "_blank"; lien.rel = "noopener noreferrer"; infos.append(lien); }
+    bloc.append(infos);
+    if (p.etat === "absente" || p.etat === "ressemble") {
+      const etiquette = element("label", "etiquette-chip-case");
+      p.case = element("input"); p.case.type = "checkbox";
+      etiquette.append(p.case, " Choisir");
+      const detail = element("div");
+      detail.hidden = true;
+      p.champ = element("textarea"); p.champ.rows = 4; p.champ.maxLength = {{ max_legende }};
+      p.champ.placeholder = "Description sur la fiche (facultatif)"; p.champ.setAttribute("aria-label", "Description de la photo");
+      detail.append(p.champ);
+      if (p.texte) detail.append(element("p", "pi-petit", "Sur Instagram : " + p.texte));
+      p.case.addEventListener("change", () => { detail.hidden = !p.case.checked; bloc.classList.toggle("pi-choisie", p.case.checked); compter(); });
+      bloc.append(etiquette, detail);
+    }
+    p.bloc = bloc;
+    return bloc;
+  }
+  function montrer() {
+    const tout = el("pi-tout-montrer").checked;
+    photos.forEach((p) => { p.bloc.hidden = !tout && (p.etat === "sur_la_fiche" || p.etat === "en_preparation"); });
+  }
+  el("pi-tout-montrer").addEventListener("change", montrer);
+
+  el("pi-comparer").addEventListener("click", async () => {
+    const bouton = el("pi-comparer"), etat = el("pi-etat");
+    bouton.disabled = true; el("pi-resultat").hidden = true;
+    etat.textContent = "Lecture d'Instagram et de la fiche, puis comparaison… (jusqu'à 1 minute)";
+    try {
+      const r = await envoyer("/photos-instagram/comparer", { adresse: el("pi-adresse").value.trim() });
+      photos = r.photos;
+      const nombre = (e) => photos.filter((p) => p.etat === e).length;
+      el("pi-resume").textContent = photos.length + " photo(s) sur @" + r.compte + " : " + nombre("absente") + " pas sur la fiche, " + nombre("ressemble")
+        + " ressemblante(s), " + (nombre("sur_la_fiche") + nombre("en_preparation")) + " déjà dessus ou en préparation."
+        + (r.videos ? " Les " + r.videos + " vidéo(s) ne sont pas reprises." : "");
+      el("pi-grille").replaceChildren(...photos.map(carte));
+      montrer(); compter();
+      el("pi-resultat").hidden = false;
+      etat.textContent = r.avertissement;
+    } catch (e) { etat.textContent = e.message; }
+    bouton.disabled = false;
+  });
+
+  el("pi-decrire").addEventListener("click", async () => {
+    const bouton = el("pi-decrire"), etat = el("pi-etat-envoi"), liste = choisies().filter((p) => !p.champ.value.trim());
+    if (!liste.length) { etat.textContent = "Les photos choisies ont déjà une description (vide-la pour en proposer une autre)."; return; }
+    bouton.disabled = true;
+    let aVerifier = 0;
+    try {
+      for (let i = 0; i < liste.length; i += 6) {
+        etat.textContent = "L'IA regarde les photos… " + i + " sur " + liste.length;
+        const r = await envoyer("/photos-instagram/descriptions", { urls: liste.slice(i, i + 6).map((p) => p.url), deja: photos.map((p) => p.champ && p.champ.value).filter(Boolean) });
+        liste.slice(i, i + 6).forEach((p) => { if (r.legendes[p.url]) p.champ.value = r.legendes[p.url]; });
+        aVerifier += r.a_verifier.length;
+      }
+      etat.textContent = "Descriptions proposées : relis-les." + (aVerifier ? " " + aVerifier + " contiennent un mot à éviter." : "");
+    } catch (e) { etat.textContent = e.message; }
+    bouton.disabled = false;
+  });
+
+  async function ajouter(maintenant) {
+    const liste = choisies(), etat = el("pi-etat-envoi");
+    if (maintenant && !confirm("Envoyer " + liste.length + " photo(s) sur la fiche Google maintenant ? La description ne pourra plus être changée ensuite.")) return;
+    ["pi-decrire", "pi-preparer", "pi-envoyer"].forEach((id) => { el(id).disabled = true; });
+    etat.textContent = "Copie des photos…";
+    try {
+      const r = await envoyer("/photos-instagram/ajouter", { categorie: el("pi-categorie").value, photos: liste.map((p) => ({ url: p.url, legende: p.champ.value })) });
+      let envoyees = 0, souci = "";
+      if (maintenant) {
+        for (const id of r.ids) {
+          etat.textContent = "Envoi sur la fiche… " + envoyees + " sur " + r.ids.length;
+          try { await envoyer("/photos/" + id + "/publier"); envoyees += 1; } catch (e) { souci = e.message; }
+        }
+      }
+      liste.filter((p) => r.urls.includes(p.url)).forEach((p) => {
+        p.etat = maintenant ? "sur_la_fiche" : "en_preparation";
+        const nouvelle = element("span", "pi-badge", NOMS[p.etat]);
+        p.bloc.querySelector(".pi-badge").replaceWith(nouvelle);
+        p.case.checked = false; p.case.dispatchEvent(new Event("change")); p.case.closest("label").remove(); p.case = null;
+        p.bloc.className = "pi-carte pi-" + p.etat;
+      });
+      etat.textContent = (maintenant ? envoyees + " photo(s) envoyée(s) sur la fiche." + (souci ? " Les autres restent en préparation : " + souci : "")
+        : r.ids.length + " photo(s) mise(s) en préparation : publie ou programme-les depuis la fiche.") + (r.echecs ? " " + r.echecs + " non reprise(s)." : "") + " ";
+      const lien = element("a", "", "Voir les photos de la fiche");
+      lien.href = base + "#photos-fiche";
+      etat.append(lien);
+    } catch (e) { etat.textContent = e.message; }
+    compter();
+  }
+  el("pi-preparer").addEventListener("click", () => ajouter(false));
+  el("pi-envoyer").addEventListener("click", () => ajouter(true));
+})();
+</script>
+{% endblock %}

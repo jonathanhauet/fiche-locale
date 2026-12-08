@@ -1282,6 +1282,7 @@
 {% if not client.account_id or not client.location_id %}
 <p class="texte-vide">Ce client n'a pas de fiche Google associée.</p>
 {% else %}
+<p><a class="bouton-secondaire" href="/clients/{{ client.id }}/photos-instagram">📸 Récupérer des photos d'Instagram</a></p>
 
 {% if photos_en_preparation %}
 <h3>En préparation ({{ photos_en_preparation|length }})</h3>
