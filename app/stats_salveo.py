@@ -226,20 +226,59 @@ def est_recherche_marque(requete: str) -> bool:
     return any(m in colle for m in ("salveo", "salveau", "salvea", "formedetente", "formeetdetente"))
 
 
+COMPARAISONS = (("an", "la même période l'an dernier"), ("avant", "la période juste avant"))
+
+
+def _an_dernier(d: date) -> date:
+    """Meme jour un an plus tot (le 29 fevrier devient le 28)."""
+    try:
+        return d.replace(year=d.year - 1)
+    except ValueError:
+        return d.replace(year=d.year - 1, day=28)
+
+
+def periode_reference(debut: date, fin: date, comparer: str) -> tuple:
+    """(debut, fin) de la periode de comparaison : memes dates un an plus tot (« an ») ou meme longueur juste avant (« avant »)."""
+    if comparer == "an":
+        return _an_dernier(debut), _an_dernier(fin)
+    nb = (fin - debut).days + 1
+    return debut - timedelta(days=nb), debut - timedelta(days=1)
+
+
+def choisir_comparaison(premier: date, debut: date, comparer: str = "an") -> tuple:
+    """(comparaison, repli). Par defaut la meme periode l'an dernier : perimetre constant, les saisons ne faussent rien (demande de Jonathan,
+    08/12/2026). La periode juste avant si elle est demandee, ou si Google n'a plus les chiffres d'il y a un an (repli = True)."""
+    if comparer == "avant":
+        return "avant", False
+    if _an_dernier(debut) < premier:
+        return "avant", True
+    return "an", False
+
+
+def _textes_comparaison(comparer: str, nb: int, debut_ref: date, fin_ref: date, repli: bool = False, garde: str = "16 mois") -> dict:
+    if comparer == "an":
+        return {"ref": "la même période l'an dernier", "de": "de la même période l'an dernier", "vs": "Même période l'an dernier : ",
+                "vs7": "Mêmes 7 jours l'an dernier : ",
+                "phrase": f"comparé à la même période un an plus tôt (du {_jour(debut_ref.isoformat())} {debut_ref.year} au {_jour(fin_ref.isoformat())} {fin_ref.year})"}
+    return {"ref": f"les {nombre(nb)} jours d'avant", "de": f"des {nombre(nb)} jours d'avant", "vs": f"{nombre(nb)} jours d'avant : ", "vs7": "7 jours d'avant : ",
+            "phrase": f"comparé aux {nombre(nb)} jours juste avant" + (f" (Google ne garde que {garde} de chiffres : impossible de comparer cette période "
+                                                                     "à l'an dernier)" if repli else "")}
+
+
 def lire(identifiants, site: str, aujourd_hui: date) -> dict:
     """Tout ce qu'il faut pour la page : 8 lectures chez Google."""
     rang = aujourd_hui.year * 12 + aujourd_hui.month - 1 - 15                    # premier jour du mois, 15 mois plus tot (Google garde 16 mois)
     jours = [_ligne(r) for r in _lire(identifiants, site, date(rang // 12, rang % 12 + 1, 1), aujourd_hui, ["date"], 600)]
     jours.sort(key=lambda j: j["cle"])
     fin = date.fromisoformat(jours[-1]["cle"]) if jours else aujourd_hui - timedelta(days=search_console.RETARD_DONNEES_JOURS)
-    return {"site": site, "fin": fin.isoformat(), "jours": jours, **lire_periode(identifiants, site, fin - timedelta(days=NB_JOURS - 1), fin)}
+    debut = fin - timedelta(days=NB_JOURS - 1)
+    comparer = choisir_comparaison(date.fromisoformat(jours[0]["cle"]) if jours else fin, debut)[0]
+    return {"site": site, "fin": fin.isoformat(), "jours": jours, **lire_periode(identifiants, site, debut, fin, comparer)}
 
 
-def lire_periode(identifiants, site: str, debut: date, fin: date) -> dict:
-    """Recherches, pages, appareils et questions d'une periode, plus la periode d'avant de meme longueur : 7 lectures chez Google."""
-    nb = (fin - debut).days + 1
-    fin_prec = debut - timedelta(days=1)
-    debut_prec = fin_prec - timedelta(days=nb - 1)
+def lire_periode(identifiants, site: str, debut: date, fin: date, comparer: str = "an") -> dict:
+    """Recherches, pages, appareils et questions d'une periode, plus la periode de comparaison (periode_reference) : 7 lectures chez Google."""
+    debut_prec, fin_prec = periode_reference(debut, fin, comparer)
 
     def lignes(dimension, d, f, limite):
         return [_ligne(r) for r in _lire(identifiants, site, d, f, [dimension], limite)]
@@ -254,7 +293,7 @@ def lire_periode(identifiants, site: str, debut: date, fin: date) -> dict:
         "requetes": lignes("query", debut, fin, 1000), "requetes_prec": lignes("query", debut_prec, fin_prec, 1000),
         "pages": lignes("page", debut, fin, 300), "pages_prec": lignes("page", debut_prec, fin_prec, 300),
         "appareils": lignes("device", debut, fin, 5), "page_de": {q: p for q, (p, _) in page_de.items()},
-        "questions": [_ligne(r) for r in _lire(identifiants, site, debut_q, fin, ["query"], 300, REGEX_QUESTIONS)],
+        "questions": [_ligne(r) for r in _lire(identifiants, site, debut_q, fin, ["query"], 300, REGEX_QUESTIONS)], "comparer": comparer,
     }
 
 
@@ -650,7 +689,7 @@ def _place(position: float) -> str:
 
 
 def _en_clair(t28: dict, p28: dict, semaine: list, appareils: list, marque: list, decouverte: list, portee: list, pages: list, listes: dict,
-              questions: list, mois: list, nb: int = NB_JOURS) -> dict:
+              questions: list, mois: list, nb: int = NB_JOURS, ref: str = "") -> dict:
     """Une phrase simple par section, ecrite avec les chiffres du moment. Une section sans chiffre n'a pas de phrase."""
     r = {}
     if t28["clics"]:
@@ -659,7 +698,8 @@ def _en_clair(t28: dict, p28: dict, semaine: list, appareils: list, marque: list
                        f"{nombre(max(1, round(t28['affichages'] / t28['clics'])))} affichages.")
         ecart = _compare(t28["clics"], p28["clics"])
         if ecart:
-            r["resume"] += f" C'est {ecart} les {nombre(nb)} jours d'avant ({nombre(p28['clics'])} clics)."
+            ref = ref or f"les {nombre(nb)} jours d'avant"
+            r["resume"] += f" C'est {ecart} {ref} ({nombre(p28['clics'])} clics)."
     fort, calme = max(semaine, key=lambda s: s["moyenne"]), min(semaine, key=lambda s: s["moyenne"])
     if fort["moyenne"] > calme["moyenne"]:
         r["semaine"] = (f"Le {fort['nom'].lower()} est le jour le plus fort (environ {nombre(fort['moyenne'])} clics), "
@@ -777,14 +817,21 @@ def vue(donnees: dict, envois: list = None) -> dict:
     def mesure(liste):                                         # on ne compare qu'a une periode entierement mesuree
         return bool(jours) and liste[0]["cle"] >= jours[0]["cle"]
 
-    t28j, p28j, t7j, p7j = tranche(0, nb), tranche(nb, nb), tranche(0, 7), tranche(7, 7)
+    def entre(d0, d1):
+        return [dict(par_date.get(c, vide), cle=c) for c in ((d0 + timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1))]
+
+    comparer = donnees.get("comparer", "avant")
+    debut_ref, fin_ref = periode_reference(fin - timedelta(days=nb - 1), fin, comparer)
+    textes = _textes_comparaison(comparer, nb, debut_ref, fin_ref, bool(donnees.get("repli")))
+    t28j, p28j, t7j = tranche(0, nb), entre(debut_ref, fin_ref), tranche(0, 7)
+    p7j = entre(*periode_reference(fin - timedelta(days=6), fin, comparer))
     compare = mesure(p28j)
     t28, t7 = _totaux(t28j), _totaux(t7j)
     p28, p7 = _totaux(p28j if compare else []), _totaux(p7j if mesure(p7j) else [])
     appareils = [dict(a, nom=APPAREILS.get(a["cle"].upper(), a["cle"])) for a in sorted(donnees["appareils"], key=lambda a: -a["clics"])]
     total_app = sum(a["clics"] for a in appareils)
     mobile = sum(a["clics"] for a in appareils if a["cle"].upper() == "MOBILE")
-    avant28, avant7 = f"{nombre(nb)} jours d'avant : ", "7 jours d'avant : "
+    avant28, avant7 = textes["vs"], textes["vs7"]
     tuiles = [
         {"valeur": nombre(t7["clics"]), "titre": "clics sur 7 jours", "aide": "Arrivées sur le site depuis Google, les 7 derniers jours de la période.",
          "evo": evolution(t7["clics"], p7["clics"]), "vs": avant7 + nombre(p7["clics"])},
@@ -835,12 +882,12 @@ def vue(donnees: dict, envois: list = None) -> dict:
     mois = _mois(jours, fin_donnees)
     debut = date.fromisoformat(t28j[0]["cle"])
     annees = debut.year != fin.year
-    clair = _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois, nb)
+    clair = _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois, nb, textes["ref"])
     effet = _effet_envois(t28j, envois)
     if effet:
         clair["envois"] = effet
     return {
-        "clair": clair, **listes, "avec_envois": bool(envois),
+        "clair": clair, **listes, "avec_envois": bool(envois), "comparer": comparer, "compare_txt": textes["phrase"], "ref_de": textes["de"],
         "avec_newsletter": any(e["type"] == "newsletter" for e in envois), "avec_sms": any(e["type"] == "sms" for e in envois),
         "debut": _jour(debut.isoformat()) + (f" {debut.year}" if annees else ""), "fin": _jour(fin.isoformat()) + (f" {fin.year}" if annees else ""),
         "nb": nb, "nb_txt": nombre(nb), "unite": unite, "du": debut.isoformat(), "au": fin.isoformat(),
@@ -1006,7 +1053,7 @@ def vue_sms(donnees: dict) -> dict:
 FICHE = ("appels", "itineraires", "site", "messages", "maps", "recherche", "mobile")
 
 
-def vue_fiche(donnees: dict, du: str = "", au: str = "") -> dict:
+def vue_fiche(donnees: dict, du: str = "", au: str = "", comparer: str = "an") -> dict:
     """Section « Fiche Google » : meme periode que le haut de la page (decalee si Google n'a pas encore publie les derniers jours)."""
     jours = (donnees or {}).get("jours") or []
     if not jours:
@@ -1032,9 +1079,12 @@ def vue_fiche(donnees: dict, du: str = "", au: str = "") -> dict:
         return dict(t, vues=t["maps"] + t["recherche"], actions=t["appels"] + t["itineraires"] + t["site"])
 
     t = somme(debut, nb)
-    compare = debut - timedelta(days=nb) >= premiere
-    p = somme(debut - timedelta(days=nb), nb) if compare else {k: 0 for k in (*FICHE, "vues", "actions")}
-    avant = f"{nombre(nb)} jours d'avant : "
+    comparer, repli = choisir_comparaison(premiere, debut, comparer)
+    debut_ref, fin_ref = periode_reference(debut, fin, comparer)
+    compare = debut_ref >= premiere
+    p = somme(debut_ref, (fin_ref - debut_ref).days + 1) if compare else {k: 0 for k in (*FICHE, "vues", "actions")}
+    textes = _textes_comparaison(comparer, nb, debut_ref, fin_ref, repli, "18 mois")
+    avant = textes["vs"]
 
     def tuile(cle, titre, aide):
         return {"valeur": nombre(t[cle]), "titre": titre, "aide": aide, "evo": evolution(t[cle], p[cle]) if compare else None, "vs": avant + nombre(p[cle])}
@@ -1053,7 +1103,7 @@ def vue_fiche(donnees: dict, du: str = "", au: str = "") -> dict:
                            f"{_s(t['appels'], 'appel')}, {_s(t['itineraires'], 'demande')} d'itinéraire et {_s(t['site'], 'clic')} vers le site.")
         ecart = _compare(t["actions"], p["actions"]) if compare else ""
         if ecart:
-            clair["resume"] += f" En tout, {_s(t['actions'], 'action')} : c'est {ecart} les {nombre(nb)} jours d'avant ({nombre(p['actions'])})."
+            clair["resume"] += f" En tout, {_s(t['actions'], 'action')} : c'est {ecart} {textes['ref']} ({nombre(p['actions'])})."
         if t["messages"]:
             clair["resume"] += f" Et {_s(t['messages'], 'message')} reçu{'s' if t['messages'] > 1 else ''} par la fiche."
     part_maps = round(100 * t["maps"] / t["vues"]) if t["vues"] else None
@@ -1092,7 +1142,7 @@ def vue_fiche(donnees: dict, du: str = "", au: str = "") -> dict:
     if donnees.get("mots_du") and donnees.get("mots_au"):
         d0, d1 = date.fromisoformat(donnees["mots_du"]), date.fromisoformat(donnees["mots_au"])
         mots_periode = f"de {MOIS[d0.month - 1]} à {MOIS[d1.month - 1]} {d1.year}"
-    return {"tuiles": tuiles, "clair": clair, "du_txt": du_txt, "au_txt": au_txt, "nb_txt": nombre(nb), "decalee": decalee, "compare": compare,
+    return {"tuiles": tuiles, "clair": clair, "du_txt": du_txt, "au_txt": au_txt, "nb_txt": nombre(nb), "decalee": decalee, "compare": compare, "compare_txt": textes["phrase"],
             "part_maps": part_maps, "vues_maps": nombre(t["maps"]), "vues_recherche": nombre(t["recherche"]),
             "mois": mois, "mots": mots, "mots_periode": mots_periode}
 
@@ -1121,25 +1171,25 @@ def contenu_newsletter(db: Session, id_mail: int) -> str:
     _mails_lus[id_mail] = (datetime.utcnow(), html)
     return html
 
-def donnees_periode(db: Session, donnees: dict, debut: date, fin: date) -> dict:
+def donnees_periode(db: Session, donnees: dict, debut: date, fin: date, comparer: str = "an") -> dict:
     """Chiffres de la periode choisie : ceux du cache pour les 28 derniers jours, sinon lus chez Google (gardes 12 h).
     Les jours viennent toujours du cache (16 mois) ; seules les recherches, pages, appareils et questions sont relus."""
     fin_donnees = date.fromisoformat(donnees["fin"])
     nb = (fin - debut).days + 1
-    if fin == fin_donnees and nb == NB_JOURS:
+    if fin == fin_donnees and nb == NB_JOURS and donnees.get("comparer", "avant") == comparer:
         return donnees
-    cle = f"{debut.isoformat()}_{fin.isoformat()}"
+    cle = f"{debut.isoformat()}_{fin.isoformat()}_{comparer}"
     limite = datetime.utcnow() - DUREE_CACHE
     gardee = db.query(PeriodeSalveo).filter(PeriodeSalveo.cle == cle, PeriodeSalveo.lu_le >= limite).first()
     if gardee:
         lue = json.loads(gardee.donnees_json)
     else:
         identifiants, site = acces_search_console(db)
-        lue = lire_periode(identifiants, site, debut, fin)
+        lue = lire_periode(identifiants, site, debut, fin, comparer)
         db.query(PeriodeSalveo).filter((PeriodeSalveo.lu_le < limite) | (PeriodeSalveo.cle == cle)).delete(synchronize_session=False)
         db.add(PeriodeSalveo(cle=cle, donnees_json=json.dumps(lue, ensure_ascii=False), lu_le=datetime.utcnow()))
         db.commit()
-    return dict(donnees, **lue, periode_fin=fin.isoformat(), periode_nb=nb)
+    return dict(donnees, **dict(lue, comparer=comparer), periode_fin=fin.isoformat(), periode_nb=nb)
 
 
 def _page(request: Request, db: Session, admin: bool, message: str = ""):
@@ -1147,11 +1197,14 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
     ligne = db.query(StatsSalveo).first()
     donnees = json.loads(ligne.donnees_json) if ligne and ligne.donnees_json else {}
     choix, alerte_periode = "28", ""
+    comparer_choisi = "avant" if request.query_params.get("comparer") == "avant" else "an"
     if donnees:
         q = request.query_params
         debut, fin, choix = choisir_periode(donnees, q.get("periode", ""), q.get("du", ""), q.get("au", ""))
+        premier = date.fromisoformat(donnees["jours"][0]["cle"]) if donnees.get("jours") else fin
+        comparer, repli = choisir_comparaison(premier, debut, comparer_choisi)
         try:
-            donnees = donnees_periode(db, donnees, debut, fin)
+            donnees = dict(donnees_periode(db, donnees, debut, fin, comparer), repli=repli)
         except Exception as erreur:                            # noqa: BLE001 - on montre les 28 derniers jours plutot qu'une page cassee
             db.rollback()
             choix = "28"
@@ -1169,7 +1222,8 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
     v = vue(donnees, envois)
     client_fiche = client_salveo(db) if admin else None
     return _templates.TemplateResponse(request, "stats_salveo.html", {
-        "v": v, "cartes": {e["cle"]: e for e in envois}, "f": vue_fiche(fiche_d, v.get("du", ""), v.get("au", "")), "choix": choix,
+        "v": v, "cartes": {e["cle"]: e for e in envois}, "f": vue_fiche(fiche_d, v.get("du", ""), v.get("au", ""), comparer_choisi), "choix": choix,
+        "comparaisons": COMPARAISONS, "comparer_choisi": comparer_choisi,
         "fiche_reliee": client_fiche.nom if client_fiche else "", "erreur_fiche": (fiche.erreur if fiche else "") if admin else "",
         "erreur_mots": fiche_d.get("erreur_mots", "") if admin else "", "periodes": PERIODES, "alerte_periode": alerte_periode, "b": vue_brevo(brevo_d), "s": vue_sms(sms_d), "sms_cle": bool(identifiants_sms()),
         "erreur_sms": (sms.erreur if sms else "") if admin else "",

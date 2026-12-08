@@ -250,13 +250,15 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     <form class="periode" method="get" id="periode">
       <label>Période affichée
         <select name="periode" id="choix-periode">{% for c, nom, n in periodes %}<option value="{{ c }}"{% if choix == c %} selected{% endif %}>{{ nom }}</option>{% endfor %}<option value="choix"{% if choix == "choix" %} selected{% endif %}>Dates au choix…</option></select></label>
+      <label>Comparer avec
+        <select name="comparer" id="choix-comparer">{% for c, nom in comparaisons %}<option value="{{ c }}"{% if comparer_choisi == c %} selected{% endif %}>{{ nom }}</option>{% endfor %}</select></label>
       <span class="dates" id="dates"{% if choix != "choix" %} hidden{% endif %}>
         <label>Du <input type="date" name="du" value="{{ v.du }}" min="{{ v.premier_jour }}" max="{{ v.dernier_jour }}"></label>
         <label>Au <input type="date" name="au" value="{{ v.au }}" min="{{ v.premier_jour }}" max="{{ v.dernier_jour }}"></label>
         <button class="btn" type="submit">Afficher</button>
       </span>
     </form>
-    <p class="petit">Du {{ v.debut }} au {{ v.fin }} ({{ v.nb_txt }} jours), comparé aux {{ v.nb_txt }} jours juste avant. Google publie ses chiffres avec 2 à 3 jours de retard et garde 16 mois. Les parties « Les jours où l'on cherche le plus » et « Mois par mois » ne changent pas avec la période.</p>
+    <p class="petit">Du {{ v.debut }} au {{ v.fin }} ({{ v.nb_txt }} jours), {{ v.compare_txt }}. Google publie ses chiffres avec 2 à 3 jours de retard et garde 16 mois. Les parties « Les jours où l'on cherche le plus » et « Mois par mois » ne changent pas avec la période.</p>
     {% if v.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ v.clair.resume }}</p>{% endif %}
     <p class="petit">Vert ▲ = mieux qu'avant. Rouge ▼ = moins bien qu'avant.</p>
     {% if v.vide %}<p class="note">Google n'a encore enregistré aucun affichage sur cette période.</p>{% endif %}
@@ -303,7 +305,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% for p in v.pages %}<tr><td class="jauge"><i style="width:{{ p.largeur }}%"></i><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.cle }}</a></td><td class="n">{{ p.clics_txt }}</td><td class="n">{{ p.affichages_txt }}</td><td class="n">{{ p.taux_txt }}</td><td class="n facultatif">{{ p.position_txt }}</td></tr>{% else %}<tr><td colspan="5">Pas encore de données.</td></tr>{% endfor %}</table></div></div>
 
     <h2 id="tendances">Hausses et baisses</h2>
-    <div class="carte">{{ aide("les pages et les recherches qui ont gagné ou perdu le plus de clics.", "« Avant → après » : les clics des " ~ v.nb_txt ~ " jours d'avant, puis ceux de la période choisie (" ~ v.nb_txt ~ " jours). « Écart » est la différence.", "repérer vite ce qui change. Les petits écarts (3 ou 4 clics) sont souvent le hasard. Une page qui tombe à 0 a parfois juste changé d'adresse.", v.clair.mouvements) }}</div>
+    <div class="carte">{{ aide("les pages et les recherches qui ont gagné ou perdu le plus de clics.", "« Avant → après » : les clics " ~ v.ref_de ~ ", puis ceux de la période choisie (" ~ v.nb_txt ~ " jours). « Écart » est la différence.", "repérer vite ce qui change. Les petits écarts (3 ou 4 clics) sont souvent le hasard. Une page qui tombe à 0 a parfois juste changé d'adresse.", v.clair.mouvements) }}</div>
     <div class="deux">{{ mouvements(v.pages_hausse, "Pages en hausse 📈", "Page", "plus") }}{{ mouvements(v.pages_baisse, "Pages en baisse 📉", "Page", "moins") }}</div>
     <div class="deux">{{ mouvements(v.requetes_hausse, "Recherches en hausse 📈", "Recherche", "plus") }}{{ mouvements(v.requetes_baisse, "Recherches en baisse 📉", "Recherche", "moins") }}</div>
 
@@ -320,7 +322,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 
     {% if f %}
     <h2 id="fiche"><span class="pictos fiche">{{ ico("epingle") }}</span>La fiche Google (Maps)</h2>
-    <p class="petit">La fiche de Salvéo sur Google Maps et dans les résultats de Google : ce que les gens font directement depuis la fiche, souvent sans passer par le site. Du {{ f.du_txt }} au {{ f.au_txt }} ({{ f.nb_txt }} jours){% if f.compare %}, comparé aux {{ f.nb_txt }} jours juste avant{% endif %}.{% if f.decalee %} Google publie les chiffres de la fiche avec quelques jours de retard : la période est décalée d'autant.{% else %} Même période que le haut de la page.{% endif %}</p>
+    <p class="petit">La fiche de Salvéo sur Google Maps et dans les résultats de Google : ce que les gens font directement depuis la fiche, souvent sans passer par le site. Du {{ f.du_txt }} au {{ f.au_txt }} ({{ f.nb_txt }} jours){% if f.compare %}, {{ f.compare_txt }}{% endif %}.{% if f.decalee %} Google publie les chiffres de la fiche avec quelques jours de retard : la période est décalée d'autant.{% else %} Même période que le haut de la page.{% endif %}</p>
     {% if f.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ f.clair.resume }}</p>{% endif %}
     <div class="chiffres quatre">{% for t in f.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
     <div class="deux">
@@ -387,6 +389,8 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   if(choix){var dates=document.getElementById('dates'),form=document.getElementById('periode');
     choix.addEventListener('change',function(){if(choix.value==='choix'){dates.hidden=false;return;}
       dates.querySelectorAll('input').forEach(function(i){i.disabled=true});document.body.style.cursor='wait';form.submit();});
+    var cmp=document.getElementById('choix-comparer');
+    if(cmp)cmp.addEventListener('change',function(){if(choix.value!=='choix'){dates.querySelectorAll('input').forEach(function(i){i.disabled=true});}document.body.style.cursor='wait';form.submit();});
     form.addEventListener('submit',function(){if(choix.value==='choix'){choix.disabled=true;}else{dates.querySelectorAll('input').forEach(function(i){i.disabled=true});}document.body.style.cursor='wait';});}
   var liens=[].slice.call(document.querySelectorAll('.menu a'));
   function actif(){var courant=null;liens.forEach(function(a){var c=document.getElementById(a.getAttribute('href').slice(1));if(c&&c.getBoundingClientRect().top<140)courant=a;});
