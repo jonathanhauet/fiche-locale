@@ -47,6 +47,7 @@ NB_JOURS_BREVO = 365                              # newsletters des 12 derniers 
 MAX_MAILS = 40
 MIN_DELIVRES = 5                                  # en dessous : envoi de test, pas montre
 MAX_RAPPORTS = 15                                 # campagnes sans chiffres dans la liste : rapport complet demande une a une
+MAX_PAGES_SMS = 40                                # 4 000 envois au plus sur 12 mois (les SMS un par un comptent chacun)
 MAX_DETAILS_SMS = 30                              # une lecture par campagne SMS (allmysms peut limiter le nombre d'appels)
 API_ALLMYSMS = "https://api.allmysms.com"
 DELAI_ACTUALISER = timedelta(minutes=10)          # garde-fou du bouton « Actualiser »
@@ -344,7 +345,7 @@ def lire_sms(aujourd_hui: date) -> dict:
     corps = {"startDate": (aujourd_hui - timedelta(days=NB_JOURS_BREVO)).isoformat(), "endDate": (aujourd_hui + timedelta(days=1)).isoformat(),
              "status": "sent", "hideTestCampaigns": 1, "limit": 100}
     campagnes, annonce, forme = [], None, {}
-    for decalage in range(0, 300, 100):
+    for decalage in range(0, 100 * MAX_PAGES_SMS, 100):          # classees de la plus ancienne a la plus recente : tout lire
         page = _allmysms("campaign/", dict(corps, offset=decalage))
         if annonce is None:
             annonce = page.get("total")
@@ -353,8 +354,9 @@ def lire_sms(aujourd_hui: date) -> dict:
         campagnes += lot
         if len(lot) < 100:
             break
+    groupees = [c for c in campagnes if int(c.get("nbContacts") or 0) >= MIN_DELIVRES]   # pas les SMS envoyes un par un (rappels...)
     lues = []
-    for c in campagnes:
+    for c in groupees:
         envoyee = _date_sms(c.get("sendingDate")) or _date_sms(c.get("commandDate"))
         if c.get("id") and envoyee and str(c.get("status") or "sent") == "sent":
             lues.append((envoyee, c))
@@ -371,9 +373,9 @@ def lire_sms(aujourd_hui: date) -> dict:
     statuts = {}
     for c in campagnes:
         statuts[str(c.get("status"))] = statuts.get(str(c.get("status")), 0) + 1
-    diag = {"forme": forme, "annonce": annonce, "recues": len(campagnes), "datees": len(lues), "statuts": statuts,      # pour Jonathan seulement : aucune donnee personnelle
+    diag = {"forme": forme, "individuels": len(campagnes) - len(groupees), "annonce": annonce, "recues": len(campagnes), "datees": len(lues), "statuts": statuts,      # pour Jonathan seulement : aucune donnee personnelle
             "exemple_date": str((campagnes[0].get("sendingDate") or campagnes[0].get("commandDate")) if campagnes else "")[:40]}
-    return {"lu_le": aujourd_hui.isoformat(), "sms": sms, "diag": diag}
+    return {"lu_le": aujourd_hui.isoformat(), "sms": sms, "diag": diag, "individuels": len(campagnes) - len(groupees)}
 
 
 def _rafraichir_source(db: Session, modele, lecture, active: bool, aujourd_hui: date) -> str:
@@ -853,7 +855,8 @@ def vue_sms(donnees: dict) -> dict:
     suivis = [c for c in campagnes if c["suivi"]]
     clic_moy = _taux(sum(c["clics"] for c in suivis), sum(c["recus"] for c in suivis)) if suivis else None
     tuiles = [
-        {"valeur": nombre(len(campagnes)), "titre": f"campagne{'s' if len(campagnes) > 1 else ''} SMS", "aide": f"Sur les 12 derniers mois, {nombre(contacts)} SMS en tout (les tests ne sont pas comptés)."},
+        {"valeur": nombre(len(campagnes)), "titre": f"campagne{'s' if len(campagnes) > 1 else ''} SMS",
+         "aide": f"Sur les 12 derniers mois, {nombre(contacts)} SMS en tout. Ne sont pas comptés : les tests et les SMS envoyés à une seule personne (rappels, messages individuels)."},
         {"valeur": _pct(recus_moy, 0), "titre": "SMS bien arrivés", "aide": "Sur 100 SMS envoyés, combien sont arrivés sur le téléphone (numéros faux ou éteints longtemps exclus)."},
         {"valeur": _pct(clic_moy) if clic_moy is not None else "—", "titre": "taux de clic moyen", "aide": "Sur 100 SMS reçus avec un lien suivi par allmysms, combien de personnes ont cliqué."},
         {"valeur": nombre(stops), "titre": "STOP", "aide": "Personnes qui ont répondu STOP : elles ne reçoivent plus les SMS de Salvéo."},
@@ -918,6 +921,7 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
         "s": vue_sms(json.loads(sms.donnees_json) if sms and sms.donnees_json else {}), "sms_cle": bool(identifiants_sms()),
         "erreur_sms": (sms.erreur if sms else "") if admin else "",
         "diag_sms": (json.loads(sms.donnees_json).get("diag") if sms and sms.donnees_json else None) if admin else None,
+        "sms_individuels": (json.loads(sms.donnees_json).get("individuels", 0) if sms and sms.donnees_json else 0) if admin else 0,
         "archivees": (json.loads(brevo.donnees_json).get("archivees", 0) if brevo and brevo.donnees_json else 0) if admin else 0,
         "brevo_cle": bool(actus_salveo.cle_brevo()), "erreur_brevo": (brevo.erreur if brevo else "") if admin else "", "maj": maj, "en_lecture": en_lecture, "admin": admin, "jeton": jeton(), "url_site": URL_SITE, "nb_jours": NB_JOURS,
         "lien": str(request.url_for("stats_salveo_publique", valeur=jeton())) if admin else "",
@@ -946,7 +950,8 @@ def actualiser(valeur: str, request: Request, db: Session = Depends(obtenir_sess
         return _introuvable()
     ligne = db.query(StatsSalveo).first()
     if not _en_cours.is_set() and not (ligne and ligne.essai_le and datetime.utcnow() - ligne.essai_le < DELAI_ACTUALISER):
-        rafraichir(db)
+        _en_cours.set()                                        # lecture en arriere-plan : la page se recharge toute seule a la fin
+        threading.Thread(target=_rafraichir_silencieux, daemon=True).start()
     return RedirectResponse("/stats-salveo" if request.session.get("user_id") else f"/salveo/{valeur}", status_code=303, headers=ENTETES)
 
 

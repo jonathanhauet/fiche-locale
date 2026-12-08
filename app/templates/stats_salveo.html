@@ -125,7 +125,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 <header class="haut">
   <div class="marque"><img src="/static/salveo-logo.png" alt="Salvéo Forme & Détente"><span>Statistiques<small>Google, newsletters{% if s %} et SMS{% endif %}</small></span></div>
   <div class="actions">
-    {% if maj %}<span class="maj">Chiffres lus le {{ maj }}</span>{% endif %}
+    {% if en_lecture and maj %}<span class="maj">Lecture en cours…</span>{% elif maj %}<span class="maj">Chiffres lus le {{ maj }}</span>{% endif %}
     <form method="post" action="/salveo/{{ jeton }}/actualiser" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Lecture…'"><button class="btn">↻ Actualiser</button></form>
     <a class="btn clair voir" href="{{ url_site }}" target="_blank" rel="noopener">Voir le site ↗</a>
   </div>
@@ -141,6 +141,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% if erreur_brevo %}<div class="note mal"><strong>Newsletters : lecture Brevo impossible.</strong> {{ erreur_brevo }}</div>{% endif %}
       {% if archivees %}<p class="petit">Newsletters : {{ archivees }} campagne{{ "s" if archivees > 1 }} archivée{{ "s" if archivees > 1 }} dans Brevo, jamais montrée{{ "s" if archivees > 1 }} ici.</p>{% endif %}
       {% if erreur_sms %}<div class="note mal"><strong>SMS : lecture allmysms impossible.</strong> {{ erreur_sms }}</div>{% endif %}
+      {% if s and sms_individuels %}<p class="petit">SMS : {{ sms_individuels }} envoi{{ "s" if sms_individuels > 1 }} à moins de 5 personnes (rappels, messages individuels, tests) ne {{ "sont" if sms_individuels > 1 else "est" }} pas compté{{ "s" if sms_individuels > 1 }}.</p>{% endif %}
       {% if diag_sms and not s %}<p class="note">SMS : allmysms a répondu sans campagne à montrer (campagnes annoncées : {{ diag_sms.annonce }}, reçues : {{ diag_sms.recues }}, avec une date lisible : {{ diag_sms.datees }}, statuts : {{ diag_sms.statuts }}, exemple de date : « {{ diag_sms.exemple_date }} », forme : {{ diag_sms.forme }}).</p>{% endif %}
       {% if not sms_cle %}<p class="note">SMS : les identifiants allmysms ne sont pas installés (SALVEO_ALLMYSMS_LOGIN et SALVEO_ALLMYSMS_API_KEY), la partie SMS ne s'affiche pas.</p>{% endif %}
       {% if not brevo_cle %}<p class="note">Newsletters : la clé Brevo de Salvéo n'est pas installée (variable SALVEO_BREVO_API_KEY), la partie Newsletters ne s'affiche pas.</p>{% endif %}
