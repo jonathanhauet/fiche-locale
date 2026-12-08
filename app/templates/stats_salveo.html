@@ -25,7 +25,14 @@ h3{font-size:15px;color:var(--encre);margin:0 0 6px;letter-spacing:-.005em}
 .menu{display:flex;flex-direction:column;gap:2px}
 .menu .groupe{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#8fb9b1;font-weight:700;margin:12px 12px 4px}
 .menu a{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:10px;color:#dbe9e6;font-weight:500;font-size:14px;text-decoration:none}
-.menu a::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.7;flex:0 0 auto}
+.ico{width:17px;height:17px;flex:0 0 auto}
+.menu a .ico{opacity:.8}.menu a:hover .ico,.menu a.actif .ico{opacity:1}
+.menu a.newsletter .ico{color:#f0c76a;opacity:1}.menu a.sms .ico{color:#9db8f5;opacity:1}
+.menu a.actif.newsletter .ico,.menu a.actif.sms .ico{color:#fff}
+.pictos{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;flex:0 0 auto}
+.pictos .ico{width:18px;height:18px}
+.pictos.fiche{background:#e3f1ee;color:var(--menthe)}.pictos.newsletter{background:#fbefd2;color:#7d5a10}.pictos.sms{background:#e3eafa;color:#2c55ad}
+h2:has(.pictos)::before{display:none}
 .menu a:hover{background:rgba(255,255,255,.08);color:#fff}
 .menu a.actif{background:var(--menthe);color:#fff;font-weight:600}
 .bas{margin-top:auto;display:grid;gap:8px}
@@ -69,7 +76,8 @@ main{padding:28px 36px 70px;max-width:1180px;width:100%;min-width:0}
 .barre:focus-visible{outline:2px solid var(--or)}
 .envois{display:flex;gap:3px;margin-top:5px;min-height:16px}
 .envois span{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px}
-.pastille{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:9px;font-weight:800;line-height:1;font-style:normal}
+.pastille{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;font-size:9px;font-weight:800;line-height:1;font-style:normal}
+.pastille .ico{width:10px;height:10px;stroke-width:2.4}
 .pastille.newsletter{background:var(--or);color:#2d2205}.pastille.sms{background:var(--bleu);color:#fff}.pastille.plus{background:#dfe6e4;color:var(--encre)}
 .legende-envois{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--gris);margin:10px 0 0;align-items:center}
 .legende-envois span{display:inline-flex;align-items:center;gap:6px}
@@ -127,7 +135,6 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   .menu{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:2px;scrollbar-width:none}.menu::-webkit-scrollbar{display:none}
   .menu .groupe{display:none}
   .menu a{flex:0 0 auto;background:rgba(255,255,255,.08);padding:7px 11px;font-size:13px}
-  .menu a::before{display:none}
   .bas{margin:0}.bas .maj,.bas .voir{display:none}
   main{padding:16px 12px 50px}
   .entete{flex-direction:column;gap:8px}
@@ -135,7 +142,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   .chiffres,.chiffres.quatre{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .chiffre{padding:12px}.chiffre strong{font-size:24px}
   .barres{gap:2px;height:160px}.jours small{font-size:8px}.jours small:nth-child(even){visibility:hidden}.jours,.envois{gap:2px}
-  .pastille{width:7px;height:7px;font-size:0}
+  .pastille{width:7px;height:7px;font-size:0}.envois .pastille .ico{display:none}
   html{scroll-padding-top:120px}
 }
 @media (min-width:901px){.haut-mobile{display:contents}.menu{order:2}.bas{order:3}}
@@ -148,6 +155,20 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 <div class="aide"><p><b>Ce que ça montre :</b> {{ montre }}</p>{% if lire %}<p><b>Comment lire :</b> {{ lire }}</p>{% endif %}{% if faire %}<p><b>À quoi ça sert :</b> {{ faire }}</p>{% endif %}</div>
 {% if clair %}<p class="phrase"><strong>En clair :</strong> {{ clair }}</p>{% endif %}
 {% endmacro %}
+{% macro ico(nom) %}<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ {
+  "livre": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  "resume": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  "barres": '<path d="M3 21h18"/><path d="M6 17v-5M12 17V5M18 17V9"/>',
+  "loupe": '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  "cible": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  "page": '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+  "tendance": '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  "question": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/>',
+  "calendrier": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  "epingle": '<path d="M12 22s7-6.1 7-12a7 7 0 0 0-14 0c0 5.9 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+  "mail": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  "sms": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>',
+}[nom]|safe }}</svg>{% endmacro %}
 {% macro evo(e) %}{% if e %}<span class="evo {{ e.lecture }}">{{ e.texte }}</span>{% endif %}{% endmacro %}
 {% macro mouvements(liste, titre, colonne, sens) %}
 <div class="carte"><h3>{{ titre }}</h3>
@@ -171,10 +192,10 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     </div>
     <nav class="menu" aria-label="Sections">
       <span class="groupe">Le site dans Google</span>
-      <a href="#mots">Mots à connaître</a><a href="#resume">Résumé</a><a href="#jours">{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] if v else "Jour par jour" }}</a><a href="#recherches">Recherches</a><a href="#progresser">Où progresser</a><a href="#pages">Pages</a>
-      <a href="#tendances">Hausses et baisses</a><a href="#questions">Questions</a><a href="#mois">Mois par mois</a>
-      {% if f %}<span class="groupe">Google Maps</span><a href="#fiche">Fiche Google</a>{% endif %}
-      {% if b or s %}<span class="groupe">Envois</span>{% endif %}{% if b %}<a href="#newsletters">Newsletters</a>{% endif %}{% if s %}<a href="#sms">SMS</a>{% endif %}
+      <a href="#mots">{{ ico("livre") }}Mots à connaître</a><a href="#resume">{{ ico("resume") }}Résumé</a><a href="#jours">{{ ico("barres") }}{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] if v else "Jour par jour" }}</a><a href="#recherches">{{ ico("loupe") }}Recherches</a><a href="#progresser">{{ ico("cible") }}Où progresser</a><a href="#pages">{{ ico("page") }}Pages</a>
+      <a href="#tendances">{{ ico("tendance") }}Hausses et baisses</a><a href="#questions">{{ ico("question") }}Questions</a><a href="#mois">{{ ico("calendrier") }}Mois par mois</a>
+      {% if f %}<span class="groupe">Google Maps</span><a href="#fiche">{{ ico("epingle") }}Fiche Google</a>{% endif %}
+      {% if b or s %}<span class="groupe">Envois</span>{% endif %}{% if b %}<a href="#newsletters" class="newsletter">{{ ico("mail") }}Newsletters</a>{% endif %}{% if s %}<a href="#sms" class="sms">{{ ico("sms") }}SMS</a>{% endif %}
     </nav>
   </aside>
   <main>
@@ -230,12 +251,12 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 
     <h2 id="jours">{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] }}</h2>
     <div class="carte"><h3>Clics par {{ v.unite }} depuis Google ({{ v.nb_txt }} jours)</h3>
-      {{ aide("combien de clics Google a amenés sur le site, " ~ {"jour": "chaque jour", "semaine": "chaque semaine", "mois": "chaque mois"}[v.unite] ~ ".", "une barre = " ~ {"jour": "un jour", "semaine": "une semaine (du lundi au dimanche)", "mois": "un mois"}[v.unite] ~ ". Plus elle est haute, plus il y a eu de clics. Passez sur une barre (ou touchez-la) pour voir le chiffre. La barre la plus haute a fait " ~ v.barres_max ~ " clics.", "voir si un e-mail, une publication ou un événement a fait monter les recherches ce jour-là." ~ (" Les pastilles sous les barres marquent les envois (N = newsletter, S = SMS). Un clic dans le mail ou le SMS lui-même ne passe pas par Google et n'est pas compté ici : on voit les gens qui cherchent Salvéo sur Google après l'envoi." if v.avec_envois else ""), v.clair.envois) }}
+      {{ aide("combien de clics Google a amenés sur le site, " ~ {"jour": "chaque jour", "semaine": "chaque semaine", "mois": "chaque mois"}[v.unite] ~ ".", "une barre = " ~ {"jour": "un jour", "semaine": "une semaine (du lundi au dimanche)", "mois": "un mois"}[v.unite] ~ ". Plus elle est haute, plus il y a eu de clics. Passez sur une barre (ou touchez-la) pour voir le chiffre. La barre la plus haute a fait " ~ v.barres_max ~ " clics.", "voir si un e-mail, une publication ou un événement a fait monter les recherches ce jour-là." ~ (" Les pastilles sous les barres marquent les envois (enveloppe = newsletter, bulle = SMS). Un clic dans le mail ou le SMS lui-même ne passe pas par Google et n'est pas compté ici : on voit les gens qui cherchent Salvéo sur Google après l'envoi." if v.avec_envois else ""), v.clair.envois) }}
       <div class="barres">{% for b in v.barres %}<div class="barre" tabindex="0" data-bulle="{{ b.bulle }}" aria-label="{{ b.bulle }}"><i style="height:{{ b.hauteur }}%"></i></div>{% endfor %}</div>
-      {% if v.avec_envois %}<div class="envois" aria-hidden="true">{% for b in v.barres %}<span>{% for e in b.envois[:2] %}<i class="pastille {{ e.type }}">{{ "N" if e.type == "newsletter" else "S" }}</i>{% endfor %}{% if b.envois|length > 2 %}<i class="pastille plus">+</i>{% endif %}</span>{% endfor %}</div>{% endif %}
+      {% if v.avec_envois %}<div class="envois" aria-hidden="true">{% for b in v.barres %}<span>{% for e in b.envois[:2] %}<i class="pastille {{ e.type }}">{{ ico("mail" if e.type == "newsletter" else "sms") }}</i>{% endfor %}{% if b.envois|length > 2 %}<i class="pastille plus">+</i>{% endif %}</span>{% endfor %}</div>{% endif %}
       <div class="jours" aria-hidden="true">{% for b in v.barres %}<small>{{ b.initiale }}<br>{{ b.numero }}</small>{% endfor %}</div>
       <details><summary>Voir les chiffres {{ {"jour": "jour par jour", "semaine": "semaine par semaine", "mois": "mois par mois"}[v.unite] }}</summary><table class="tab"><tr><th>{{ v.unite|capitalize }}</th><th class="n">Clics</th><th class="n">Affichages</th>{% if v.avec_envois %}<th>Envois</th>{% endif %}</tr>{% for b in v.barres|reverse %}<tr><td>{{ b.jour|capitalize }}</td><td class="n">{{ b.clics }}</td><td class="n">{{ b.affichages }}</td>{% if v.avec_envois %}<td>{% for e in b.envois %}{{ e.nature }} « {{ e.titre }} »{% if not loop.last %}<br>{% endif %}{% endfor %}</td>{% endif %}</tr>{% endfor %}</table></details>
-      {% if v.avec_envois %}<p class="legende-envois">{% if v.avec_newsletter %}<span><i class="pastille newsletter">N</i>Newsletter</span>{% endif %}{% if v.avec_sms %}<span><i class="pastille sms">S</i>SMS</span>{% endif %}<span>Passez sur une barre pour voir le nom de l'envoi.</span></p>{% endif %}
+      {% if v.avec_envois %}<p class="legende-envois">{% if v.avec_newsletter %}<span><i class="pastille newsletter">{{ ico("mail") }}</i>Newsletter</span>{% endif %}{% if v.avec_sms %}<span><i class="pastille sms">{{ ico("sms") }}</i>SMS</span>{% endif %}<span>Passez sur une barre pour voir le nom de l'envoi.</span></p>{% endif %}
     </div>
     <div class="deux">
       <div class="carte"><h3>Les jours où l'on cherche le plus Salvéo</h3>{{ aide("le nombre moyen de clics pour chaque jour de la semaine, sur les 12 dernières semaines.", "", "savoir quand les gens cherchent Salvéo, par exemple pour choisir le jour d'une publication.", v.clair.semaine) }}
@@ -285,7 +306,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     {% endif %}
 
     {% if f %}
-    <h2 id="fiche">La fiche Google (Maps)</h2>
+    <h2 id="fiche"><span class="pictos fiche">{{ ico("epingle") }}</span>La fiche Google (Maps)</h2>
     <p class="petit">La fiche de Salvéo sur Google Maps et dans les résultats de Google : ce que les gens font directement depuis la fiche, souvent sans passer par le site. Du {{ f.du_txt }} au {{ f.au_txt }} ({{ f.nb_txt }} jours){% if f.compare %}, comparé aux {{ f.nb_txt }} jours juste avant{% endif %}.{% if f.decalee %} Google publie les chiffres de la fiche avec quelques jours de retard : la période est décalée d'autant.{% else %} Même période que le haut de la page.{% endif %}</p>
     {% if f.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ f.clair.resume }}</p>{% endif %}
     <div class="chiffres quatre">{% for t in f.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
@@ -302,7 +323,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     {% endif %}
 
     {% if b %}
-    <h2 id="newsletters">Newsletters</h2>
+    <h2 id="newsletters"><span class="pictos newsletter">{{ ico("mail") }}</span>Newsletters</h2>
     <p class="petit">Les mails envoyés aux contacts de Salvéo avec Brevo, sur les 12 derniers mois. Ces chiffres n'ont rien à voir avec Google.</p>
     <p class="phrase"><strong>En clair :</strong> {{ b.clair.resume }}</p>
     <div class="chiffres quatre">{% for t in b.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span><span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
@@ -319,14 +340,14 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     {% endif %}
 
     {% if s %}
-    <h2 id="sms">SMS</h2>
+    <h2 id="sms"><span class="pictos sms">{{ ico("sms") }}</span>SMS</h2>
     <p class="petit">Les campagnes SMS envoyées avec allmysms, sur les 12 derniers mois.</p>
     <p class="phrase"><strong>En clair :</strong> {{ s.clair.resume }}</p>
     <div class="chiffres">{% for t in s.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span><span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
     <div class="carte"><h3>Campagne par campagne</h3>
       {{ aide("chaque envoi de SMS, le plus récent en haut : à combien de personnes, combien sont bien arrivés, combien ont répondu ou demandé à ne plus en recevoir.",
               "« Arrivés » = SMS reçus par le téléphone, sur 100 envoyés. Un SMS n'a pas de taux d'ouverture : le téléphone ne dit pas s'il a été lu (en pratique, presque tous les SMS le sont).",
-              "surveiller les STOP : beaucoup de STOP d'un coup veut dire que le message ou le moment ne plaisait pas. Pour voir l'effet d'un SMS sur le site, regarder les pastilles S sous la courbe « Jour par jour ».", s.clair.stops) }}
+              "surveiller les STOP : beaucoup de STOP d'un coup veut dire que le message ou le moment ne plaisait pas. Pour voir l'effet d'un SMS sur le site, regarder les pastilles bleues (bulle) sous la courbe « Jour par jour ».", s.clair.stops) }}
       <div class="defile"><table class="tab"><tr><th>SMS</th><th class="n">Envoyés</th><th class="n">Arrivés</th><th class="n facultatif">Réponses</th><th class="n">STOP</th></tr>
       {% for c in s.sms %}<tr><td>{{ c.titre }}<span class="sous">{{ c.date_txt }}{% if c.texte %} · {{ c.texte }}{% endif %}</span></td><td class="n">{{ c.contacts_txt }}</td><td class="n">{{ c.recus_txt }}</td><td class="n facultatif">{{ c.reponses_txt }}</td><td class="n">{{ c.stops_txt }}</td></tr>{% endfor %}</table></div>
     </div>
