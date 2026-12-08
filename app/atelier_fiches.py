@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import Column, DateTime, Integer, Text
 from sqlalchemy.orm import Session
 
-from . import claude_generation, google_location, google_oauth, models
+from . import claude_generation, google_location, google_oauth, import_site, models
 from .database import Base, obtenir_session
 
 journal = logging.getLogger("atelier_fiches")
@@ -28,6 +28,9 @@ MAX_SERVICES_PAR_APPEL = 40
 CONSEIL_DESCRIPTION_SERVICE = 250           # conseil de Google pour un service ajoute a la main
 MAX_TITRE_SERVICE = 120                     # titre d'un service ajoute a la main (Google en conseille 140 au plus)
 MAX_SUGGESTIONS = 8
+MAX_PAGES_SITE = 20                         # pages du site lues avant de suggerer des services
+MAX_TEXTE_SITE = 50000
+MIN_PREUVE = 8                              # une citation plus courte ne prouve rien
 MAX_CONTEXTE = 14000
 MAX_QUESTIONS = 5
 MAX_ENVOIS_AFFICHES = 5
@@ -265,28 +268,78 @@ SCHEMA_SERVICES = {
     "type": "object",
     "properties": {
         "services": {"type": "array", "items": {"type": "object", "properties": {"titre": {"type": "string"}, "description": {"type": "string"},
-                                                "categorie": {"type": "integer"}, "confirme": {"type": "boolean"}},
-                                                "required": ["titre", "description", "categorie", "confirme"], "additionalProperties": False}},
+                                                "categorie": {"type": "integer"}, "preuve": {"type": "string"}},
+                                                "required": ["titre", "description", "categorie", "preuve"], "additionalProperties": False}},
         "questions": {"type": "array", "items": {"type": "string"}},
     },
     "required": ["services", "questions"], "additionalProperties": False,
 }
 
 
-def suggerer_services(nom: str, infos: dict, contexte: str, noms_services: list, precisions: str, standards: dict) -> dict:
+def lire_site(adresse: str) -> dict:
+    """Pages du site de l'entreprise, lues au moment de la demande : {"url", "pages": [{"url", "titre", "texte"}], "erreur"}."""
+    resultat = {"url": adresse, "pages": [], "erreur": ""}
+    if not adresse:
+        resultat["erreur"] = "Aucun site internet sur la fiche."
+        return resultat
+    try:
+        texte = import_site.importer(adresse, nb_max=MAX_PAGES_SITE)["texte"]
+    except RuntimeError as e:
+        resultat["erreur"] = str(e)
+        return resultat
+    except Exception:
+        journal.exception("Lecture du site %s", adresse)
+        resultat["erreur"] = "Le site n'a pas pu être lu."
+        return resultat
+    morceaux = re.split(r"(?m)^=== Page : (.*) \((\S+)\) ===$", texte)
+    resultat["pages"] = [{"titre": morceaux[i], "url": morceaux[i + 1], "texte": morceaux[i + 2].strip()} for i in range(1, len(morceaux) - 2, 3)]
+    return resultat
+
+
+def _comparable(texte: str) -> str:
+    """Les mots seuls, sans accents, majuscules ni ponctuation."""
+    sans_accents = unicodedata.normalize("NFKD", str(texte or "")).encode("ascii", "ignore").decode()
+    return " ".join(re.findall(r"[a-z0-9]+", sans_accents.lower()))
+
+
+def trouver_preuve(citation: str, sources: list):
+    """La citation figure-t-elle mot pour mot dans une des sources [(origine, adresse, texte)] ? {"origine", "url", "citation"} ou None."""
+    voulu = _comparable(citation)
+    if len(voulu) < MIN_PREUVE:
+        return None
+    for origine, adresse, texte in sources:
+        if f" {voulu} " in f" {_comparable(texte)} ":
+            return {"origine": origine, "url": adresse, "citation": " ".join(str(citation).split())[:200]}
+    return None
+
+
+def suggerer_services(nom: str, infos: dict, contexte: str, noms_services: list, precisions: str, standards: dict, pages: list = None) -> dict:
     """
-    Nouveaux services a ajouter. Renvoie {"suggestions": [{"titre", "description", "categorie", "confirme", "standard"}], "questions": [str]}.
-    « confirme » : le service figure dans le site, les documents ou les precisions ; sinon c'est a verifier avec le client avant de l'ajouter.
+    Nouveaux services a ajouter, uniquement ceux que l'entreprise propose d'apres son site (pages lues a l'instant), ses informations, la description de
+    la fiche ou les precisions (demande du 08/12). Chaque service porte sa preuve, une citation controlee par le code : sans elle il est ecarte.
+    Renvoie {"suggestions": [{"titre", "description", "categorie", "preuve", "standard"}], "questions": [str], "ecartes": int}.
     """
+    site, total = [], 0
+    for page in pages or []:
+        bloc = f"=== Page : {page['titre']} ===\n{page['texte']}"
+        if total + len(bloc) > MAX_TEXTE_SITE:
+            break
+        site.append((page, bloc))
+        total += len(bloc)
+    sources = [("site", page["url"], bloc) for page, bloc in site] + [("precisions", "", precisions), ("fiche", "", description_de(infos)),
+                                                                     ("informations", "", (contexte or "")[:MAX_CONTEXTE])]
     categories = categories_de(infos)
     numerotees = "\n".join(f"{i}. {c['nom']}" for i, c in enumerate(categories, 1))
     types = ", ".join(libelle for _, libelle in list(standards.values())[:80]) or "(aucun)"
     prompt = (
         "Tu proposes de NOUVEAUX services à ajouter à la fiche Google d'une entreprise locale, pour qu'elle ressorte sur les recherches que font ses clients. "
-        "Un responsable relira tout et ne gardera que ce que l'entreprise propose vraiment.\n\n"
-        "NE RIEN INVENTER\n"
-        "- « confirme » : true seulement si le service figure dans le site, les documents, la description ou les précisions ci-dessous.\n"
-        "- Tu peux aussi proposer un service courant de ce métier qui n'y figure pas, avec « confirme » : false (le responsable le vérifiera). Sa description reste sobre, sans détail inventé.\n"
+        "Un responsable relira tout avant publication.\n\n"
+        "UNIQUEMENT CE QUE L'ENTREPRISE PROPOSE VRAIMENT (règle la plus importante)\n"
+        "- Chaque service doit être montré par les pages du site, les documents, la description de la fiche ou les précisions ci-dessous. Un service habituel du métier "
+        "qui n'y figure pas n'est PAS proposé, même s'il est probable.\n"
+        "- « preuve » : recopie MOT POUR MOT le passage (un titre ou une phrase, 8 à 200 caractères d'un seul tenant) qui montre que l'entreprise le propose. La citation est "
+        "contrôlée automatiquement : reformulée, le service est écarté.\n"
+        "- Ne sont pas des preuves : un conseil général, un article qui explique un sujet, l'activité d'un partenaire, ou une phrase qui dit que l'entreprise ne le fait pas.\n"
         "- Jamais de délai, d'horaire, de zone, de matériel, de marque ni de chiffre absent des informations.\n\n"
         "TITRES (le plus important)\n"
         "- Les mots qu'un client tape dans Google : concrets, 2 à 6 mots, 60 caractères environ. Sans nom de ville, sans nom de l'entreprise, sans prix ni superlatif.\n"
@@ -301,26 +354,31 @@ def suggerer_services(nom: str, infos: dict, contexte: str, noms_services: list,
         f"CATÉGORIES DE LA FICHE\n{numerotees}\n\n"
         f"<fiche>\n{_resume_fiche(nom, infos, noms_services)}\n</fiche>\n\n"
         f"<types_standard_google_disponibles>\n{types}\n</types_standard_google_disponibles>\n\n"
-        f"<site_et_documents>\n{(contexte or '(rien)')[:MAX_CONTEXTE]}\n</site_et_documents>\n\n"
+        f"<pages_du_site>\n{chr(10).join(bloc for _, bloc in site) or '(site non lu)'}\n</pages_du_site>\n\n"
+        f"<informations_et_documents>\n{(contexte or '(rien)')[:MAX_CONTEXTE]}\n</informations_et_documents>\n\n"
         f"<precisions_du_responsable>\n{(precisions or '(aucune)')[:3000]}\n</precisions_du_responsable>"
     )
-    brut = claude_generation._json_claude(prompt, SCHEMA_SERVICES, max_tokens=5000)
+    brut = claude_generation._json_claude(prompt, SCHEMA_SERVICES, max_tokens=6000)
     vus = {cle_titre(n) for n in noms_services}
-    suggestions = []
+    suggestions, ecartes = [], 0
     for element in brut.get("services") or []:
         titre = " ".join(claude_generation._nettoyer_texte_genere(str(element.get("titre") or "")).split()).rstrip(".")
         if len(titre) > MAX_TITRE_SERVICE:
             titre = titre[:MAX_TITRE_SERVICE].rsplit(" ", 1)[0]
         if not titre or cle_titre(titre) in vus:
             continue
+        preuve = trouver_preuve(element.get("preuve"), sources)
+        if not preuve:
+            ecartes += 1
+            continue
         vus.add(cle_titre(titre))
         standard = standards.get(cle_titre(titre))
         numero = element.get("categorie")
         suggestions.append({"titre": standard[1] if standard else titre, "description": _propre(element.get("description"), MAX_DESCRIPTION_SERVICE),
                             "categorie": categories[numero - 1]["id"] if isinstance(numero, int) and 1 <= numero <= len(categories) else categories[0]["id"],
-                            "confirme": element.get("confirme") is True, "standard": bool(standard)})
+                            "preuve": preuve, "standard": bool(standard)})
     questions = [" ".join(str(q).split())[:240] for q in brut.get("questions") or [] if str(q).strip()][:MAX_QUESTIONS]
-    return {"suggestions": suggestions[:MAX_SUGGESTIONS], "questions": questions}
+    return {"suggestions": suggestions[:MAX_SUGGESTIONS], "questions": questions, "ecartes": ecartes}
 
 
 def descriptions_du_groupe(db: Session, client) -> list:
@@ -550,7 +608,13 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             libelles = libelles_des_types(identifiants, infos)
             noms = [n for n in (nom_service(item, libelles) for _, item in services_avec_cles(infos)) if n]
             noms += [str(t)[:MAX_TITRE_SERVICE] for t in (donnees.get("deja_proposes") or [])[:40] if str(t).strip()]
-            resultat = suggerer_services(client.nom, infos, contexte_ia(client), noms, str(donnees.get("precisions") or ""), types_standard(identifiants, infos))
+            precisions, contexte = str(donnees.get("precisions") or ""), contexte_ia(client)
+            site = lire_site(str((infos or {}).get("websiteUri") or client.site_web or "").strip())
+            if not site["pages"] and not (precisions.strip() or contexte.strip() or description_de(infos)):
+                raise ErreurAtelier(f"Impossible de vérifier ses services : {site['erreur'] or 'le site ne contient pas de texte.'} "
+                                    "Écris dans les précisions ce que fait l'entreprise, puis relance.")
+            resultat = suggerer_services(client.nom, infos, contexte, noms, precisions, types_standard(identifiants, infos), site["pages"])
+            resultat["site"] = {"url": site["url"], "pages": len(site["pages"]), "erreur": site["erreur"]}
         except ErreurAtelier as e:
             return JSONResponse({"erreur": str(e)}, status_code=502)
         except Exception:

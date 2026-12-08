@@ -66,7 +66,7 @@
 {% if not categories %}
 <p class="texte-vide">La fiche n'a pas de catégorie : ajoute-la depuis <a href="/clients/{{ client.id }}/fiche">la fiche</a> avant de créer des services.</p>
 {% else %}
-<p class="texte-discret">L'IA propose des titres proches de ce que les clients tapent dans Google. <strong>Coche seulement les services que l'entreprise propose vraiment.</strong><br>
+<p class="texte-discret">L'IA lit le site de l'entreprise et ne propose que les services qu'elle y trouve (ou dans ses informations et tes précisions), avec la phrase qui le montre. <strong>Relis-la avant de cocher.</strong><br>
 Titre : {{ max_titre }} caractères au plus. Description : {{ max_service }} au plus ({{ conseil_service }} conseillés).</p>
 <p class="at-actions">
   <button type="button" id="at-suggerer" class="bouton">✨ Suggérer des services</button>
@@ -125,6 +125,7 @@ Titre : {{ max_titre }} caractères au plus. Description : {{ max_service }} au 
   .at-compteur.trop,.at-compteur-titre.trop{background:#fde8e6;color:#8a1c12;border-radius:4px;padding:0 .3rem;font-weight:600}
   .at-badge{display:inline-block;border-radius:4px;padding:.1rem .45rem;font-size:.85em;font-weight:600}
   .at-ok{background:#e7f6ec;color:#14532d}
+  .at-preuve{display:block;margin-top:.35rem;font-size:.88em;color:var(--texte-discret);overflow-wrap:anywhere}
   .at-manque,.at-verifier{background:#fff4e0;color:#7a4100}
   .at-pied,.at-actions{display:flex;flex-wrap:wrap;gap:.4rem 1rem;align-items:center;margin-top:.5rem}
   .at-message:empty,.at-alerte:empty{display:none}
@@ -150,7 +151,7 @@ Titre : {{ max_titre }} caractères au plus. Description : {{ max_service }} au 
     existants.forEach((b) => { if (champ(b).value.trim()) textes[b.dataset.cle] = { texte: champ(b).value, coche: coche(b).checked }; });
     const ajouts = nouveaux().map((b) => ({
       titre: titre(b).value, description: champ(b).value, coche: coche(b).checked, categorie: (b.querySelector(".at-categorie") || {}).value || "",
-      origine: b.dataset.origine || "", standard: b.dataset.standard === "1",
+      origine: b.dataset.origine || "", standard: b.dataset.standard === "1", preuve: b.dataset.preuve ? JSON.parse(b.dataset.preuve) : null,
     }));
     try { localStorage.setItem(cleBrouillon, JSON.stringify({ precisions: precisions.value, textes, nouveaux: ajouts })); } catch (e) {}
   }
@@ -260,9 +261,22 @@ Titre : {{ max_titre }} caractères au plus. Description : {{ max_service }} au 
     bloc.dataset.standard = s.standard ? "1" : "";
     const origine = bloc.querySelector(".at-origine");
     const badge = (texte, classe) => { const b = document.createElement("span"); b.className = "at-badge " + classe; b.textContent = texte; origine.append(b, " "); };
-    if (s.origine === "confirme") badge("Trouvé dans les informations du client", "at-ok");
+    const lieux = { site: "Trouvé sur son site", fiche: "Dans la description de sa fiche", precisions: "D'après tes précisions", informations: "Trouvé dans les informations du client" };
+    if (s.origine === "confirme") badge((s.preuve && lieux[s.preuve.origine]) || lieux.informations, "at-ok");
     if (s.origine === "a_verifier") badge("À vérifier avec le client : le propose-t-il ?", "at-verifier");
     if (s.standard) badge("Intitulé standard Google", "at-ok");
+    if (s.preuve) {
+      bloc.dataset.preuve = JSON.stringify(s.preuve);
+      const preuve = document.createElement("span");
+      preuve.className = "at-preuve";
+      preuve.textContent = "« " + s.preuve.citation + " »";
+      if (/^https?:\/\//.test(s.preuve.url || "")) {
+        const lien = document.createElement("a");
+        lien.href = s.preuve.url; lien.target = "_blank"; lien.rel = "noopener noreferrer"; lien.textContent = "voir la page";
+        preuve.append(" ", lien);
+      }
+      origine.append(preuve);
+    }
     origine.hidden = !origine.childNodes.length;
     const maj = () => { majBloc(bloc); majBilan(); sauver(); };
     titre(bloc).addEventListener("input", maj);
@@ -290,10 +304,14 @@ Titre : {{ max_titre }} caractères au plus. Description : {{ max_service }} au 
 
   const boutonSuggerer = document.getElementById("at-suggerer");
   if (boutonSuggerer) {
-    boutonSuggerer.addEventListener("click", () => attendre(boutonSuggerer, messageServices, "L'IA cherche (environ 30 secondes)…", async () => {
+    boutonSuggerer.addEventListener("click", () => attendre(boutonSuggerer, messageServices, "L'IA lit le site puis cherche (jusqu'à 1 minute)…", async () => {
       const r = await poster("/suggerer-services", { precisions: precisions.value, deja_proposes: nouveaux().map((b) => titre(b).value) });
-      r.suggestions.forEach((s) => creerNouveau({ ...s, origine: s.confirme ? "confirme" : "a_verifier" }));   // jamais coche d'avance
-      messageServices.textContent = r.suggestions.length ? r.suggestions.length + " proposition(s) ci-dessous. Coche celles à ajouter." : "L'IA ne voit pas d'autre service à ajouter.";
+      r.suggestions.forEach((s) => creerNouveau({ ...s, origine: "confirme" }));   // jamais coche d'avance
+      const lu = r.site.erreur ? "Site non lu : " + r.site.erreur : r.site.pages + " page(s) de son site lues.";
+      const bilan = r.suggestions.length ? r.suggestions.length + " service(s) trouvé(s) ci-dessous. Coche ceux à ajouter."
+        : "Aucun autre service trouvé avec une preuve. S'il en propose un, écris-le dans les précisions ou ajoute-le toi-même.";
+      const ecartes = r.ecartes ? " " + r.ecartes + " idée(s) écartée(s) faute de preuve." : "";
+      messageServices.textContent = lu + " " + bilan + ecartes;
       questions(r.questions);
       sauver(); majBilan();
     }));
@@ -318,7 +336,7 @@ Titre : {{ max_titre }} caractères au plus. Description : {{ max_service }} au 
     if (brouillon) {
       precisions.value = brouillon.precisions || "";
       existants.forEach((b) => { const t = (brouillon.textes || {})[b.dataset.cle]; if (t) remplir(b, t.texte, t.coche); });
-      if (boutonSuggerer) (brouillon.nouveaux || []).forEach(creerNouveau);
+      if (boutonSuggerer) (brouillon.nouveaux || []).filter((n) => !n.origine || n.preuve || n.coche).forEach(creerNouveau);
     }
   } catch (e) {}
   majBilan();
