@@ -322,12 +322,22 @@ def recadrer(photo: Image.Image, largeur: int, hauteur: int, focale=(0.5, 0.4)) 
 
 
 def _logo_utile(logo):
-    """Logo recadre sur son dessin (RGBA), ou None."""
+    """Logo recadre sur son dessin (RGBA), ou None. Un fichier plein a fond blanc est rogne au dessin : sinon le logo, entoure de ses marges,
+    devient illisible dans la pastille."""
     if logo is None:
         return None
     logo = logo.convert("RGBA")
     boite = logo.getchannel("A").getbbox()
-    return logo.crop(boite) if boite else None
+    if not boite:
+        return None
+    logo = logo.crop(boite)
+    coins = [logo.getpixel((x, y)) for x in (0, logo.width - 1) for y in (0, logo.height - 1)]
+    if logo.getchannel("A").getextrema()[0] > 250 and all(min(c[:3]) >= 238 for c in coins):
+        ecart = ImageChops.difference(logo.convert("RGB"), Image.new("RGB", logo.size, BLANC))
+        dessin = ecart.convert("L").point(lambda v: 255 if v > 24 else 0).getbbox()
+        if dessin:
+            logo = logo.crop(dessin)
+    return logo
 
 
 def _logo_clair(logo) -> bool:

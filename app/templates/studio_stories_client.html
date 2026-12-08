@@ -72,7 +72,7 @@
     <label>Heure <input type="time" id="st-heure" value="12:00"></label>
     <button type="button" class="bouton" id="st-preparer">✨ Préparer</button>
   </div>
-  <p class="texte-discret">Textes d'après les informations du client, citations d'avis mot pour mot, vraies photos. Rien n'est visible par le client tant que tu n'as pas programmé.
+  <p class="texte-discret">Textes d'après les informations du client, citations d'avis mot pour mot, photos du client (jamais une image qui porte déjà du texte ; sans photo qui convient, la story reste sans photo). Rien n'est visible par le client tant que tu n'as pas programmé.
     <label class="st-lien">Ajouter des photos<input type="file" accept="image/*" id="st-photos-ajout" multiple hidden></label></p>
   <p class="texte-discret st-etat" id="st-etat-preparer"></p>
   {% else %}
@@ -91,6 +91,9 @@
   {% if a_programmer %}
   <p><button type="button" class="bouton" id="st-tout">Programmer les {{ a_programmer }} stories à relire</button> <span class="texte-discret">Le client les verra aussitôt sur sa page de suivi.</span></p>
   {% endif %}
+  {% if a_programmer %}
+  <p><button type="button" class="bouton-secondaire" id="st-rechoisir" data-nb="{{ a_programmer }}">🖼️ Rechoisir les photos des stories à relire</button> <span class="texte-discret">Les textes ne changent pas.</span></p>
+  {% endif %}
   {% if nb_supprimables > 1 %}
   <p><button type="button" class="bouton-secondaire" id="st-tout-supprimer" data-nb="{{ nb_supprimables }}">🗑️ Tout supprimer ({{ nb_supprimables }} stories)</button></p>
   {% endif %}
@@ -107,6 +110,7 @@
       {% if s.erreur %}<p class="st-demande">{{ s.erreur }}</p>{% endif %}
       {% if risques.get(s.id) and s.etat != "PUBLIEE" %}<p class="st-message"><strong>Mot à éviter : « {{ risques[s.id]|join(" », « ") }} ».</strong> Cette story ne partira pas tant que le texte n'est pas modifié.</p>{% endif %}
       {% if s.etat in ("PROGRAMMEE", "EN_PAUSE") %}<p class="texte-discret">{{ "Animation prête : le client la voit bouger." if s.id in videos else "Animation en préparation (quelques minutes)." }}</p>{% endif %}
+      {% if not s.photo_url and s.etat not in ("PUBLIEE", "EN_COURS") %}<p class="texte-discret">Sans photo : aucune ne convenait. Tu peux en choisir une (« Modifier ») ou en ajouter à l'étape 2.</p>{% endif %}
       <p class="st-message" hidden></p>
       <div class="st-actions">
         <button type="button" class="bouton-secondaire bouton-mini" data-action="animer">▶ Voir animée</button>
@@ -287,6 +291,14 @@
       recharger("preparer");
     });
   }));
+  const rechoisir = document.getElementById("st-rechoisir");
+  if (rechoisir) rechoisir.addEventListener("click", () => {
+    if (!confirm("Refaire le choix des photos des " + rechoisir.dataset.nb + " stories à relire ? Une photo choisie à la main sur ces stories sera remplacée.")) return;
+    pendant(rechoisir, "L'IA regarde les photos… (jusqu'à 1 minute)", document.getElementById("st-etat-tout"), async () => {
+      await envoyer(base + "/rechoisir-photos");
+      recharger("stories");
+    });
+  });
   const toutSupprimer = document.getElementById("st-tout-supprimer");
   if (toutSupprimer) toutSupprimer.addEventListener("click", () => {
     if (!confirm("Supprimer les " + toutSupprimer.dataset.nb + " stories ? Elles disparaissent aussi de la page de suivi du client. C'est définitif.")) return;

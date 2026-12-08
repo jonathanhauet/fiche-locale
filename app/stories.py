@@ -16,6 +16,7 @@ import secrets
 import threading
 import unicodedata
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -407,6 +408,33 @@ def attribuer(photos: list, stories: list, deja: set) -> list:
     return [(p or reserve[k % len(reserve)])["url"] for k, p in enumerate(choisies)]
 
 
+# Visuels mis en page par la plateforme (diapos de carrousel, couvertures a titre, affiches, avis, stories deja faites) : leur texte est dans
+# l'image, la story ecrirait par-dessus et le recadrage le couperait. Reconnus au nom du fichier ; l'IA ecarte ensuite ceux qu'il ne dit pas.
+VISUELS_AVEC_TEXTE = re.compile(r"^(?:carrousel-(?!ia-|fond)|titre-|affiche-|avant-apres-|avis-|visuel-|story-(?!photo-))", re.I)
+
+
+def visuel_avec_texte(url: str) -> bool:
+    return bool(VISUELS_AVEC_TEXTE.match((url or "").split("?")[0].rsplit("/", 1)[-1]))
+
+
+def attribuer_stories(photos: list, stories: list, deja: set) -> list:
+    """Photo de chaque story, ou "" quand aucune ne va avec son sujet (decision du 08/12 : mieux vaut sans photo qu'a cote). L'IA regarde les
+    photos et ecarte celles qui portent du texte ou un logo : la story ecrit son texte et pose le logo par-dessus."""
+    propres = [p for p in photos if not visuel_avec_texte(p["url"])]
+    exclues = deja if len(photos_posts.candidates(propres, deja)) >= min(3, len(stories)) else set()
+    libres = photos_posts.candidates(propres, exclues)
+    if not stories or not libres:
+        return [""] * len(stories)
+    with ThreadPoolExecutor(max_workers=8) as groupe:
+        vignettes = list(groupe.map(photos_posts._vignette, libres))
+    lisibles = [(p, v) for p, v in zip(libres, vignettes) if v]
+    if not lisibles:
+        return [""] * len(stories)
+    sujets = [{"titre": s.get("titre") or s.get("surtitre"), "texte": s.get("texte")} for s in stories]
+    choix = claude_generation.associer_photos_stories(sujets, [v for _, v in lisibles])
+    return [lisibles[i][0]["url"] if 0 <= i < len(lisibles) else "" for i in (list(choix) + [-1] * len(stories))[:len(stories)]]
+
+
 # ------------------------------------------------------------------ composition et videos
 
 def _teintes(client, palette: str, couleur: str) -> dict:
@@ -731,7 +759,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             exemples = rediger(nom_affiche(client), contexte_ia(client), creneaux, avis, [], {})
             if not exemples:
                 raise ErreurStory("L'IA n'a rien proposé : réessaie.")
-            photos = attribuer(photos_disponibles(db, client, reglage), exemples, set())
+            photos = attribuer_stories(photos_disponibles(db, client, reglage), exemples, set())
         except Exception as e:
             journal.warning("Propositions de looks pour %s : %s", client.nom, e)
             return refus(f"Impossible de préparer les propositions : {e}", 502)
@@ -956,7 +984,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             redigees = rediger(nom_affiche(client), contexte_ia(client), creneaux, avis, deja, surtitres)
             if not redigees:
                 raise ErreurStory("L'IA n'a rien proposé : réessaie.")
-            photos = attribuer(photos_disponibles(db, client, reglage), redigees, {photos_posts.cle_photo(s.photo_url) for s in existantes[-30:] if s.photo_url})
+            photos = attribuer_stories(photos_disponibles(db, client, reglage), redigees, {photos_posts.cle_photo(s.photo_url) for s in existantes[-30:] if s.photo_url})
         except Exception as e:
             journal.warning("Preparation des stories de %s : %s", client.nom, e)
             return refus(f"Impossible de préparer les stories : {e}", 502)
@@ -967,6 +995,27 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                          badge_note=note if story["rubrique"] == "avis" else "", badge_nb=nombre if story["rubrique"] == "avis" else None, **story))
         db.commit()
         return {"ok": True, "nombre": len(redigees), "sans_photo": not any(photos)}
+
+    @routeur.post("/{client_id:int}/rechoisir-photos")
+    def rechoisir_photos(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        """Refait le choix des photos des stories « a relire », sans toucher aux textes ni aux stories deja programmees."""
+        client, erreur = client_ou_erreur(request, db, client_id)
+        if erreur:
+            return erreur
+        brouillons = db.query(Story).filter_by(client_id=client_id, etat=BROUILLON).order_by(Story.publier_le).all()
+        if not brouillons:
+            return refus("Aucune story à relire.")
+        autres = db.query(Story).filter(Story.client_id == client_id, Story.etat != BROUILLON).order_by(Story.publier_le.desc()).limit(30)
+        try:
+            photos = attribuer_stories(photos_disponibles(db, client), [donnees_story(s) for s in brouillons],
+                                       {photos_posts.cle_photo(s.photo_url) for s in autres if s.photo_url})
+        except Exception as e:
+            journal.warning("Choix des photos des stories de %s : %s", client.nom, e)
+            return refus(f"Impossible de choisir les photos : {e}", 502)
+        for story, photo in zip(brouillons, photos):
+            story.photo_url, story.maj_le = photo, datetime.utcnow()
+        db.commit()
+        return {"ok": True, "nombre": len(brouillons), "sans_photo": sum(1 for p in photos if not p)}
 
     # ---------- une story
 

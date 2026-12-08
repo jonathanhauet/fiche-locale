@@ -4820,6 +4820,51 @@ def associer_photos_posts(posts: list, vignettes: list) -> list:
     return choix
 
 
+SCHEMA_PHOTOS_STORIES = {"type": "object", "properties": {
+    "inutilisables": {"type": "array", "items": {"type": "integer"}},
+    "choix": {"type": "array", "items": {"type": "object", "properties": {"story": {"type": "integer"}, "photo": {"type": "integer"}},
+                                          "required": ["story", "photo"], "additionalProperties": False}}},
+    "required": ["inutilisables", "choix"], "additionalProperties": False}
+
+
+def associer_photos_stories(stories: list, vignettes: list) -> list:
+    """
+    Pour chaque story ({"titre", "texte"}), l'indice de la photo (vignettes JPEG en base64, l'IA les REGARDE) qui va avec son sujet, -1 si aucune.
+    Une image qui porte deja du texte ou un logo n'est jamais retenue.
+    """
+    if not CLE_API:
+        raise RuntimeError("ANTHROPIC_API_KEY manquant dans plateforme_web/.env.")
+    liste = "\n".join(f"Story {k} : {str(s.get('titre') or '')[:120]} - {' '.join(str(s.get('texte') or '').split())[:300]}" for k, s in enumerate(stories))
+    consigne = (
+        f"Voici {len(stories)} stories Instagram d'une entreprise locale, puis {len(vignettes)} images, numérotées de 0 à {len(vignettes) - 1}. "
+        "Chaque story écrit son propre texte et pose le logo de l'entreprise par-dessus l'image, qui est recadrée.\n\n"
+        f"{liste}\n\n"
+        "1. Dans « inutilisables », liste TOUTES les images qui contiennent du texte écrit (titre, numéro, légende, bulle), un logo ou un filigrane "
+        "incrusté, une mise en page (diapo, affiche, infographie, capture d'écran, montage de plusieurs photos), ou qui sont floues ou très sombres.\n"
+        "2. Pour chaque story, choisis parmi les autres l'image qui va avec son sujet : elle montre ce dont la story parle ou, à défaut, une ambiance "
+        "cohérente avec lui (le lieu, un extérieur, un détail du métier). Jamais une image qui parle visiblement d'autre chose (une autre pièce, une autre "
+        "activité, un portrait sans rapport) : dans ce cas réponds -1, mieux vaut une story sans photo.\n"
+        "Une image différente par story tant que c'est possible. Réponds avec un choix par story."
+    )
+    contenu = [{"type": "text", "text": consigne}]
+    for k, vignette in enumerate(vignettes):
+        contenu += [{"type": "text", "text": f"Image {k} :"}, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": vignette}}]
+    client = Anthropic(api_key=CLE_API)
+    reponse = client.messages.create(model=MODELE_CLAUDE, max_tokens=1500, thinking={"type": "disabled"},
+                                     output_config={"format": {"type": "json_schema", "schema": SCHEMA_PHOTOS_STORIES}}, messages=[{"role": "user", "content": contenu}])
+    bloc = next((b.text for b in reponse.content if b.type == "text"), None)
+    if not bloc:
+        raise RuntimeError("L'IA n'a renvoye aucun choix de photo.")
+    donnees = json.loads(bloc)
+    ecartees = set(donnees.get("inutilisables") or [])
+    choix = [-1] * len(stories)
+    for c in donnees.get("choix", []):
+        if isinstance(c.get("story"), int) and 0 <= c["story"] < len(stories) and isinstance(c.get("photo"), int):
+            if 0 <= c["photo"] < len(vignettes) and c["photo"] not in ecartees:
+                choix[c["story"]] = c["photo"]
+    return choix
+
+
 SCHEMA_LEGENDES = {"type": "object", "properties": {"legendes": {"type": "array", "items": {
     "type": "object", "properties": {"photo": {"type": "integer"}, "legende": {"type": "string"}}, "required": ["photo", "legende"], "additionalProperties": False}}},
     "required": ["legendes"], "additionalProperties": False}
