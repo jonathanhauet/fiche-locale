@@ -888,7 +888,7 @@ def envois_salveo(brevo: dict, sms: dict) -> list:
         message = re.sub(r"#pr[ée]nom#", "[prénom]", c.get("message") or "", flags=re.I)
         liste.append({"cle": f"s{c['id']}", "id": c["id"], "jour": c["envoye_le"][:10], "type": "sms", "nature": "SMS",
                       "titre": _court(_titre_sms(c)[0], 60), "titre_long": _court(c["nom"], 140) if _titre_sms(c)[1] else "",    # nom automatique : le message suffit
-                      "date_txt": _date_mail(c["envoye_le"]), "texte": _court(message, 480),
+                      "date_txt": _date_mail(c["envoye_le"]), "texte": message.strip()[:2000],
                       "chiffres": f"Envoyé à {nombre(envoyes)} personnes · arrivé {_pct(_taux(c['recus'], envoyes), 0)} · {nombre(c['stops'])} STOP"})
     return sorted(liste, key=lambda e: e["jour"])
 
@@ -983,7 +983,8 @@ def vue_sms(donnees: dict) -> dict:
         lignes.append(dict(c, taux_recus=_taux(c["recus"], envoyes), taux_clic=clic, recus_txt=_pct(_taux(c["recus"], envoyes), 0),
                            clic_txt=_pct(clic) if clic is not None else "pas de lien suivi", contacts_txt=nombre(c["contacts"]),
                            stops_txt=nombre(c["stops"]), reponses_txt=nombre(c["reponses"]), date_txt=_date_mail(c["envoye_le"]),
-                           titre=titre, texte=texte))
+                           titre=titre, texte=texte, nom=titre if texte else "",
+                           message_txt=re.sub(r"#pr[ée]nom#", "[prénom]", c.get("message") or "", flags=re.I).strip()[:2000]))
     contacts, stops = sum(c["contacts"] for c in campagnes), sum(c["stops"] for c in campagnes)
     envoyes = sum(_base_sms(c) for c in campagnes)
     recus_moy = _taux(sum(c["recus"] for c in campagnes), envoyes)

@@ -87,7 +87,9 @@ a.pastille{text-decoration:none;transition:transform .12s}a.pastille:hover,a.pas
 .carte-chiffres{margin:0 0 9px;font-size:12.5px;color:var(--gris)}
 .carte-mail{height:230px;overflow:hidden;border:1px solid var(--ligne);border-radius:10px;background:#fff}
 .carte-mail iframe{width:640px;height:1100px;border:0;transform:scale(.43125);transform-origin:0 0;pointer-events:none;background:#fff}
-.carte-texte{margin:0;font-size:13.5px;line-height:1.45;background:#e8eefb;color:#1d2f55;border-radius:12px 12px 12px 3px;padding:9px 11px;white-space:pre-line}
+.carte-texte{margin:0;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere;max-height:60vh;overflow:hidden;background:#e8eefb;color:#1d2f55;border-radius:12px 12px 12px 3px;padding:9px 11px;white-space:pre-line}
+.sms-nom{display:block;font-size:14px}
+.sms-texte{display:block;max-width:62ch;margin:5px 0 2px;font-size:13.5px;line-height:1.45;background:#e8eefb;color:#1d2f55;border-radius:12px 12px 12px 3px;padding:8px 11px;white-space:pre-line;overflow-wrap:anywhere}
 .carte-action{margin:8px 0 0;font-size:12px;color:var(--menthe);font-weight:600}
 .carte-action:empty{display:none}
 .legende-envois{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--gris);margin:10px 0 0;align-items:center}
@@ -356,11 +358,11 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     <p class="phrase"><strong>En clair :</strong> {{ s.clair.resume }}</p>
     <div class="chiffres">{% for t in s.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span><span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
     <div class="carte"><h3>Campagne par campagne</h3>
-      {{ aide("chaque envoi de SMS, le plus récent en haut : à combien de personnes, combien sont bien arrivés, combien ont répondu ou demandé à ne plus en recevoir.",
+      {{ aide("chaque envoi de SMS, le plus récent en haut, avec son message en entier : à combien de personnes, combien sont bien arrivés, combien ont répondu ou demandé à ne plus en recevoir.",
               "« Arrivés » = SMS reçus par le téléphone, sur 100 envoyés. Un SMS n'a pas de taux d'ouverture : le téléphone ne dit pas s'il a été lu (en pratique, presque tous les SMS le sont).",
               "surveiller les STOP : beaucoup de STOP d'un coup veut dire que le message ou le moment ne plaisait pas. Pour voir l'effet d'un SMS sur le site, regarder les pastilles bleues (bulle) sous la courbe « Jour par jour ».", s.clair.stops) }}
       <div class="defile"><table class="tab"><tr><th>SMS</th><th class="n">Envoyés</th><th class="n">Arrivés</th><th class="n facultatif">Réponses</th><th class="n">STOP</th></tr>
-      {% for c in s.sms %}<tr><td>{{ c.titre }}<span class="sous">{{ c.date_txt }}{% if c.texte %} · {{ c.texte }}{% endif %}</span></td><td class="n">{{ c.contacts_txt }}</td><td class="n">{{ c.recus_txt }}</td><td class="n facultatif">{{ c.reponses_txt }}</td><td class="n">{{ c.stops_txt }}</td></tr>{% endfor %}</table></div>
+      {% for c in s.sms %}<tr><td>{% if c.nom %}<strong class="sms-nom">{{ c.nom }}</strong>{% endif %}<span class="sous">{{ c.date_txt }}</span><span class="sms-texte">{{ c.message_txt or c.titre }}</span></td><td class="n">{{ c.contacts_txt }}</td><td class="n">{{ c.recus_txt }}</td><td class="n facultatif">{{ c.reponses_txt }}</td><td class="n">{{ c.stops_txt }}</td></tr>{% endfor %}</table></div>
     </div>
     {% endif %}
 
