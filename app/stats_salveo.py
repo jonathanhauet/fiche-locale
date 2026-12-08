@@ -887,7 +887,8 @@ def vue(donnees: dict, envois: list = None) -> dict:
     if effet:
         clair["envois"] = effet
     return {
-        "clair": clair, **listes, "avec_envois": bool(envois), "comparer": comparer, "compare_txt": textes["phrase"], "ref_de": textes["de"],
+        "clair": clair, **listes, "avec_envois": bool(envois), "comparer": comparer,
+        "compare_txt": textes["phrase"] if compare else "sans comparaison : Google ne garde que 16 mois de chiffres, pas assez pour comparer une période aussi longue", "ref_de": textes["de"],
         "avec_newsletter": any(e["type"] == "newsletter" for e in envois), "avec_sms": any(e["type"] == "sms" for e in envois),
         "debut": _jour(debut.isoformat()) + (f" {debut.year}" if annees else ""), "fin": _jour(fin.isoformat()) + (f" {fin.year}" if annees else ""),
         "nb": nb, "nb_txt": nombre(nb), "unite": unite, "du": debut.isoformat(), "au": fin.isoformat(),
