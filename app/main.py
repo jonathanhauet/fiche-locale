@@ -8828,7 +8828,8 @@ app.include_router(atelier_fiches.creer_routeur(templates, lambda request: utili
 # Studio Stories : stories Instagram preparees, validees sur la page de suivi puis publiees a l'heure (voir stories.py)
 app.include_router(stories.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: couleur_marque_client(client),
-    lambda client: couleurs_secondaires_client(client), lambda client: nom_affiche_carrousel(client)))
+    lambda client: couleurs_secondaires_client(client), lambda client: nom_affiche_carrousel(client),
+    lambda *args: _image_ia_selon_choix(*args, securite_sans_bibliotheque="prudent")))
 app.include_router(publications_serie.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: nom_affiche_carrousel(client),
     lambda *args: _image_ia_selon_choix(*args, securite_sans_bibliotheque="defaut"),

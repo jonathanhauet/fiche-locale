@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 from fastapi import APIRouter, Body, Depends, File, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from PIL import Image, ImageOps
 from sqlalchemy import Column, DateTime, Integer, String, Text
@@ -408,6 +409,9 @@ def attribuer(photos: list, stories: list, deja: set) -> list:
     return [(p or reserve[k % len(reserve)])["url"] for k, p in enumerate(choisies)]
 
 
+# Format de l'image IA d'une story selon la place que son look laisse a la photo.
+FORMATS_IMAGE_IA = {"magazine": "9:16", "affiche": "1:1", "epure": "4:5"}
+
 # Visuels mis en page par la plateforme (diapos de carrousel, couvertures a titre, affiches, avis, stories deja faites) : leur texte est dans
 # l'image, la story ecrirait par-dessus et le recadrage le couperait. Reconnus au nom du fichier ; l'IA ecarte ensuite ceux qu'il ne dit pas.
 VISUELS_AVEC_TEXTE = re.compile(r"^(?:carrousel-(?!ia-|fond)|titre-|affiche-|avant-apres-|avis-|visuel-|story-(?!photo-))", re.I)
@@ -631,7 +635,7 @@ def publier_stories_dues(sessions) -> None:
 
 # ------------------------------------------------------------------ routes
 
-def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, contexte_ia, resoudre_clients, couleur_marque, couleurs_secondaires, nom_affiche) -> APIRouter:
+def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, contexte_ia, resoudre_clients, couleur_marque, couleurs_secondaires, nom_affiche, generer_image_ia=None) -> APIRouter:
     routeur = APIRouter(prefix="/studio-stories")
     _marque.update(couleur_marque=couleur_marque, couleurs_secondaires=couleurs_secondaires, nom_affiche=nom_affiche)
 
@@ -735,6 +739,9 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             "photos_ajoutees": _liste_json(reglage.photos_json if reglage else ""), "etats": NOMS_ETATS, "rubriques": RUBRIQUES, "date_lisible": date_lisible,
             "version": lambda s: int(s.maj_le.timestamp()) if s.maj_le else 0,
             "a_programmer": sum(1 for s in stories if s.etat == BROUILLON),
+            "sans_image": sum(1 for s in stories if s.etat == BROUILLON and not s.photo_url),
+            "sans_vraies_photos": not (_liste_json(reglage.photos_json if reglage else "") or (client.account_id and client.location_id and client.compte_google_id)
+                                       or db.query(models.PhotoWhatsAppRecue.id).filter_by(client_id=client_id).first()),
             "limites": {"surtitre": MAX_SURTITRE, "titre": MAX_TITRE, "texte": MAX_TEXTE, "citation": MAX_CITATION, "auteur": MAX_AUTEUR},
         })
 
@@ -771,6 +778,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         db.commit()
         return {"ok": True, "nombre": len(exemples), "photos": bool(photos and photos[0])}
 
+    def photo_exemple(exemple: dict) -> str:
+        url = exemple.get("photo_url", "")
+        return "" if visuel_avec_texte(url) else url
+
     @routeur.get("/{client_id:int}/apercu.jpg")
     def apercu(client_id: int, request: Request, style: str = "magazine", palette: str = "marque", couleur: str = "", n: int = 0,
                db: Session = Depends(obtenir_session)):
@@ -782,7 +793,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if not 0 <= n < len(exemples) or style not in visuel.STYLES or palette not in visuel.PALETTES:
             return refus("Aperçu indisponible.", 404)
         couleur = couleur if re.fullmatch(r"#[0-9a-fA-F]{6}", couleur or "") else ""
-        jpeg = rendre(client, reglage, exemples[n], exemples[n].get("photo_url", ""), style, palette, couleur, largeur=360)
+        jpeg = rendre(client, reglage, exemples[n], photo_exemple(exemples[n]), style, palette, couleur, largeur=360)
         return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
     @routeur.get("/{client_id:int}/apercu.mp4")
@@ -796,7 +807,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if not 0 <= n < len(exemples) or style not in visuel.STYLES or palette not in visuel.PALETTES:
             return refus("Aperçu indisponible.", 404)
         couleur = couleur if re.fullmatch(r"#[0-9a-fA-F]{6}", couleur or "") else ""
-        return video_apercu(composer_pour(client, reglage, exemples[n], exemples[n].get("photo_url", ""), style, palette, couleur))
+        return video_apercu(composer_pour(client, reglage, exemples[n], photo_exemple(exemples[n]), style, palette, couleur))
 
     def refaire_les_images(db, client, reglage) -> int:
         """Apres un changement de look ou de logo : refait les images deja en ligne. Renvoie le nombre d'echecs."""
@@ -984,17 +995,22 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             redigees = rediger(nom_affiche(client), contexte_ia(client), creneaux, avis, deja, surtitres)
             if not redigees:
                 raise ErreurStory("L'IA n'a rien proposé : réessaie.")
-            photos = attribuer_stories(photos_disponibles(db, client, reglage), redigees, {photos_posts.cle_photo(s.photo_url) for s in existantes[-30:] if s.photo_url})
+            if corps.get("images") == "ia":            # creees ensuite depuis la page, une par une (jamais en tache de fond)
+                photos = [""] * len(redigees)
+            else:
+                photos = attribuer_stories(photos_disponibles(db, client, reglage), redigees, {photos_posts.cle_photo(s.photo_url) for s in existantes[-30:] if s.photo_url})
         except Exception as e:
             journal.warning("Preparation des stories de %s : %s", client.nom, e)
             return refus(f"Impossible de préparer les stories : {e}", 502)
         note, nombre = badge_avis(db, client)
+        nouvelles = []
         for story, photo in zip(redigees, photos):
             quand = story.pop("date")
-            db.add(Story(client_id=client_id, publier_le=quand, photo_url=photo, etat=BROUILLON,
-                         badge_note=note if story["rubrique"] == "avis" else "", badge_nb=nombre if story["rubrique"] == "avis" else None, **story))
+            nouvelles.append(Story(client_id=client_id, publier_le=quand, photo_url=photo, etat=BROUILLON,
+                                   badge_note=note if story["rubrique"] == "avis" else "", badge_nb=nombre if story["rubrique"] == "avis" else None, **story))
+        db.add_all(nouvelles)
         db.commit()
-        return {"ok": True, "nombre": len(redigees), "sans_photo": not any(photos)}
+        return {"ok": True, "nombre": len(redigees), "sans_photo": not any(photos), "ids": [s.id for s in nouvelles]}
 
     @routeur.post("/{client_id:int}/rechoisir-photos")
     def rechoisir_photos(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
@@ -1084,6 +1100,37 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 return refus(f"Image non refaite, rien n'est changé : {e}", 502)
         db.commit()
         return {"ok": True}
+
+    @routeur.post("/story/{story_id:int}/image-ia")
+    async def image_ia(story_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
+        """Image creee par l'IA pour cette story, jamais avec du texte ni un logo (la story les ecrit elle-meme) ; elle remplace la photo."""
+        story, client, erreur = story_ou_erreur(request, db, story_id)
+        if erreur:
+            return erreur
+        reglage = reglage_de(db, client.id)
+        options = dict(corps.get("options")) if isinstance(corps.get("options"), dict) else {}
+        options.pop("texte_fr", None)
+        options["prudent"] = True                                 # l'image est controlee et refaite si elle montre du texte
+        if corps.get("sans_personne"):
+            options["distribution"] = claude_generation.AUCUNE_PERSONNE
+        sujet = (f"Story à illustrer : {story.surtitre}. {story.titre}. {story.texte}\n\n"
+                 f"L'entreprise : {nom_affiche(client)}. {' '.join((client.contenu_site or '').split())[:500]}")
+        charge, code = await generer_image_ia(db, client, {**corps, "options": options}, sujet,
+                                              FORMATS_IMAGE_IA.get(reglage.style if reglage else "", "1:1"), f"story-photo-ia-{client.id}")
+        if code != 200:
+            return JSONResponse(charge, status_code=code)
+        db.refresh(story)
+        if story.etat in (EN_COURS, PUBLIEE):
+            return refus("Cette story vient d'être publiée : l'image n'est pas changée.")
+        story.photo_url, story.maj_le = charge["url"], datetime.utcnow()
+        if story.etat in (PROGRAMMEE, EN_PAUSE):                  # le client la voit : image en ligne refaite
+            try:
+                await run_in_threadpool(mettre_en_ligne, db, story, client, reglage)
+            except Exception as e:
+                db.rollback()
+                return refus(f"Image non refaite, rien n'est changé : {e}", 502)
+        db.commit()
+        return {"ok": True, "avertissement": charge.get("avertissement", "")}
 
     def programmer_une(db, story, client, reglage):
         if not reglage or not reglage.verrouille_le:

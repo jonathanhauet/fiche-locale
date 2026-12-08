@@ -70,10 +70,13 @@
     <label>Pendant <select id="st-semaines"><option value="1">1 semaine</option><option value="2" selected>2 semaines</option><option value="4">4 semaines</option></select></label>
     <label>Combien <select id="st-par-semaine"><option value="2">2 par semaine (mardi, vendredi)</option><option value="3" selected>3 par semaine (lundi, mercredi, vendredi)</option></select></label>
     <label>Heure <input type="time" id="st-heure" value="12:00"></label>
+    <label>Images <select id="st-images"><option value="photos">Photos du client</option><option value="ia"{% if sans_vraies_photos %} selected{% endif %}>Créées par l'IA, une par story</option></select></label>
     <button type="button" class="bouton" id="st-preparer">✨ Préparer</button>
   </div>
   <p class="texte-discret">Textes d'après les informations du client, citations d'avis mot pour mot, photos du client (jamais une image qui porte déjà du texte ; sans photo qui convient, la story reste sans photo). Rien n'est visible par le client tant que tu n'as pas programmé.
     <label class="st-lien">Ajouter des photos<input type="file" accept="image/*" id="st-photos-ajout" multiple hidden></label></p>
+  <p><label class="etiquette-chip-case"><input type="checkbox" id="st-sans-personne" checked> Images IA sans personne</label>
+    {% if sans_vraies_photos %}<span class="texte-discret">Ce client n'a pas de vraies photos ici : les images IA sont proposées d'office.</span>{% endif %}</p>
   <p class="texte-discret st-etat" id="st-etat-preparer"></p>
   {% else %}
   <p class="texte-discret">Choisis d'abord le look.</p>
@@ -91,6 +94,9 @@
   {% if a_programmer %}
   <p><button type="button" class="bouton" id="st-tout">Programmer les {{ a_programmer }} stories à relire</button> <span class="texte-discret">Le client les verra aussitôt sur sa page de suivi.</span></p>
   {% endif %}
+  {% if sans_image and verrouille %}
+  <p><button type="button" class="bouton" id="st-images-manquantes">✨ Créer les images manquantes avec l'IA ({{ sans_image }})</button> <span class="texte-discret">Environ 1 minute par image.</span></p>
+  {% endif %}
   {% if a_programmer %}
   <p><button type="button" class="bouton-secondaire" id="st-rechoisir" data-nb="{{ a_programmer }}">🖼️ Rechoisir les photos des stories à relire</button> <span class="texte-discret">Les textes ne changent pas.</span></p>
   {% endif %}
@@ -101,7 +107,7 @@
   {% if not stories %}<p class="texte-vide">Aucune story pour le moment.</p>{% endif %}
   <div class="st-grille">
     {% for s in stories %}
-    <article class="st-story st-{{ s.etat|lower }}" id="story-{{ s.id }}" data-id="{{ s.id }}">
+    <article class="st-story st-{{ s.etat|lower }}" id="story-{{ s.id }}" data-id="{{ s.id }}"{% if s.etat == "BROUILLON" and not s.photo_url %} data-sans-image{% endif %}>
       <a href="/studio-stories/story/{{ s.id }}/image.jpg?v={{ version(s) }}" target="_blank" rel="noopener" title="Voir en grand">
         <img src="/studio-stories/story/{{ s.id }}/image.jpg?v={{ version(s) }}" alt="Story du {{ date_lisible(s.publier_le) }}" loading="lazy"></a>
       <p class="st-quand">{{ date_lisible(s.publier_le)|capitalize }}</p>
@@ -110,10 +116,11 @@
       {% if s.erreur %}<p class="st-demande">{{ s.erreur }}</p>{% endif %}
       {% if risques.get(s.id) and s.etat != "PUBLIEE" %}<p class="st-message"><strong>Mot à éviter : « {{ risques[s.id]|join(" », « ") }} ».</strong> Cette story ne partira pas tant que le texte n'est pas modifié.</p>{% endif %}
       {% if s.etat in ("PROGRAMMEE", "EN_PAUSE") %}<p class="texte-discret">{{ "Animation prête : le client la voit bouger." if s.id in videos else "Animation en préparation (quelques minutes)." }}</p>{% endif %}
-      {% if not s.photo_url and s.etat not in ("PUBLIEE", "EN_COURS") %}<p class="texte-discret">Sans photo : aucune ne convenait. Tu peux en choisir une (« Modifier ») ou en ajouter à l'étape 2.</p>{% endif %}
+      {% if not s.photo_url and s.etat not in ("PUBLIEE", "EN_COURS") %}<p class="texte-discret">Sans photo pour l'instant. « ✨ Image IA » en crée une, ou choisis-en une avec « Modifier ».</p>{% endif %}
       <p class="st-message" hidden></p>
       <div class="st-actions">
         <button type="button" class="bouton-secondaire bouton-mini" data-action="animer">▶ Voir animée</button>
+        {% if s.etat not in ("PUBLIEE", "EN_COURS") %}<button type="button" class="bouton-secondaire bouton-mini" data-action="image-ia">✨ Image IA</button>{% endif %}
         {% if s.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if s.etat == "BROUILLON" else "Reprogrammer" }}</button>{% endif %}
         {% if s.etat in ("ECHEC", "EN_PAUSE", "PROGRAMMEE") %}<button type="button" class="bouton-secondaire bouton-mini" data-action="verifier-instagram" title="Instagram examine l'animation, rien n'est publié (jusqu'à 2 minutes)">🔎 Tester sur Instagram</button>{% endif %}
         {% if s.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
@@ -144,6 +151,19 @@
     {% endfor %}
   </div>
 </section>
+
+<dialog id="st-ia" class="st-dialogue" aria-labelledby="st-ia-titre">
+  <h3 id="st-ia-titre">✨ Créer une image avec l'IA</h3>
+  <p class="texte-discret" id="st-ia-pour"></p>
+  <label class="st-champ">Ce que l'image doit montrer (facultatif : sinon l'IA part du texte de la story)
+    <textarea id="st-ia-description" rows="2" maxlength="800" placeholder="Ex. : une maison neuve et son jardin, en fin de journée"></textarea></label>
+  {% set client_oia = client %}{% set oia_ouvert = false %}{% set oia_sans_texte = true %}{% set oia_intro = "Sans rien cocher, l'IA choisit seule. L'image n'a ni texte ni logo : la story les ajoute. Vérifie chaque image." %}
+  {% include "_options_image_ia.html" %}
+  <p class="st-actions">
+    <button type="button" class="bouton" id="st-ia-creer">Créer l'image</button>
+    <button type="button" class="bouton-secondaire" id="st-ia-annuler">Annuler</button>
+  </p>
+</dialog>
 
 <style>
   .st-alerte{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.7rem .9rem;margin:.6rem 0;line-height:1.45}
@@ -186,6 +206,10 @@
   .st-demande{background:#fff3cd;color:#5c4300;border-radius:8px;padding:.45rem .6rem;font-size:.88rem;white-space:pre-line}
   .st-message{color:#991b1b;background:#fee2e2;border-radius:8px;padding:.45rem .6rem;font-size:.88rem}
   .st-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+  .st-dialogue{width:min(46rem,94vw);max-height:90vh;overflow:auto;border:1px solid var(--carte-bordure);border-radius:var(--rayon);background:var(--carte);color:var(--texte);padding:1rem 1.2rem}
+  .st-dialogue::backdrop{background:rgba(0,0,0,.55)}
+  .st-champ{display:flex;flex-direction:column;gap:.2rem;margin:.5rem 0}
+  .st-champ textarea{width:100%}
   .st-editer{margin-top:.5rem}
   .st-editer summary{cursor:pointer}
   .st-editer form{display:flex;flex-direction:column;gap:.5rem;margin-top:.5rem}
@@ -317,11 +341,57 @@
   });
   apercus();
 
+  // ---------- images IA (creees une par une, depuis cette page)
+  const sansPersonne = () => !!(document.getElementById("st-sans-personne") || {}).checked;
+  const garderMessage = (texte) => { if (texte) sessionStorage.setItem("st-message-{{ client.id }}", texte); };
+  const aDire = sessionStorage.getItem("st-message-{{ client.id }}");
+  if (aDire) { sessionStorage.removeItem("st-message-{{ client.id }}"); document.getElementById("st-etat-tout").textContent = aDire; }
+  async function creerImages(ids, zone) {
+    let faites = 0;
+    const remarques = [];
+    for (const id of ids) {
+      zone.textContent = "Création des images… " + faites + " sur " + ids.length + " (garde cette page ouverte)";
+      try {
+        const r = await envoyer("/studio-stories/story/" + id + "/image-ia", { sans_personne: sansPersonne() });
+        faites += 1;
+        if (r.avertissement) remarques.push(r.avertissement);
+      } catch (e) { return "Images créées : " + faites + " sur " + ids.length + ". " + e.message; }
+    }
+    return remarques.join(" ");
+  }
+  const manquantes = document.getElementById("st-images-manquantes");
+  if (manquantes) manquantes.addEventListener("click", () => pendant(manquantes, "Création en cours…", document.getElementById("st-etat-tout"), async () => {
+    garderMessage(await creerImages(tous(".st-story[data-sans-image]").map((c) => c.dataset.id), document.getElementById("st-etat-tout")));
+    recharger("stories");
+  }));
+  const dialogueIA = document.getElementById("st-ia");
+  let demandeIA = null;
+  function ouvrirIA(carte, bouton) {
+    demandeIA = { carte, bouton };
+    document.getElementById("st-ia-pour").textContent = carte.querySelector(".st-quand").textContent;
+    document.getElementById("st-ia-description").value = "";
+    dialogueIA.showModal();
+  }
+  document.getElementById("st-ia-annuler").addEventListener("click", () => dialogueIA.close());
+  document.getElementById("st-ia-creer").addEventListener("click", () => {
+    const { carte, bouton } = demandeIA, options = window.optionsImageIA(), bibliotheque = document.getElementById("oia-bibliotheque");
+    const corps = { options, prompt_image: document.getElementById("st-ia-description").value.trim(),
+                    inclure_reference: ["moi", "moi_client", "lieu_reference"].includes(options.personnes), utiliser_bibliotheque: !!bibliotheque && bibliotheque.checked };
+    dialogueIA.close();
+    pendant(bouton, "Création de l'image… (1 minute)", carte.querySelector(".st-message"), async () => {
+      const r = await envoyer("/studio-stories/story/" + carte.dataset.id + "/image-ia", corps);
+      garderMessage(r.avertissement);
+      recharger("story-" + carte.dataset.id);
+    });
+  });
+
   // ---------- 2. preparer
   const preparer = document.getElementById("st-preparer");
   if (preparer) preparer.addEventListener("click", () => pendant(preparer, "L'IA prépare les stories… (jusqu'à 1 minute)", document.getElementById("st-etat-preparer"), async () => {
-    await envoyer(base + "/preparer", {
-      semaines: +document.getElementById("st-semaines").value, par_semaine: +document.getElementById("st-par-semaine").value, heure: document.getElementById("st-heure").value });
+    const images = document.getElementById("st-images").value;
+    const r = await envoyer(base + "/preparer", {
+      semaines: +document.getElementById("st-semaines").value, par_semaine: +document.getElementById("st-par-semaine").value, heure: document.getElementById("st-heure").value, images });
+    if (images === "ia") garderMessage(await creerImages(r.ids, document.getElementById("st-etat-preparer")));
     recharger("stories");
   }));
   const ajout = document.getElementById("st-photos-ajout");
@@ -352,6 +422,7 @@
     tous("[data-action]", carte).forEach((bouton) => bouton.addEventListener("click", async () => {
       const action = bouton.dataset.action;
       if (action === "photos") return choisirPhoto(carte, bouton);
+      if (action === "image-ia") return ouvrirIA(carte, bouton);
       if (action === "animer") {
         return pendant(bouton, "Calcul…", message, async () => {
           const video = await videoDe("/studio-stories/story/" + id + "/video.mp4");
