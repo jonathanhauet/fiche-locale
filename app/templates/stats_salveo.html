@@ -255,13 +255,13 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     <h2 id="sms">SMS</h2>
     <p class="petit">Les campagnes SMS envoyées avec allmysms, sur les 12 derniers mois.</p>
     <p class="phrase"><strong>En clair :</strong> {{ s.clair.resume }}</p>
-    <div class="chiffres quatre">{% for t in s.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span><span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
+    <div class="chiffres">{% for t in s.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span><span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
     <div class="carte"><h3>Campagne par campagne</h3>
-      {{ aide("chaque envoi de SMS, le plus récent en haut : à combien de personnes, combien sont bien arrivés, combien ont cliqué, répondu ou demandé à ne plus en recevoir.",
-              "« Arrivés » = SMS reçus par le téléphone, sur 100 envoyés. « Cliqué » ne se mesure que si le lien du SMS est suivi par allmysms. Un SMS n'a pas de taux d'ouverture : le téléphone ne dit pas s'il a été lu (en pratique, presque tous les SMS le sont).",
-              "voir quels messages font réagir (clics, réponses) et surveiller les STOP : beaucoup de STOP d'un coup veut dire que le message ou le moment ne plaisait pas.", s.clair.clics) }}
-      <div class="defile"><table class="tab"><tr><th>SMS</th><th class="n">Envoyés</th><th class="n">Arrivés</th><th class="n">Cliqué</th><th class="n facultatif">Réponses</th><th class="n">STOP</th></tr>
-      {% for c in s.sms %}<tr><td>{{ c.titre }}<span class="sous">{{ c.date_txt }}{% if c.texte %} · {{ c.texte }}{% endif %}</span></td><td class="n">{{ c.contacts_txt }}</td><td class="n">{{ c.recus_txt }}</td><td class="n">{{ c.clic_txt }}</td><td class="n facultatif">{{ c.reponses_txt }}</td><td class="n">{{ c.stops_txt }}</td></tr>{% endfor %}</table></div>
+      {{ aide("chaque envoi de SMS, le plus récent en haut : à combien de personnes, combien sont bien arrivés, combien ont répondu ou demandé à ne plus en recevoir.",
+              "« Arrivés » = SMS reçus par le téléphone, sur 100 envoyés. Un SMS n'a pas de taux d'ouverture : le téléphone ne dit pas s'il a été lu (en pratique, presque tous les SMS le sont).",
+              "surveiller les STOP : beaucoup de STOP d'un coup veut dire que le message ou le moment ne plaisait pas. Pour voir l'effet d'un SMS sur le site, regarder les clics Google du jour dans « Jour par jour ».", s.clair.stops) }}
+      <div class="defile"><table class="tab"><tr><th>SMS</th><th class="n">Envoyés</th><th class="n">Arrivés</th><th class="n facultatif">Réponses</th><th class="n">STOP</th></tr>
+      {% for c in s.sms %}<tr><td>{{ c.titre }}<span class="sous">{{ c.date_txt }}{% if c.texte %} · {{ c.texte }}{% endif %}</span></td><td class="n">{{ c.contacts_txt }}</td><td class="n">{{ c.recus_txt }}</td><td class="n facultatif">{{ c.reponses_txt }}</td><td class="n">{{ c.stops_txt }}</td></tr>{% endfor %}</table></div>
     </div>
     {% endif %}
 

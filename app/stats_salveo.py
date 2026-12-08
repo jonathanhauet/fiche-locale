@@ -859,24 +859,18 @@ def vue_sms(donnees: dict) -> dict:
     contacts, stops = sum(c["contacts"] for c in campagnes), sum(c["stops"] for c in campagnes)
     envoyes = sum(_base_sms(c) for c in campagnes)
     recus_moy = _taux(sum(c["recus"] for c in campagnes), envoyes)
-    suivis = [c for c in campagnes if c["suivi"]]
-    clic_moy = _taux(sum(c["clics"] for c in suivis), sum(c["recus"] for c in suivis)) if suivis else None
     tuiles = [
         {"valeur": nombre(len(campagnes)), "titre": f"campagne{'s' if len(campagnes) > 1 else ''} SMS",
          "aide": f"Sur les 12 derniers mois, {nombre(contacts)} SMS en tout. Ne sont pas comptés : les tests et les SMS envoyés à une seule personne (rappels, messages individuels)."},
         {"valeur": _pct(recus_moy, 0), "titre": "SMS bien arrivés", "aide": "Sur 100 SMS envoyés, combien sont arrivés sur le téléphone (numéros faux ou éteints longtemps exclus)."},
-        {"valeur": _pct(clic_moy) if clic_moy is not None else "—", "titre": "taux de clic moyen", "aide": "Sur 100 SMS reçus avec un lien suivi par allmysms, combien de personnes ont cliqué."},
         {"valeur": nombre(stops), "titre": "STOP", "aide": "Personnes qui ont répondu STOP : elles ne reçoivent plus les SMS de Salvéo."},
     ]
     clair = {"resume": f"En 12 mois, Salvéo a envoyé {_s(len(campagnes), 'campagne')} SMS, soit {nombre(contacts)} SMS en tout."
                        + (f" {nombre(round(recus_moy))} % sont bien arrivés." if recus_moy is not None else "")}
-    if clic_moy is not None:
-        clair["clics"] = f"Quand le SMS contient un lien suivi, environ {nombre(clic_moy, 1)} personnes sur 100 cliquent dessus."
-        if len(suivis) > 1:
-            haut = max((l for l in lignes if l["taux_clic"] is not None), key=lambda l: l["taux_clic"])
-            clair["clics"] += f" Le SMS qui a fait le plus cliquer : « {haut['titre']} » ({haut['clic_txt']})."
-    else:
-        clair["clics"] = "Aucun SMS n'avait de lien suivi : on ne peut pas savoir combien de personnes ont cliqué. Activer le suivi du lien dans allmysms permettrait de le mesurer."
+    if stops:                                                  # pas de clics : les liens des SMS de Salvéo ne sont jamais suivis (decision du 08/12/2026)
+        pire = max(lignes, key=lambda l: (l["stops"] / max(1, _base_sms(l)), l["stops"]))
+        clair["stops"] = (f"Le SMS qui a fait le plus répondre STOP (en proportion) : « {pire['titre']} », avec {nombre(pire['stops'])} STOP "
+                          f"pour {nombre(_base_sms(pire))} envois.")
     return {"tuiles": tuiles, "sms": lignes, "clair": clair}
 
 
