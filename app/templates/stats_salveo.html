@@ -79,6 +79,17 @@ main{padding:28px 36px 70px;max-width:1180px;width:100%;min-width:0}
 .pastille{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;font-size:9px;font-weight:800;line-height:1;font-style:normal}
 .pastille .ico{width:10px;height:10px;stroke-width:2.4}
 .pastille.newsletter{background:var(--or);color:#2d2205}.pastille.sms{background:var(--bleu);color:#fff}.pastille.plus{background:#dfe6e4;color:var(--encre)}
+a.pastille{text-decoration:none;transition:transform .12s}a.pastille:hover,a.pastille:focus-visible{transform:scale(1.25)}
+#carte{position:fixed;z-index:10;width:300px;background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:14px;box-shadow:0 14px 36px rgba(15,47,44,.2);padding:12px;pointer-events:none}
+#carte[hidden],#carte [hidden]{display:none}
+.carte-tete{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gris)}
+.carte-titre{display:block;font-size:14px;margin:3px 0 4px;line-height:1.3}
+.carte-chiffres{margin:0 0 9px;font-size:12.5px;color:var(--gris)}
+.carte-mail{height:230px;overflow:hidden;border:1px solid var(--ligne);border-radius:10px;background:#fff}
+.carte-mail iframe{width:640px;height:1100px;border:0;transform:scale(.43125);transform-origin:0 0;pointer-events:none;background:#fff}
+.carte-texte{margin:0;font-size:13.5px;line-height:1.45;background:#e8eefb;color:#1d2f55;border-radius:12px 12px 12px 3px;padding:9px 11px;white-space:pre-line}
+.carte-action{margin:8px 0 0;font-size:12px;color:var(--menthe);font-weight:600}
+.carte-action:empty{display:none}
 .legende-envois{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--gris);margin:10px 0 0;align-items:center}
 .legende-envois span{display:inline-flex;align-items:center;gap:6px}
 .jours{display:flex;gap:3px;margin-top:4px}
@@ -253,10 +264,10 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     <div class="carte"><h3>Clics par {{ v.unite }} depuis Google ({{ v.nb_txt }} jours)</h3>
       {{ aide("combien de clics Google a amenés sur le site, " ~ {"jour": "chaque jour", "semaine": "chaque semaine", "mois": "chaque mois"}[v.unite] ~ ".", "une barre = " ~ {"jour": "un jour", "semaine": "une semaine (du lundi au dimanche)", "mois": "un mois"}[v.unite] ~ ". Plus elle est haute, plus il y a eu de clics. Passez sur une barre (ou touchez-la) pour voir le chiffre. La barre la plus haute a fait " ~ v.barres_max ~ " clics.", "voir si un e-mail, une publication ou un événement a fait monter les recherches ce jour-là." ~ (" Les pastilles sous les barres marquent les envois (enveloppe = newsletter, bulle = SMS). Un clic dans le mail ou le SMS lui-même ne passe pas par Google et n'est pas compté ici : on voit les gens qui cherchent Salvéo sur Google après l'envoi." if v.avec_envois else ""), v.clair.envois) }}
       <div class="barres">{% for b in v.barres %}<div class="barre" tabindex="0" data-bulle="{{ b.bulle }}" aria-label="{{ b.bulle }}"><i style="height:{{ b.hauteur }}%"></i></div>{% endfor %}</div>
-      {% if v.avec_envois %}<div class="envois" aria-hidden="true">{% for b in v.barres %}<span>{% for e in b.envois[:2] %}<i class="pastille {{ e.type }}">{{ ico("mail" if e.type == "newsletter" else "sms") }}</i>{% endfor %}{% if b.envois|length > 2 %}<i class="pastille plus">+</i>{% endif %}</span>{% endfor %}</div>{% endif %}
+      {% if v.avec_envois %}<div class="envois">{% for b in v.barres %}<span>{% for e in b.envois[:2] %}<a class="pastille {{ e.type }}" data-envoi="{{ e.cle }}" aria-label="{{ e.nature }} « {{ e.titre }} »" {% if e.type == "newsletter" %}href="/salveo/{{ jeton }}/newsletter/{{ e.id }}" target="_blank" rel="noopener"{% else %}href="#sms"{% endif %}>{{ ico("mail" if e.type == "newsletter" else "sms") }}</a>{% endfor %}{% if b.envois|length > 2 %}<i class="pastille plus">+</i>{% endif %}</span>{% endfor %}</div>{% endif %}
       <div class="jours" aria-hidden="true">{% for b in v.barres %}<small>{{ b.initiale }}<br>{{ b.numero }}</small>{% endfor %}</div>
       <details><summary>Voir les chiffres {{ {"jour": "jour par jour", "semaine": "semaine par semaine", "mois": "mois par mois"}[v.unite] }}</summary><table class="tab"><tr><th>{{ v.unite|capitalize }}</th><th class="n">Clics</th><th class="n">Affichages</th>{% if v.avec_envois %}<th>Envois</th>{% endif %}</tr>{% for b in v.barres|reverse %}<tr><td>{{ b.jour|capitalize }}</td><td class="n">{{ b.clics }}</td><td class="n">{{ b.affichages }}</td>{% if v.avec_envois %}<td>{% for e in b.envois %}{{ e.nature }} « {{ e.titre }} »{% if not loop.last %}<br>{% endif %}{% endfor %}</td>{% endif %}</tr>{% endfor %}</table></details>
-      {% if v.avec_envois %}<p class="legende-envois">{% if v.avec_newsletter %}<span><i class="pastille newsletter">{{ ico("mail") }}</i>Newsletter</span>{% endif %}{% if v.avec_sms %}<span><i class="pastille sms">{{ ico("sms") }}</i>SMS</span>{% endif %}<span>Passez sur une barre pour voir le nom de l'envoi.</span></p>{% endif %}
+      {% if v.avec_envois %}<p class="legende-envois">{% if v.avec_newsletter %}<span><i class="pastille newsletter">{{ ico("mail") }}</i>Newsletter</span>{% endif %}{% if v.avec_sms %}<span><i class="pastille sms">{{ ico("sms") }}</i>SMS</span>{% endif %}<span>Passez sur une pastille pour voir l'envoi{% if v.avec_newsletter %}, cliquez dessus pour ouvrir la newsletter en entier{% endif %}.</span></p>{% endif %}
     </div>
     <div class="deux">
       <div class="carte"><h3>Les jours où l'on cherche le plus Salvéo</h3>{{ aide("le nombre moyen de clics pour chaque jour de la semaine, sur les 12 dernières semaines.", "", "savoir quand les gens cherchent Salvéo, par exemple pour choisir le jour d'une publication.", v.clair.semaine) }}
@@ -333,7 +344,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
               "comparer les sujets : un mail très ouvert a un bon objet (la ligne qu'on voit dans la boîte), un mail très cliqué a un contenu qui donne envie. Ce qui marche peut être refait.", b.clair.meilleurs) }}
       {% if b.clair.dernier %}<p class="phrase"><strong>Le dernier :</strong> {{ b.clair.dernier }}</p>{% endif %}
       <div class="defile"><table class="tab"><tr><th>Mail</th><th class="n">Reçus</th><th class="n">Ouvert</th><th class="n">Cliqué</th><th class="n facultatif">Désinscrits</th></tr>
-      {% for m in b.mails %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.titre }}<span class="sous">{{ m.date_txt }}{% if m.note %} · {{ m.note }}{% endif %}</span></span></td><td class="n">{{ m.delivres_txt }}</td><td class="n">{{ m.ouv_txt }}</td><td class="n">{{ m.clic_txt }}</td><td class="n facultatif">{{ m.desinscrits_txt }}</td></tr>{% endfor %}</table></div>
+      {% for m in b.mails %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span><a href="/salveo/{{ jeton }}/newsletter/{{ m.id }}" target="_blank" rel="noopener" data-envoi="n{{ m.id }}">{{ m.titre }}</a><span class="sous">{{ m.date_txt }}{% if m.note %} · {{ m.note }}{% endif %}</span></span></td><td class="n">{{ m.delivres_txt }}</td><td class="n">{{ m.ouv_txt }}</td><td class="n">{{ m.clic_txt }}</td><td class="n facultatif">{{ m.desinscrits_txt }}</td></tr>{% endfor %}</table></div>
       <details><summary>Pourquoi le taux d'ouverture est à prendre avec des pincettes</summary>
         <p class="petit" style="margin-top:8px">Sur iPhone et sur Mac, l'application Mail d'Apple ouvre souvent les mails toute seule, pour protéger la vie privée : ils sont comptés comme « ouverts » même si personne ne les a lus. Le taux d'ouverture est donc un peu plus beau que la réalité. Il reste utile pour comparer les mails entre eux. Le taux de clic, lui, compte de vraies personnes qui ont cliqué.{% if b.clair.apple %} {{ b.clair.apple }}{% endif %}</p></details>
     </div>
@@ -357,6 +368,9 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   </main>
 </div>
 <div id="bulle" role="status"></div>
+<div id="carte" role="tooltip" hidden><div class="carte-tete"></div><strong class="carte-titre"></strong><p class="carte-chiffres"></p>
+  <div class="carte-mail"><iframe sandbox="" tabindex="-1" title="Aperçu du mail"></iframe></div><p class="carte-texte"></p><p class="carte-action"></p></div>
+<script type="application/json" id="cartes-envois">{{ cartes|tojson }}</script>
 <script>
 (function(){
   var bulle=document.getElementById('bulle');
@@ -377,6 +391,22 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     liens.forEach(function(a){a.classList.toggle('actif',a===courant)});
     if(courant&&innerWidth<=900){var m=courant.parentNode;if(courant.offsetLeft<m.scrollLeft||courant.offsetLeft+courant.offsetWidth>m.scrollLeft+m.clientWidth)m.scrollLeft=courant.offsetLeft-12;}}
   addEventListener('scroll',actif,{passive:true});actif();
+  var cartes=JSON.parse(document.getElementById('cartes-envois').textContent||'{}'),carte=document.getElementById('carte'),cadre=carte.querySelector('iframe');
+  function sel(c){return carte.querySelector(c);}
+  function montrerCarte(el){var d=cartes[el.dataset.envoi];if(!d)return;cacher();var mail=d.type==='newsletter';
+    sel('.carte-tete').textContent=d.nature+' · '+d.date_txt;sel('.carte-titre').textContent=d.titre_long;sel('.carte-titre').hidden=!d.titre_long;sel('.carte-chiffres').textContent=d.chiffres;
+    sel('.carte-mail').hidden=!mail;sel('.carte-texte').hidden=mail;sel('.carte-texte').textContent=d.texte||'';
+    sel('.carte-action').textContent=mail?'Cliquez pour ouvrir le mail en entier.':'';
+    if(mail){var src='/salveo/{{ jeton }}/newsletter/'+d.id;if(cadre.getAttribute('src')!==src)cadre.setAttribute('src',src);}
+    carte.hidden=false;var r=el.getBoundingClientRect(),w=carte.offsetWidth,h=carte.offsetHeight;
+    var gauche=r.right+14+w<=innerWidth-8?r.right+14:r.left-14-w;                     // a cote de la pastille : elle reste visible
+    if(gauche<8){gauche=Math.min(Math.max(8,r.left+r.width/2-w/2),innerWidth-w-8);carte.style.top=(r.top-h-10>=8?r.top-h-10:r.bottom+10)+'px';}
+    else{carte.style.top=Math.min(Math.max(8,r.top+r.height/2-h/2),innerHeight-h-8)+'px';}
+    carte.style.left=gauche+'px';}
+  function cacherCarte(){carte.hidden=true;}
+  document.querySelectorAll('[data-envoi]').forEach(function(el){el.addEventListener('mouseenter',function(){montrerCarte(el)});el.addEventListener('focus',function(){montrerCarte(el)});
+    el.addEventListener('mouseleave',cacherCarte);el.addEventListener('blur',cacherCarte);});
+  addEventListener('scroll',cacherCarte,{passive:true});
   {% if en_lecture %}var essais=0,t=setInterval(function(){if(++essais>30){clearInterval(t);return;}
     fetch('/salveo/{{ jeton }}/etat').then(function(r){return r.json()}).then(function(d){if(!d.en_lecture){clearInterval(t);location.reload();}}).catch(function(){});},3000);{% endif %}
 })();

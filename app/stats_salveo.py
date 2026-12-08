@@ -871,11 +871,25 @@ def _titre_sms(c: dict) -> tuple:
 
 
 def envois_salveo(brevo: dict, sms: dict) -> list:
-    """Newsletters et campagnes SMS (memes que celles des sections du bas), pour les reperes sous les barres."""
-    liste = [{"jour": m["envoyee_le"][:10], "type": "newsletter", "nature": "Newsletter", "titre": _court(m["sujet"] or m["nom"], 60)}
-             for m in (brevo or {}).get("mails", []) if m.get("delivres", 0) >= MIN_DELIVRES]
-    liste += [{"jour": c["envoye_le"][:10], "type": "sms", "nature": "SMS", "titre": _court(_titre_sms(c)[0], 60)}
-              for c in (sms or {}).get("sms", []) if c.get("contacts", 0) >= MIN_DELIVRES]
+    """Newsletters et campagnes SMS (memes que celles des sections du bas) : reperes sous les barres et cartes d'apercu au survol."""
+    liste = []
+    for m in (brevo or {}).get("mails", []):
+        if m.get("delivres", 0) < MIN_DELIVRES:
+            continue
+        titre = m["sujet"] or m["nom"]
+        liste.append({"cle": f"n{m['id']}", "id": m["id"], "jour": m["envoyee_le"][:10], "type": "newsletter", "nature": "Newsletter",
+                      "titre": _court(titre, 60), "titre_long": _court(titre, 140), "date_txt": _date_mail(m["envoyee_le"]),
+                      "chiffres": (f"Reçu par {nombre(m['delivres'])} personnes · ouvert {_pct(_taux(m['ouvertures'], m['delivres']), 0)}"
+                                   f" · cliqué {_pct(_taux(m['clics'], m['delivres']))}")})
+    for c in (sms or {}).get("sms", []):
+        if c.get("contacts", 0) < MIN_DELIVRES:
+            continue
+        envoyes = _base_sms(c)
+        message = re.sub(r"#pr[ée]nom#", "[prénom]", c.get("message") or "", flags=re.I)
+        liste.append({"cle": f"s{c['id']}", "id": c["id"], "jour": c["envoye_le"][:10], "type": "sms", "nature": "SMS",
+                      "titre": _court(_titre_sms(c)[0], 60), "titre_long": _court(c["nom"], 140) if _titre_sms(c)[1] else "",    # nom automatique : le message suffit
+                      "date_txt": _date_mail(c["envoye_le"]), "texte": _court(message, 480),
+                      "chiffres": f"Envoyé à {nombre(envoyes)} personnes · arrivé {_pct(_taux(c['recus'], envoyes), 0)} · {nombre(c['stops'])} STOP"})
     return sorted(liste, key=lambda e: e["jour"])
 
 
@@ -1084,6 +1098,28 @@ def vue_fiche(donnees: dict, du: str = "", au: str = "") -> dict:
 
 # ---------- pages
 
+_mails_lus = {}                                   # id de campagne -> (lu le, html) : apercus des newsletters, relus au plus toutes les DUREE_CACHE
+ENTETES_MAIL = dict(ENTETES, **{"Cache-Control": "private, max-age=3600",
+                                "Content-Security-Policy": "sandbox; default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline' https:; font-src https: data:"})
+
+
+def contenu_newsletter(db: Session, id_mail: int) -> str:
+    """HTML d'une newsletter montree sur la page (lu chez Brevo, lecture seule). KeyError si elle n'est pas dans la liste (archivee, test...)."""
+    brevo = db.query(StatsSalveoBrevo).first()
+    mails = json.loads(brevo.donnees_json).get("mails", []) if brevo and brevo.donnees_json else []
+    if id_mail not in {m["id"] for m in mails if m.get("delivres", 0) >= MIN_DELIVRES}:
+        raise KeyError(id_mail)
+    garde = _mails_lus.get(id_mail)
+    if garde and datetime.utcnow() - garde[0] < DUREE_CACHE:
+        return garde[1]
+    html = str(actus_salveo._brevo(f"emailCampaigns/{int(id_mail)}").get("htmlContent") or "")
+    html = re.sub(r"\{\{\s*contact\.(PRENOM|FIRSTNAME)[^{}]*\}\}", "[prénom]", html, flags=re.I)
+    html = re.sub(r"\{\{[^{}]*\}\}|\{%[^%]*%\}", "", html)                 # autres variables Brevo (lien de desinscription...)
+    if len(_mails_lus) >= MAX_MAILS:
+        _mails_lus.clear()
+    _mails_lus[id_mail] = (datetime.utcnow(), html)
+    return html
+
 def donnees_periode(db: Session, donnees: dict, debut: date, fin: date) -> dict:
     """Chiffres de la periode choisie : ceux du cache pour les 28 derniers jours, sinon lus chez Google (gardes 12 h).
     Les jours viennent toujours du cache (16 mois) ; seules les recherches, pages, appareils et questions sont relus."""
@@ -1128,10 +1164,11 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
     brevo_d = json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}
     sms_d = json.loads(sms.donnees_json) if sms and sms.donnees_json else {}
     fiche_d = json.loads(fiche.donnees_json) if fiche and fiche.donnees_json else {}
-    v = vue(donnees, envois_salveo(brevo_d, sms_d))
+    envois = envois_salveo(brevo_d, sms_d)
+    v = vue(donnees, envois)
     client_fiche = client_salveo(db) if admin else None
     return _templates.TemplateResponse(request, "stats_salveo.html", {
-        "v": v, "f": vue_fiche(fiche_d, v.get("du", ""), v.get("au", "")), "choix": choix,
+        "v": v, "cartes": {e["cle"]: e for e in envois}, "f": vue_fiche(fiche_d, v.get("du", ""), v.get("au", "")), "choix": choix,
         "fiche_reliee": client_fiche.nom if client_fiche else "", "erreur_fiche": (fiche.erreur if fiche else "") if admin else "",
         "erreur_mots": fiche_d.get("erreur_mots", "") if admin else "", "periodes": PERIODES, "alerte_periode": alerte_periode, "b": vue_brevo(brevo_d), "s": vue_sms(sms_d), "sms_cle": bool(identifiants_sms()),
         "erreur_sms": (sms.erreur if sms else "") if admin else "",
@@ -1156,6 +1193,21 @@ def etat(valeur: str):
     if not _jeton_valide(valeur):
         return _introuvable()
     return JSONResponse({"en_lecture": _en_cours.is_set()}, headers=ENTETES)
+
+
+@routeur.get("/salveo/{valeur}/newsletter/{id_mail}", response_class=HTMLResponse)
+def newsletter(valeur: str, id_mail: int, db: Session = Depends(obtenir_session)):
+    """Une newsletter telle qu'envoyee : apercu au survol de sa pastille, page entiere au clic. Isolee (CSP sandbox : aucun script)."""
+    if not _jeton_valide(valeur):
+        return _introuvable()
+    try:
+        html = contenu_newsletter(db, id_mail)
+    except KeyError:
+        return _introuvable()
+    except actus_salveo.ErreurActus:
+        return HTMLResponse("<p style=\"font:16px sans-serif;padding:20px\">Ce mail n'a pas pu être lu chez Brevo pour l'instant.</p>",
+                            status_code=502, headers=dict(ENTETES_MAIL, **{"Cache-Control": "no-store"}))
+    return HTMLResponse(html or "<p style=\"font:16px sans-serif;padding:20px\">Mail vide.</p>", headers=ENTETES_MAIL)
 
 
 @routeur.post("/salveo/{valeur}/actualiser")
