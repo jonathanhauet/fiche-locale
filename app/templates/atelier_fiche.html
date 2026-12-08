@@ -307,7 +307,9 @@ Titre : {{ max_titre }} caractères au plus. Description : {{ max_service }} au 
     boutonSuggerer.addEventListener("click", () => attendre(boutonSuggerer, messageServices, "L'IA lit le site puis cherche (jusqu'à 1 minute)…", async () => {
       const r = await poster("/suggerer-services", { precisions: precisions.value, deja_proposes: nouveaux().map((b) => titre(b).value) });
       r.suggestions.forEach((s) => creerNouveau({ ...s, origine: "confirme" }));   // jamais coche d'avance
-      const lu = r.site.erreur ? "Site non lu : " + r.site.erreur : r.site.pages + " page(s) de son site lues.";
+      const lu = r.site.erreur ? "Site non lu : " + r.site.erreur
+        : r.site.presque_vide ? "Attention : son site ne montre presque rien (en construction ?), ses services ne peuvent pas y être vérifiés."
+        : r.site.pages + " page(s) de son site lues.";
       const bilan = r.suggestions.length ? r.suggestions.length + " service(s) trouvé(s) ci-dessous. Coche ceux à ajouter."
         : "Aucun autre service trouvé avec une preuve. S'il en propose un, écris-le dans les précisions ou ajoute-le toi-même.";
       const ecartes = r.ecartes ? " " + r.ecartes + " idée(s) écartée(s) faute de preuve." : "";

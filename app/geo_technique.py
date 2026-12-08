@@ -4,6 +4,7 @@ Verifie robots.txt, le blocage par pare-feu, llms.txt, le sitemap, les donnees s
 texte sans JavaScript. Fournit aussi deux generateurs : llms.txt (IA) et JSON-LD LocalBusiness (deterministe).
 """
 
+import codecs
 import ipaddress
 import json
 import os
@@ -82,6 +83,20 @@ def _hote_public(hote: str) -> bool:
     return bool(adresses)
 
 
+def _encodage(reponse, contenu: bytes) -> str:
+    """Celui annonce par le serveur, sinon par la page ; sans annonce, UTF-8 si le texte s'y prete (requests supposerait Latin-1 et abimerait les accents)."""
+    if "charset" in reponse.headers.get("Content-Type", "").lower() and reponse.encoding:
+        return reponse.encoding
+    annonce = re.search(rb"<meta[^>]+charset=[\"']?\s*([A-Za-z0-9_-]+)", contenu[:4000], re.I)
+    if annonce:
+        return annonce.group(1).decode("ascii")
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(contenu)          # un caractere coupe en fin de lecture ne compte pas
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "cp1252"
+
+
 def _get(url: str, ua: str = UA_NAVIGATEUR, max_octets: int = 1_500_000):
     """(code, texte, url_finale, type_contenu) ; code 0 en cas d'erreur reseau. Redirections suivies a la main (controle d'hote)."""
     courant = url
@@ -102,7 +117,7 @@ def _get(url: str, ua: str = UA_NAVIGATEUR, max_octets: int = 1_500_000):
             continue
         contenu = reponse.raw.read(max_octets, decode_content=True)
         reponse.close()
-        encodage = reponse.encoding or "utf-8"
+        encodage = _encodage(reponse, contenu)
         try:
             texte = contenu.decode(encodage, errors="replace")
         except LookupError:

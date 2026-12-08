@@ -30,6 +30,7 @@ MAX_TITRE_SERVICE = 120                     # titre d'un service ajoute a la mai
 MAX_SUGGESTIONS = 8
 MAX_PAGES_SITE = 20                         # pages du site lues avant de suggerer des services
 MAX_TEXTE_SITE = 50000
+MIN_TEXTE_SITE = 800                        # en dessous, le site ne permet pas de verifier quoi que ce soit (en construction, JavaScript)
 MIN_PREUVE = 8                              # une citation plus courte ne prouve rien
 MAX_CONTEXTE = 14000
 MAX_QUESTIONS = 5
@@ -614,7 +615,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 raise ErreurAtelier(f"Impossible de vérifier ses services : {site['erreur'] or 'le site ne contient pas de texte.'} "
                                     "Écris dans les précisions ce que fait l'entreprise, puis relance.")
             resultat = suggerer_services(client.nom, infos, contexte, noms, precisions, types_standard(identifiants, infos), site["pages"])
-            resultat["site"] = {"url": site["url"], "pages": len(site["pages"]), "erreur": site["erreur"]}
+            resultat["site"] = {"url": site["url"], "pages": len(site["pages"]), "erreur": site["erreur"],
+                                "presque_vide": bool(site["pages"]) and sum(len(p["texte"]) for p in site["pages"]) < MIN_TEXTE_SITE}
         except ErreurAtelier as e:
             return JSONResponse({"erreur": str(e)}, status_code=502)
         except Exception:
