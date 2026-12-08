@@ -5,7 +5,9 @@ Page de statistiques Google de Salvéo Forme & Détente (client, Loubens), sur l
 - /stats-salveo : la meme page pour Jonathan connecte, avec le lien a partager et la connexion Google.
 
 Sources : Search Console, et Brevo pour les newsletters (meme cle que les Actus Salvéo, lecture seule ; chiffres gardes a part dans
-StatsSalveoBrevo pour qu'une panne de l'un n'efface pas l'autre). Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
+StatsSalveoBrevo pour qu'une panne de l'un n'efface pas l'autre ; les campagnes archivees dans Brevo ne sont pas montrees, demande du
+08/12/2026), et allmysms pour les campagnes SMS (StatsSalveoSms ; lecture seulement : seules les routes GET /campaign sont appelees,
+jamais un envoi, jamais le detail par numero de telephone). Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
 (ConnexionSalveo, meme adresse de retour /search-console/callback que l'agence). Si elle n'existe pas, celle de l'agence est essayee.
 
 Les chiffres sont gardes en base et relus en arriere-plan au plus toutes les DUREE_CACHE ; une lecture ratee garde les anciens chiffres.
@@ -18,6 +20,8 @@ import os
 import re
 import threading
 import unicodedata
+
+import requests
 from datetime import date, datetime, timedelta
 from urllib.parse import quote, unquote, urlparse
 from zoneinfo import ZoneInfo
@@ -43,6 +47,8 @@ NB_JOURS_BREVO = 365                              # newsletters des 12 derniers 
 MAX_MAILS = 40
 MIN_DELIVRES = 5                                  # en dessous : envoi de test, pas montre
 MAX_RAPPORTS = 15                                 # campagnes sans chiffres dans la liste : rapport complet demande une a une
+MAX_DETAILS_SMS = 30                              # une lecture par campagne SMS (allmysms peut limiter le nombre d'appels)
+API_ALLMYSMS = "https://api.allmysms.com"
 DELAI_ACTUALISER = timedelta(minutes=10)          # garde-fou du bouton « Actualiser »
 ENTETES = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 APPAREILS = {"MOBILE": "Téléphone", "DESKTOP": "Ordinateur", "TABLET": "Tablette"}
@@ -90,6 +96,22 @@ class StatsSalveoBrevo(Base):
     erreur = Column(Text, default="")
     maj_le = Column(DateTime, nullable=True)
     essai_le = Column(DateTime, nullable=True)
+
+
+class StatsSalveoSms(Base):
+    """Derniere lecture des chiffres des campagnes SMS allmysms (une seule ligne)."""
+
+    __tablename__ = "stats_salveo_sms"
+
+    id = Column(Integer, primary_key=True)
+    donnees_json = Column(Text, default="")
+    erreur = Column(Text, default="")
+    maj_le = Column(DateTime, nullable=True)
+    essai_le = Column(DateTime, nullable=True)
+
+
+class ErreurSms(RuntimeError):
+    """Phrase claire affichee a Jonathan seulement."""
 
 
 # ---------- acces
@@ -225,9 +247,13 @@ def lire_brevo(aujourd_hui: date) -> dict:
     """Newsletters envoyees ces 12 derniers mois, avec leurs chiffres. Leve actus_salveo.ErreurActus avec une phrase claire."""
     depuis = aujourd_hui - timedelta(days=NB_JOURS_BREVO)
     liste = actus_salveo._brevo("emailCampaigns", type="classic", status="sent", limit=50, sort="desc", excludeHtmlContent="true")
+    archivees = {str(c.get("id")) for c in (actus_salveo._brevo("emailCampaigns", type="classic", status="archive", limit=100, sort="desc",
+                                                                excludeHtmlContent="true").get("campaigns") or [])}
     mails, rapports = [], 0
     for c in liste.get("campaigns") or []:
-        if c.get("status") != "sent" or not c.get("id"):
+        if not c.get("id"):
+            continue
+        if c.get("status") != "sent" or str(c["id"]) in archivees:          # archivee dans Brevo : jamais montree (demande du 08/12/2026)
             continue
         envoyee = actus_salveo._date_brevo(c.get("sentDate"))
         if not envoyee or envoyee.date() < depuis:
@@ -242,22 +268,96 @@ def lire_brevo(aujourd_hui: date) -> dict:
                       "ouvertures": n("uniqueViews"), "clics": n("uniqueClicks"), "desinscrits": n("unsubscriptions"),
                       "rebonds": n("hardBounces") + n("softBounces"), "apple": n("appleMppOpens")})
     mails.sort(key=lambda m: m["envoyee_le"], reverse=True)
-    return {"lu_le": aujourd_hui.isoformat(), "mails": mails[:MAX_MAILS]}
+    return {"lu_le": aujourd_hui.isoformat(), "mails": mails[:MAX_MAILS], "archivees": len(archivees)}
 
 
-def _rafraichir_brevo(db: Session, aujourd_hui: date) -> str:
-    if not actus_salveo.cle_brevo():
+# ---------- lecture allmysms (SMS)
+
+def identifiants_sms():
+    login, cle = (os.getenv("SALVEO_ALLMYSMS_LOGIN") or "").strip(), (os.getenv("SALVEO_ALLMYSMS_API_KEY") or "").strip()
+    return (login, cle) if login and cle else None
+
+
+def _allmysms(chemin: str, corps: dict) -> dict:
+    """GET seulement (l'API allmysms lit ses parametres dans un corps JSON, meme en GET)."""
+    identifiants = identifiants_sms()
+    if not identifiants:
+        raise ErreurSms("Les identifiants allmysms de Salvéo ne sont pas installés (SALVEO_ALLMYSMS_LOGIN et SALVEO_ALLMYSMS_API_KEY dans Railway).")
+    try:
+        r = requests.get(f"{API_ALLMYSMS}/{chemin}", json=corps, auth=identifiants, headers={"accept": "application/json"}, timeout=25)
+    except requests.RequestException as erreur:
+        raise ErreurSms("allmysms ne répond pas. Nouvel essai plus tard.") from erreur
+    if r.status_code in (401, 403):
+        raise ErreurSms("allmysms refuse l'accès : vérifie dans Railway SALVEO_ALLMYSMS_LOGIN (l'identifiant de connexion allmysms) et SALVEO_ALLMYSMS_API_KEY "
+                        "(espace client allmysms, rubrique API / Clé d'api et Paramètres).")
+    if r.status_code == 429:
+        raise ErreurSms("allmysms limite le nombre de lectures. Nouvel essai plus tard.")
+    if r.status_code == 404:
+        return {}
+    if r.status_code != 200:
+        raise ErreurSms(f"allmysms a répondu une erreur (code {r.status_code}).")
+    try:
+        return r.json()
+    except ValueError as erreur:
+        raise ErreurSms("Réponse illisible d'allmysms.") from erreur
+
+
+def _date_sms(valeur):
+    try:
+        return datetime.fromisoformat(str(valeur or "").strip().replace("Z", "+00:00")).replace(tzinfo=None)
+    except ValueError:
+        return None
+
+
+def lire_sms(aujourd_hui: date) -> dict:
+    """Campagnes SMS envoyees ces 12 derniers mois (tests de l'espace client caches), avec leurs accuses de reception, STOP et clics."""
+    corps = {"startDate": (aujourd_hui - timedelta(days=NB_JOURS_BREVO)).isoformat(), "endDate": (aujourd_hui + timedelta(days=1)).isoformat(),
+             "status": "sent", "hideTestCampaigns": 1, "limit": 100}
+    campagnes = []
+    for decalage in range(0, 300, 100):
+        lot = _allmysms("campaign/", dict(corps, offset=decalage)).get("campaigns") or []
+        campagnes += lot
+        if len(lot) < 100:
+            break
+    lues = []
+    for c in campagnes:
+        envoyee = _date_sms(c.get("sendingDate")) or _date_sms(c.get("commandDate"))
+        if c.get("id") and envoyee and str(c.get("status") or "sent") == "sent":
+            lues.append((envoyee, c))
+    lues.sort(key=lambda x: x[0], reverse=True)
+    sms = []
+    for envoyee, c in lues[:MAX_DETAILS_SMS]:
+        d = _allmysms(f"campaign/{quote(str(c['id']), safe='')}", {"deliveryStats": 1}) or c
+        n = lambda cle: int(d.get(cle) or 0)
+        sms.append({"id": str(c["id"]), "nom": str(d.get("name") or c.get("name") or "").strip(), "message": str(d.get("message") or c.get("message") or "").strip(),
+                    "envoye_le": envoyee.isoformat(timespec="minutes"), "contacts": n("nbContacts"), "nb_sms": n("nbSms"), "recus": n("nbDelivered"),
+                    "non_recus": n("nbUndelivered") + n("nbRefused") + n("nbError"), "sans_accuse": n("nbSent"), "stops": n("nbStops"),
+                    "reponses": n("nbReplies"), "clics": n("nbClicksUnique"), "suivi": bool(d.get("tracking") or c.get("tracking"))})
+    return {"lu_le": aujourd_hui.isoformat(), "sms": sms}
+
+
+def _rafraichir_source(db: Session, modele, lecture, active: bool, aujourd_hui: date) -> str:
+    """Relit une source (Brevo, allmysms) et garde le resultat a part ; les anciens chiffres restent en cas d'erreur."""
+    if not active:
         return ""
-    ligne = db.query(StatsSalveoBrevo).first() or StatsSalveoBrevo()
+    ligne = db.query(modele).first() or modele()
     ligne.essai_le = datetime.utcnow()
     try:
-        ligne.donnees_json = json.dumps(lire_brevo(aujourd_hui), ensure_ascii=False)
+        ligne.donnees_json = json.dumps(lecture(aujourd_hui), ensure_ascii=False)
         ligne.maj_le, ligne.erreur = datetime.utcnow(), ""
     except Exception as erreur:                                # noqa: BLE001 - affichee a Jonathan seulement ; les anciens chiffres restent
         ligne.erreur = str(erreur)[:500]
     db.add(ligne)
     db.commit()
     return ligne.erreur
+
+
+def _rafraichir_brevo(db: Session, aujourd_hui: date) -> str:
+    return _rafraichir_source(db, StatsSalveoBrevo, lire_brevo, bool(actus_salveo.cle_brevo()), aujourd_hui)
+
+
+def _rafraichir_sms(db: Session, aujourd_hui: date) -> str:
+    return _rafraichir_source(db, StatsSalveoSms, lire_sms, bool(identifiants_sms()), aujourd_hui)
 
 
 def rafraichir(db: Session, aujourd_hui: date = None) -> str:
@@ -277,6 +377,7 @@ def rafraichir(db: Session, aujourd_hui: date = None) -> str:
             db.commit()
             erreur_google = ligne.erreur
             _rafraichir_brevo(db, aujourd_hui or date.today())
+            _rafraichir_sms(db, aujourd_hui or date.today())
             return erreur_google
         finally:
             _en_cours.clear()
@@ -300,7 +401,8 @@ def relancer_si_perime(db: Session) -> bool:
         attente = DELAI_APRES_ERREUR if ligne and ligne.erreur else DUREE_CACHE
         return not (ligne and ligne.essai_le and datetime.utcnow() - ligne.essai_le < attente)
 
-    if not perime(db.query(StatsSalveo).first()) and not (actus_salveo.cle_brevo() and perime(db.query(StatsSalveoBrevo).first())):
+    if (not perime(db.query(StatsSalveo).first()) and not (actus_salveo.cle_brevo() and perime(db.query(StatsSalveoBrevo).first()))
+            and not (identifiants_sms() and perime(db.query(StatsSalveoSms).first()))):
         return False
     _en_cours.set()
     threading.Thread(target=_rafraichir_silencieux, daemon=True).start()
@@ -634,6 +736,43 @@ def vue_brevo(donnees: dict, maintenant: datetime = None) -> dict:
     return {"tuiles": tuiles, "mails": lignes, "clair": clair, "ouv_moy": ouv_moy, "clic_moy": clic_moy}
 
 
+def vue_sms(donnees: dict) -> dict:
+    """Section SMS : une campagne par ligne (la plus recente en haut). Pas de taux d'ouverture : un SMS ne dit pas s'il a ete lu."""
+    campagnes = [c for c in (donnees or {}).get("sms", []) if c["contacts"] >= MIN_DELIVRES]
+    if not campagnes:
+        return {}
+    lignes = []
+    for c in campagnes:
+        envoyes = c["recus"] + c["non_recus"] + c["sans_accuse"]
+        clic = _taux(c["clics"], c["recus"]) if c["suivi"] else None
+        texte = c["message"] if len(c["message"]) <= 110 else c["message"][:107].rstrip() + "…"
+        lignes.append(dict(c, taux_recus=_taux(c["recus"], envoyes), taux_clic=clic, recus_txt=_pct(_taux(c["recus"], envoyes), 0),
+                           clic_txt=_pct(clic) if clic is not None else "pas de lien suivi", contacts_txt=nombre(c["contacts"]),
+                           stops_txt=nombre(c["stops"]), reponses_txt=nombre(c["reponses"]), date_txt=_date_mail(c["envoye_le"]),
+                           titre=c["nom"] or texte, texte=texte if c["nom"] else ""))
+    contacts, stops = sum(c["contacts"] for c in campagnes), sum(c["stops"] for c in campagnes)
+    envoyes = sum(c["recus"] + c["non_recus"] + c["sans_accuse"] for c in campagnes)
+    recus_moy = _taux(sum(c["recus"] for c in campagnes), envoyes)
+    suivis = [c for c in campagnes if c["suivi"]]
+    clic_moy = _taux(sum(c["clics"] for c in suivis), sum(c["recus"] for c in suivis)) if suivis else None
+    tuiles = [
+        {"valeur": nombre(len(campagnes)), "titre": f"campagne{'s' if len(campagnes) > 1 else ''} SMS", "aide": f"Sur les 12 derniers mois, {nombre(contacts)} SMS en tout (les tests ne sont pas comptés)."},
+        {"valeur": _pct(recus_moy, 0), "titre": "SMS bien arrivés", "aide": "Sur 100 SMS envoyés, combien sont arrivés sur le téléphone (numéros faux ou éteints longtemps exclus)."},
+        {"valeur": _pct(clic_moy) if clic_moy is not None else "—", "titre": "taux de clic moyen", "aide": "Sur 100 SMS reçus avec un lien suivi par allmysms, combien de personnes ont cliqué."},
+        {"valeur": nombre(stops), "titre": "STOP", "aide": "Personnes qui ont répondu STOP : elles ne reçoivent plus les SMS de Salvéo."},
+    ]
+    clair = {"resume": f"En 12 mois, Salvéo a envoyé {_s(len(campagnes), 'campagne')} SMS, soit {nombre(contacts)} SMS en tout."
+                       + (f" {nombre(round(recus_moy))} % sont bien arrivés." if recus_moy is not None else "")}
+    if clic_moy is not None:
+        clair["clics"] = f"Quand le SMS contient un lien suivi, environ {nombre(clic_moy, 1)} personnes sur 100 cliquent dessus."
+        if len(suivis) > 1:
+            haut = max((l for l in lignes if l["taux_clic"] is not None), key=lambda l: l["taux_clic"])
+            clair["clics"] += f" Le SMS qui a fait le plus cliquer : « {haut['titre']} » ({haut['clic_txt']})."
+    else:
+        clair["clics"] = "Aucun SMS n'avait de lien suivi : on ne peut pas savoir combien de personnes ont cliqué. Activer le suivi du lien dans allmysms permettrait de le mesurer."
+    return {"tuiles": tuiles, "sms": lignes, "clair": clair}
+
+
 # ---------- pages
 
 def _page(request: Request, db: Session, admin: bool, message: str = ""):
@@ -645,9 +784,12 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
         local = ligne.maj_le.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Paris"))
         maj = f"{_jour(local.date().isoformat())} à {local.hour}h{local.minute:02d}"
     connexion = db.query(ConnexionSalveo).first()
-    brevo = db.query(StatsSalveoBrevo).first()
+    brevo, sms = db.query(StatsSalveoBrevo).first(), db.query(StatsSalveoSms).first()
     return _templates.TemplateResponse(request, "stats_salveo.html", {
         "v": vue(donnees), "b": vue_brevo(json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}),
+        "s": vue_sms(json.loads(sms.donnees_json) if sms and sms.donnees_json else {}), "sms_cle": bool(identifiants_sms()),
+        "erreur_sms": (sms.erreur if sms else "") if admin else "",
+        "archivees": (json.loads(brevo.donnees_json).get("archivees", 0) if brevo and brevo.donnees_json else 0) if admin else 0,
         "brevo_cle": bool(actus_salveo.cle_brevo()), "erreur_brevo": (brevo.erreur if brevo else "") if admin else "", "maj": maj, "en_lecture": en_lecture, "admin": admin, "jeton": jeton(), "url_site": URL_SITE, "nb_jours": NB_JOURS,
         "lien": str(request.url_for("stats_salveo_publique", valeur=jeton())) if admin else "",
         "compte": connexion.libelle if admin and connexion else "", "erreur": (ligne.erreur if ligne else "") if admin else "",

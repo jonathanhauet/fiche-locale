@@ -118,7 +118,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 </div>
 {% endmacro %}
 <header class="haut">
-  <div class="marque"><img src="/static/salveo-logo.png" alt="Salvéo Forme & Détente"><span>Statistiques<small>Google et newsletters</small></span></div>
+  <div class="marque"><img src="/static/salveo-logo.png" alt="Salvéo Forme & Détente"><span>Statistiques<small>Google, newsletters{% if s %} et SMS{% endif %}</small></span></div>
   <div class="actions">
     {% if maj %}<span class="maj">Chiffres lus le {{ maj }}</span>{% endif %}
     <form method="post" action="/salveo/{{ jeton }}/actualiser" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Lecture…'"><button class="btn">↻ Actualiser</button></form>
@@ -128,12 +128,15 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
 <div class="cadre">
   <nav class="menu" aria-label="Sections">
     <a href="#mots">Mots à connaître</a><a href="#resume">Résumé</a><a href="#jours">Jour par jour</a><a href="#recherches">Recherches</a><a href="#progresser">Où progresser</a><a href="#pages">Pages</a>
-    <a href="#tendances">Hausses et baisses</a><a href="#questions">Questions</a><a href="#mois">Mois par mois</a>{% if b %}<a href="#newsletters">Newsletters</a>{% endif %}
+    <a href="#tendances">Hausses et baisses</a><a href="#questions">Questions</a><a href="#mois">Mois par mois</a>{% if b %}<a href="#newsletters">Newsletters</a>{% endif %}{% if s %}<a href="#sms">SMS</a>{% endif %}
   </nav>
   <main>
     {% if admin %}<div class="admin">
       {% if message %}<p class="note" role="status">{{ message }}</p>{% endif %}
       {% if erreur_brevo %}<div class="note mal"><strong>Newsletters : lecture Brevo impossible.</strong> {{ erreur_brevo }}</div>{% endif %}
+      {% if archivees %}<p class="petit">Newsletters : {{ archivees }} campagne{{ "s" if archivees > 1 }} archivée{{ "s" if archivees > 1 }} dans Brevo, jamais montrée{{ "s" if archivees > 1 }} ici.</p>{% endif %}
+      {% if erreur_sms %}<div class="note mal"><strong>SMS : lecture allmysms impossible.</strong> {{ erreur_sms }}</div>{% endif %}
+      {% if not sms_cle %}<p class="note">SMS : les identifiants allmysms ne sont pas installés (SALVEO_ALLMYSMS_LOGIN et SALVEO_ALLMYSMS_API_KEY), la partie SMS ne s'affiche pas.</p>{% endif %}
       {% if not brevo_cle %}<p class="note">Newsletters : la clé Brevo de Salvéo n'est pas installée (variable SALVEO_BREVO_API_KEY), la partie Newsletters ne s'affiche pas.</p>{% endif %}
       {% if erreur %}<div class="note mal"><strong>Lecture impossible.</strong> {{ erreur }}<br><a class="btn" href="/stats-salveo/connecter">Connecter le compte Google de Salvéo</a></div>{% endif %}
       <div class="carte"><h3>Réglages (visibles par toi seul)</h3>
@@ -143,7 +146,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       </div></div>{% endif %}
 
     <h1>Statistiques Google de Salvéo</h1>
-    <p class="petit">Cette page montre ce qui se passe quand quelqu'un cherche sur Google et voit, ou visite, le site de Salvéo. Elle ne compte pas les visites venues de Facebook, d'Instagram ou des e-mails.{% if b %} Tout en bas, une partie à part montre les <a href="#newsletters">newsletters</a> envoyées par e-mail.{% endif %}</p>
+    <p class="petit">Cette page montre ce qui se passe quand quelqu'un cherche sur Google et voit, ou visite, le site de Salvéo. Elle ne compte pas les visites venues de Facebook, d'Instagram ou des e-mails.{% if b or s %} Tout en bas, des parties à part montrent {% if b %}les <a href="#newsletters">newsletters</a> envoyées par e-mail{% endif %}{% if b and s %} et {% endif %}{% if s %}les <a href="#sms">SMS</a>{% endif %}.{% endif %}</p>
     <div class="carte" id="mots"><h3>4 mots à connaître</h3><dl class="mots">
       <div><dt>Affichage</dt><dd>Le site apparaît dans les résultats de Google. La personne n'a pas forcément cliqué.</dd></div>
       <div><dt>Clic</dt><dd>La personne a cliqué sur le site de Salvéo.</dd></div>
@@ -231,7 +234,21 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     </div>
     {% endif %}
 
-    <p class="petit">Les chiffres Google viennent de Google Search Console, l'outil gratuit de Google pour les sites.{% if b %} Ceux des newsletters viennent de Brevo, le logiciel d'envoi des mails.{% endif %}</p>
+    {% if s %}
+    <h2 id="sms">SMS</h2>
+    <p class="petit">Les campagnes SMS envoyées avec allmysms, sur les 12 derniers mois.</p>
+    <p class="phrase"><strong>En clair :</strong> {{ s.clair.resume }}</p>
+    <div class="chiffres quatre">{% for t in s.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span><span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
+    <div class="carte"><h3>Campagne par campagne</h3>
+      {{ aide("chaque envoi de SMS, le plus récent en haut : à combien de personnes, combien sont bien arrivés, combien ont cliqué, répondu ou demandé à ne plus en recevoir.",
+              "« Arrivés » = SMS reçus par le téléphone, sur 100 envoyés. « Cliqué » ne se mesure que si le lien du SMS est suivi par allmysms. Un SMS n'a pas de taux d'ouverture : le téléphone ne dit pas s'il a été lu (en pratique, presque tous les SMS le sont).",
+              "voir quels messages font réagir (clics, réponses) et surveiller les STOP : beaucoup de STOP d'un coup veut dire que le message ou le moment ne plaisait pas.", s.clair.clics) }}
+      <div class="defile"><table class="tab"><tr><th>SMS</th><th class="n">Envoyés</th><th class="n">Arrivés</th><th class="n">Cliqué</th><th class="n facultatif">Réponses</th><th class="n">STOP</th></tr>
+      {% for c in s.sms %}<tr><td>{{ c.titre }}<span class="sous">{{ c.date_txt }}{% if c.texte %} · {{ c.texte }}{% endif %}</span></td><td class="n">{{ c.contacts_txt }}</td><td class="n">{{ c.recus_txt }}</td><td class="n">{{ c.clic_txt }}</td><td class="n facultatif">{{ c.reponses_txt }}</td><td class="n">{{ c.stops_txt }}</td></tr>{% endfor %}</table></div>
+    </div>
+    {% endif %}
+
+    <p class="petit">Les chiffres Google viennent de Google Search Console, l'outil gratuit de Google pour les sites.{% if b %} Ceux des newsletters viennent de Brevo, le logiciel d'envoi des mails.{% endif %}{% if s %} Ceux des SMS viennent d'allmysms.{% endif %}</p>
   </main>
 </div>
 <div id="bulle" role="status"></div>
