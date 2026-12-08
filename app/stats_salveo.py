@@ -328,9 +328,11 @@ def lire_sms(aujourd_hui: date) -> dict:
     """Campagnes SMS envoyees ces 12 derniers mois (tests de l'espace client caches), avec leurs accuses de reception, STOP et clics."""
     corps = {"startDate": (aujourd_hui - timedelta(days=NB_JOURS_BREVO)).isoformat(), "endDate": (aujourd_hui + timedelta(days=1)).isoformat(),
              "status": "sent", "hideTestCampaigns": 1, "limit": 100}
-    campagnes = []
+    campagnes, annonce = [], None
     for decalage in range(0, 300, 100):
-        lot = _allmysms("campaign/", dict(corps, offset=decalage)).get("campaigns") or []
+        page = _allmysms("campaign/", dict(corps, offset=decalage))
+        annonce = page.get("total") if annonce is None else annonce
+        lot = page.get("campaigns") or []
         campagnes += lot
         if len(lot) < 100:
             break
@@ -348,7 +350,12 @@ def lire_sms(aujourd_hui: date) -> dict:
                     "envoye_le": envoyee.isoformat(timespec="minutes"), "contacts": n("nbContacts"), "nb_sms": n("nbSms"), "recus": n("nbDelivered"),
                     "non_recus": n("nbUndelivered") + n("nbRefused") + n("nbError"), "sans_accuse": n("nbSent"), "stops": n("nbStops"),
                     "reponses": n("nbReplies"), "clics": n("nbClicksUnique"), "suivi": bool(d.get("tracking") or c.get("tracking"))})
-    return {"lu_le": aujourd_hui.isoformat(), "sms": sms}
+    statuts = {}
+    for c in campagnes:
+        statuts[str(c.get("status"))] = statuts.get(str(c.get("status")), 0) + 1
+    diag = {"annonce": annonce, "recues": len(campagnes), "datees": len(lues), "statuts": statuts,      # pour Jonathan seulement : aucune donnee personnelle
+            "exemple_date": str((campagnes[0].get("sendingDate") or campagnes[0].get("commandDate")) if campagnes else "")[:40]}
+    return {"lu_le": aujourd_hui.isoformat(), "sms": sms, "diag": diag}
 
 
 def _rafraichir_source(db: Session, modele, lecture, active: bool, aujourd_hui: date) -> str:
@@ -892,6 +899,7 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
         "v": vue(donnees), "choix": choix, "periodes": PERIODES, "alerte_periode": alerte_periode, "b": vue_brevo(json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}),
         "s": vue_sms(json.loads(sms.donnees_json) if sms and sms.donnees_json else {}), "sms_cle": bool(identifiants_sms()),
         "erreur_sms": (sms.erreur if sms else "") if admin else "",
+        "diag_sms": (json.loads(sms.donnees_json).get("diag") if sms and sms.donnees_json else None) if admin else None,
         "archivees": (json.loads(brevo.donnees_json).get("archivees", 0) if brevo and brevo.donnees_json else 0) if admin else 0,
         "brevo_cle": bool(actus_salveo.cle_brevo()), "erreur_brevo": (brevo.erreur if brevo else "") if admin else "", "maj": maj, "en_lecture": en_lecture, "admin": admin, "jeton": jeton(), "url_site": URL_SITE, "nb_jours": NB_JOURS,
         "lien": str(request.url_for("stats_salveo_publique", valeur=jeton())) if admin else "",
