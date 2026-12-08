@@ -312,9 +312,24 @@ def _allmysms(chemin: str, corps: dict) -> dict:
     if r.status_code != 200:
         raise ErreurSms(f"allmysms a répondu une erreur (code {r.status_code}).")
     try:
-        return r.json()
+        reponse = r.json()
+        if isinstance(reponse, str):                           # JSON encode deux fois
+            reponse = json.loads(reponse)
     except ValueError as erreur:
-        raise ErreurSms("Réponse illisible d'allmysms.") from erreur
+        raise ErreurSms(f"Réponse illisible d'allmysms : « {r.text[:150]} ».") from erreur
+    if isinstance(reponse, list):
+        return {"campaigns": reponse}
+    if not isinstance(reponse, dict):
+        raise ErreurSms(f"Réponse inattendue d'allmysms : « {str(reponse)[:150]} ».")
+    return reponse
+
+
+def _liste_campagnes(page: dict) -> list:
+    """« campaigns » en liste, ou en dictionnaire {id: campagne} ; les elements qui ne sont pas des campagnes sont ignores."""
+    brut = page.get("campaigns") or page.get("campaign") or []
+    if isinstance(brut, dict):
+        brut = [dict(c, id=c.get("id") or cle) for cle, c in brut.items() if isinstance(c, dict)]
+    return [c for c in brut if isinstance(c, dict)] if isinstance(brut, list) else []
 
 
 def _date_sms(valeur):
@@ -328,11 +343,13 @@ def lire_sms(aujourd_hui: date) -> dict:
     """Campagnes SMS envoyees ces 12 derniers mois (tests de l'espace client caches), avec leurs accuses de reception, STOP et clics."""
     corps = {"startDate": (aujourd_hui - timedelta(days=NB_JOURS_BREVO)).isoformat(), "endDate": (aujourd_hui + timedelta(days=1)).isoformat(),
              "status": "sent", "hideTestCampaigns": 1, "limit": 100}
-    campagnes, annonce = [], None
+    campagnes, annonce, forme = [], None, {}
     for decalage in range(0, 300, 100):
         page = _allmysms("campaign/", dict(corps, offset=decalage))
-        annonce = page.get("total") if annonce is None else annonce
-        lot = page.get("campaigns") or []
+        if annonce is None:
+            annonce = page.get("total")
+            forme = {"cles": sorted(page)[:12], "type_campagnes": type(page.get("campaigns")).__name__}
+        lot = _liste_campagnes(page)
         campagnes += lot
         if len(lot) < 100:
             break
@@ -345,6 +362,7 @@ def lire_sms(aujourd_hui: date) -> dict:
     sms = []
     for envoyee, c in lues[:MAX_DETAILS_SMS]:
         d = _allmysms(f"campaign/{quote(str(c['id']), safe='')}", {"deliveryStats": 1}) or c
+        d = d.get("campaign") if isinstance(d.get("campaign"), dict) else d
         n = lambda cle: int(d.get(cle) or 0)
         sms.append({"id": str(c["id"]), "nom": str(d.get("name") or c.get("name") or "").strip(), "message": str(d.get("message") or c.get("message") or "").strip(),
                     "envoye_le": envoyee.isoformat(timespec="minutes"), "contacts": n("nbContacts"), "nb_sms": n("nbSms"), "recus": n("nbDelivered"),
@@ -353,7 +371,7 @@ def lire_sms(aujourd_hui: date) -> dict:
     statuts = {}
     for c in campagnes:
         statuts[str(c.get("status"))] = statuts.get(str(c.get("status")), 0) + 1
-    diag = {"annonce": annonce, "recues": len(campagnes), "datees": len(lues), "statuts": statuts,      # pour Jonathan seulement : aucune donnee personnelle
+    diag = {"forme": forme, "annonce": annonce, "recues": len(campagnes), "datees": len(lues), "statuts": statuts,      # pour Jonathan seulement : aucune donnee personnelle
             "exemple_date": str((campagnes[0].get("sendingDate") or campagnes[0].get("commandDate")) if campagnes else "")[:40]}
     return {"lu_le": aujourd_hui.isoformat(), "sms": sms, "diag": diag}
 
