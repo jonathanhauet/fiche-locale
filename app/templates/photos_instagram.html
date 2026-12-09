@@ -9,16 +9,8 @@
 <p class="pi-alerte">Ce client n'a pas de fiche Google reliée.</p>
 {% else %}
 {% if not compte %}
-<p class="pi-alerte"><strong>Son Instagram n'est pas connecté.</strong> Instagram ne permet pas de lire un compte avec sa seule adresse : le compte doit être connecté à la plateforme
-  (compte professionnel ou créateur).</p>
-{% if lien_client %}
-<div class="pi-alerte">
-  <strong>Sans ses identifiants : envoie-lui ce lien.</strong> Il l'ouvre, se connecte à SON Instagram lui-même (tu ne vois jamais son mot de passe) et le compte est relié à cette fiche ; tu es prévenu.
-  Le lien est valable 14 jours.
-  <input type="text" readonly value="{{ lien_client }}" onclick="this.select()" style="width:100%;margin-top:.4rem;color:#1d2433;background:#fff">
-  <button type="button" class="bouton" style="margin-top:.4rem" onclick="navigator.clipboard.writeText('{{ lien_client }}').then(()=>{this.textContent='Lien copié ✓'})">Copier le lien</button>
-</div>
-{% endif %}
+<p class="pi-alerte"><strong>Son Instagram n'est pas connecté.</strong> Instagram ne permet pas de lire un compte avec sa seule adresse : connecte-le dans
+  <a href="/instagram/comptes">Comptes Instagram</a> (avec les identifiants du client ; compte professionnel ou créateur).</p>
 {% endif %}
 <div class="pi-barre">
   <label class="pi-champ">Compte Instagram
