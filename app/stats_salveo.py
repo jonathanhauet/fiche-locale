@@ -1170,7 +1170,8 @@ def vue_fiche(donnees: dict, du: str = "", au: str = "", comparer: str = "an") -
 MAX_TYPES_DEMANDES = 40
 MAX_CORPS_DEMANDES = 2_000_000
 COLONNES_DEMANDES = 6                             # types montres dans le tableau mois par mois, le reste dans « Autres »
-SCRIPT_DEMANDES = """// Envoie à la page de statistiques de Salvéo le nombre de demandes par jour et par type.
+SCRIPT_DEMANDES = """/** @OnlyCurrentDoc */
+// Envoie à la page de statistiques de Salvéo le nombre de demandes par jour et par type.
 // Seules les colonnes de la date et du type sont lues : aucun nom, téléphone ni e-mail ne quitte ce Google Sheet.
 var ONGLET = "";          // nom de l'onglet des demandes ; vide = le premier onglet
 var COLONNE_DATE = "B";   // lettre de la colonne de la date de la demande
