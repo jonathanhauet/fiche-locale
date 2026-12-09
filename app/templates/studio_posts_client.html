@@ -52,7 +52,7 @@
         <span><strong>{{ r.titre }}</strong><small>{{ r.aide }}</small>{% if r.cle == "avis" %}<small id="sp-avis-dispo"></small>{% endif %}</span></label>
       {% endfor %}
       <p class="sp-info" id="sp-rotation-resume"></p>
-      <p class="sp-info">Avec la rotation, « Mise en page » ne sert pas : les affiches se font toutes seules pour les types qui en ont une, en alternant fond clair et fond couleur. « Images » et « Format » ne valent que pour les types avec photo.</p>
+      <p class="sp-info">Avec la rotation, « Mise en page » ne sert pas : les affiches, les avis et les carrousels sont dessinés en alternant fond clair et fond couleur, pour que le fil reste varié (la suite reprend après le dernier visuel déjà préparé). « Images » et « Format » ne valent que pour les types avec photo.</p>
     </div>
   </fieldset>
   {% endif %}
@@ -104,7 +104,7 @@
     <article class="sp-carte sp-{{ c.etat|lower }}" id="pub-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ c.etat }}" data-affiche='{{ c.affiche|tojson }}'{% if c.peut_linkedin %} data-peut-linkedin{% endif %}{% if c.peut_google %} data-peut-google{% endif %}>
       <div class="sp-visuel">{% if p.photo_url or p.image_url or c.affiche %}<img src="/studio-posts/post/{{ p.id }}/image.jpg?v={{ c.version }}" alt="Image du {{ date_lisible(c.publier_le) }}" loading="lazy">{% else %}<span>Sans image</span>{% endif %}</div>
       <p class="sp-quand">{{ date_lisible(c.publier_le)|capitalize }}</p>
-      <p><span class="sp-badge">{{ c.a_valider_noms ~ " à valider" if c.a_valider else etats[c.etat] }}</span> {% if c.rubrique_titre %}<span class="sp-badge sp-rubrique-badge">{{ c.rubrique_titre }}{% if c.nb_diapos %} · {{ c.nb_diapos }} images{% endif %}</span> {% endif %}<span class="texte-discret">{{ p.sujet }}</span></p>
+      <p><span class="sp-badge">{{ c.a_valider_noms ~ " à valider" if c.a_valider else etats[c.etat] }}</span> {% if c.rubrique_titre %}<span class="sp-badge sp-rubrique-badge">{{ c.rubrique_titre }}{% if c.rubrique_fond %} · {{ c.rubrique_fond }}{% endif %}{% if c.nb_diapos %} · {{ c.nb_diapos }} images{% endif %}</span> {% endif %}<span class="texte-discret">{{ p.sujet }}</span></p>
       {% if c.a_valider %}<p class="sp-demande">Relis le texte {{ c.a_valider_noms }} puis valide-le. {{ "Instagram et Facebook restent programmés" if c.a_valider_noms == "LinkedIn" else "Le reste de la publication reste programmé" }} à l'heure prévue.</p>{% endif %}
       {% if p.demande %}<p class="sp-demande"><strong>Le client demande :</strong> {{ p.demande }}</p>{% endif %}
       {% if c.erreur %}<p class="sp-message">{{ c.erreur }}</p>{% endif %}
@@ -374,8 +374,8 @@
         remplaces += r.remplaces || 0;
       }
       if (rotation) {                                       // les affiches et les carrousels se font une publication a la fois
-        const affiches = details.filter((d) => d.genre === "affiche").map((d) => d.id);
-        if (affiches.length) { const s = await mettreEnAffiche(affiches, "alterner", zone); if (s) souci = s; }
+        const affiches = details.filter((d) => d.genre === "affiche");
+        if (affiches.length) { const s = await mettreEnAffiche(affiches.map((d) => d.id), "alterner", zone, affiches.map((d) => d.ton)); if (s) souci = s; }
         const carrousels = details.filter((d) => d.genre === "carrousel").map((d) => d.id);
         if (carrousels.length) { const s = await creerCarrousels(carrousels, zone); if (s) souci = souci ? souci + " " + s : s; }
         if (remplaces) souci = (souci ? souci + " " : "") + remplaces + " date" + (remplaces > 1 ? "s « avis » ont" : " « avis » a") + " pris un autre type : plus assez d'avis libres.";
@@ -413,11 +413,11 @@
   }
 
   // une affiche par publication, ecrite par l'IA d'apres son texte ; renvoie le message d'un souci, sinon ""
-  async function mettreEnAffiche(ids, choix, zone) {
+  async function mettreEnAffiche(ids, choix, zone, fonds) {
     let faites = 0;
     for (const id of ids) {
       zone.textContent = "Mise en affiche… " + faites + " sur " + ids.length + " (garde cette page ouverte)";
-      const fond = choix === "alterner" ? (faites % 2 ? "plein" : "clair") : choix;
+      const fond = fonds && fonds[faites] ? fonds[faites] : choix === "alterner" ? (faites % 2 ? "plein" : "clair") : choix;
       try { await envoyer("/studio-posts/post/" + id + "/affiche", { fond, rediger: true }); faites += 1; }
       catch (e) { return "Affiches créées : " + faites + " sur " + ids.length + ". " + e.message; }
     }

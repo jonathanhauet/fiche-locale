@@ -86,6 +86,37 @@ def repartir(nb: int, choisies: list) -> list:
     return [cles[i % len(cles)] for i in range(nb)] if cles else []
 
 
+TONS = ("clair", "plein")                     # fond clair / fond a la couleur de la marque : les visuels dessines alternent pour que le fil ne soit jamais « tout rouge »
+NOMS_TONS = {"clair": "fond clair", "plein": "fond couleur"}
+
+
+def a_un_ton(cle: str) -> bool:
+    """Les visuels dessines (affiche, avis, carrousel) ont un fond a harmoniser ; une photo garde la sienne."""
+    return genre(cle) != PHOTO
+
+
+def repartir_tons(rubriques: list, precedent: str = "") -> list:
+    """
+    Un fond par date (« » pour une photo) : les visuels dessines alternent clair / couleur dans l'ordre des dates, et la suite reprend
+    apres le dernier visuel deja prepare (precedent), pour que deux visuels a la suite n'aient jamais le meme fond, meme d'une preparation a l'autre.
+    """
+    suivant = 0 if precedent not in TONS else (TONS.index(precedent) + 1) % len(TONS)
+    sortie = []
+    for cle in rubriques:
+        if a_un_ton(cle):
+            sortie.append(TONS[suivant])
+            suivant = (suivant + 1) % len(TONS)
+        else:
+            sortie.append("")
+    return sortie
+
+
+def ton_de(db: Session, pub_id: int) -> str:
+    r = rubrique_de(db, pub_id)
+    ton = r["donnees"].get("ton") if r else ""
+    return ton if ton in TONS else ""
+
+
 def repli(choisies: list) -> str:
     """Type pris a la place d'un avis quand il n'y en a plus de libre : le premier type coche qui ne demande pas d'avis."""
     return next((r["cle"] for r in RUBRIQUES if r["cle"] in set(choisies) and r["genre"] in (PHOTO, AFFICHE)), "conseil")

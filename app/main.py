@@ -8834,9 +8834,9 @@ app.include_router(publications_serie.creer_routeur(templates, lambda request: u
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: nom_affiche_carrousel(client),
     lambda *args: _image_ia_selon_choix(*args, securite_sans_bibliotheque="defaut"),
     lambda *args: _dessiner_affiche_client(*args), lambda client, texte: _rediger_affiche_client(client, texte),
-    SimpleNamespace(lister_avis=lambda db, client: _lister_avis_rotation(db, client), dessiner_avis=lambda client, avis: _dessiner_avis_client(client, avis),
+    SimpleNamespace(lister_avis=lambda db, client: _lister_avis_rotation(db, client), dessiner_avis=lambda client, avis, fond: _dessiner_avis_client(client, avis, fond),
                     rediger_carrousel=lambda client, texte, quand: _rediger_carrousel_client(client, texte, quand),
-                    dessiner_carrousel=lambda client, slides: _dessiner_carrousel_client(client, slides))))
+                    dessiner_carrousel=lambda client, slides, fond: _dessiner_carrousel_client(client, slides, fond))))
 # Mois de posts Google par espace : charte et banque d'images de l'espace, brouillons relus sur une page, programmes d'un coup sur toutes les fiches (voir mois_google.py)
 app.include_router(mois_google.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: variables_fiche(client), lambda db, client: _references_fiche_google(db, client), lambda erreur: explication_echec_publication(erreur)))
@@ -14342,9 +14342,9 @@ def _lister_avis_rotation(db: Session, client) -> list:
             for a in google_reviews.lister_avis_complet_client(identifiants, client)]
 
 
-def _dessiner_avis_client(client, avis: dict) -> bytes:
-    """Visuel d'un avis (portrait 4:5) aux couleurs, polices, logo et decor de la charte du client, en JPEG."""
-    dessiner, _auteur, _note, _texte = _preparer_visuel_avis(client, {"texte": avis["texte"], "auteur": avis["auteur"], "note": avis["note"]})
+def _dessiner_avis_client(client, avis: dict, fond: str = "plein") -> bytes:
+    """Visuel d'un avis (portrait 4:5) aux couleurs, polices, logo et decor de la charte du client, en JPEG ; fond : « clair » ou « plein » (couleur de la marque)."""
+    dessiner, _auteur, _note, _texte = _preparer_visuel_avis(client, {"texte": avis["texte"], "auteur": avis["auteur"], "note": avis["note"], "layout": fond})
 
     def encoder():
         tampon = io.BytesIO()
@@ -14360,14 +14360,14 @@ def _rediger_carrousel_client(client, texte: str, quand) -> dict:
     return _slides_valides(slides)
 
 
-def _dessiner_carrousel_client(client, slides: dict) -> list:
-    """Les images (JPEG, 1080x1350) d'un carrousel, avec la charte du client."""
+def _dessiner_carrousel_client(client, slides: dict, fond: str = "plein") -> list:
+    """Les images (JPEG, 1080x1350) d'un carrousel, avec la charte du client ; fond : « clair » ou « plein » (couleur de la marque)."""
     slides = _slides_valides(slides)
     couleur, secondaires = _couleurs_demandees({}, client)
 
     def fabriquer():
         images = carrousel_visuel.construire_carrousel(
-            slides, "plein", couleur, nom_affiche_carrousel(client), _image_depuis_url_publique(client.logo_url), None, secondaires, _decor_demande({}, client), client.id,
+            slides, fond if fond in carrousel_visuel.LAYOUTS else "plein", couleur, nom_affiche_carrousel(client), _image_depuis_url_publique(client.logo_url), None, secondaires, _decor_demande({}, client), client.id,
             _logo_position_demandee({}, client), _logo_style_demandee({}, client), _logo_couleur_fond_demandee({}, client), [])
         sorties = []
         for image in images:

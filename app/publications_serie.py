@@ -767,6 +767,16 @@ def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: 
     return resultat
 
 
+def dernier_ton(db: Session, client_id: int, avant: datetime) -> str:
+    """Fond du dernier visuel dessine (affiche, avis, carrousel) de la serie avant cette date : la rotation reprend l'alternance apres lui."""
+    for pub in db.query(PublicationSerie).filter(PublicationSerie.client_id == client_id, PublicationSerie.publier_le <= avant).order_by(PublicationSerie.publier_le.desc()).limit(30):
+        affiche = affiche_de(db, pub.id)
+        ton = (affiche or {}).get("fond") or rot.ton_de(db, pub.id)
+        if ton in rot.TONS:
+            return ton
+    return ""
+
+
 def photos_pour(db: Session, client, publications: list) -> list:
     """Une vraie photo par publication, sans reprendre celles des publications recentes tant qu'il en reste."""
     photos = [p for p in stories.photos_disponibles(db, client) if p["source"] != "Post publié"]
@@ -826,7 +836,7 @@ def autres_programmees(db: Session, client, suivis: set) -> list:
 
 def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, contexte_ia, resoudre_clients, nom_affiche, generer_image_ia,
                   dessiner_affiche, rediger_affiche, outils_rotation=None) -> APIRouter:
-    """outils_rotation : lister_avis(db, client), dessiner_avis(client, avis) -> JPEG, rediger_carrousel(client, texte, date) -> slides, dessiner_carrousel(client, slides) -> [JPEG]."""
+    """outils_rotation : lister_avis(db, client), dessiner_avis(client, avis, fond) -> JPEG, rediger_carrousel(client, texte, date) -> slides, dessiner_carrousel(client, slides, fond) -> [JPEG]."""
     global DESSINER_AFFICHE
     DESSINER_AFFICHE = dessiner_affiche
     routeur = APIRouter(prefix="/studio-posts")
@@ -928,6 +938,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 "autre": False, "pub": pub, "etat": etat, "publier_le": pub.publier_le, "reseaux": liste_reseaux(pub), "mots": mots_a_risque(pub, affiche),
                 "affiche": affiche, "rubrique": sa_rubrique["rubrique"] if sa_rubrique else "", "rubrique_titre": rot.titre(sa_rubrique["rubrique"]) if sa_rubrique else "",
                 "nb_diapos": len(rot.urls_carrousel(db, pub.id)),
+                "rubrique_fond": rot.NOMS_TONS.get((affiche or {}).get("fond") or rot.ton_de(db, pub.id), "") if sa_rubrique else "",
                 "erreur": " ".join(f"{NOMS[r]} : {l.erreur}" for r, l in lignes.items() if l.etat == "ECHEC" and l.erreur),
                 "format": format_de(db, pub.id),
                 "version": hashlib.md5(f"{pub.image_url or pub.photo_url or ''}{format_de(db, pub.id)}{affiche}".encode()).hexdigest()[:10],
@@ -1011,6 +1022,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                         avis_choisis[i] = libres.pop(0)
                     else:                                    # plus d'avis libre : cette date prend un autre type coche
                         rubriques[i], remplaces = rot.repli(rubriques), remplaces + 1
+        tons = rot.repartir_tons(rubriques, dernier_ton(db, client.id, dates[0])) if rubriques else []
         angles = [rot.angle(r, avis_choisis.get(i)) for i, r in enumerate(rubriques)] if rubriques else None
         try:
             redigees = rediger(nom_affiche(client), contexte_ia(client), dates, str(corps.get("consignes") or "").strip()[:2000], deja,
@@ -1027,7 +1039,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                         photos[k] = photo
                 for k, i in enumerate(rangs):                # le visuel d'un avis est dessine tout de suite (aux couleurs et polices de la charte)
                     if rubriques[i] == "avis":
-                        photos[k] = ovh_upload.envoyer_octets(outils_rotation.dessiner_avis(client, avis_choisis[i]), f"serie-avis-{client.id}-{secrets.token_hex(5)}.jpg")
+                        photos[k] = ovh_upload.envoyer_octets(outils_rotation.dessiner_avis(client, avis_choisis[i], tons[i]), f"serie-avis-{client.id}-{secrets.token_hex(5)}.jpg")
             else:
                 photos = photos_pour(db, client, redigees) if images == "photos" else [""] * len(redigees)
         except Exception as e:
@@ -1048,12 +1060,12 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         details = []
         if rubriques:
             for k, pub in enumerate(nouvelles):
-                i, donnees = rangs[k], {}
+                i, donnees = rangs[k], ({"ton": tons[rangs[k]]} if tons[rangs[k]] else {})
                 if rubriques[i] == "avis":
                     a = avis_choisis[i]
-                    donnees = {"review_id": a["review_id"], "auteur": a["auteur"], "note": a["note"], "texte": a["texte"], "client_id": client.id}
+                    donnees.update({"review_id": a["review_id"], "auteur": a["auteur"], "note": a["note"], "texte": a["texte"], "client_id": client.id})
                 rot.noter_rubrique(db, pub.id, rubriques[i], donnees)
-                details.append({"id": pub.id, "rubrique": rubriques[i], "genre": rot.genre(rubriques[i])})
+                details.append({"id": pub.id, "rubrique": rubriques[i], "genre": rot.genre(rubriques[i]), "ton": tons[i]})
         db.commit()
         return {"ok": True, "ids": [p.id for p in nouvelles], "sans_photo": sum(1 for p in nouvelles if not p.photo_url), "rubriques": details, "remplaces": remplaces}
 
@@ -1086,7 +1098,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return refus("Écris d'abord le texte de la publication.")
         try:
             slides = outils_rotation.rediger_carrousel(client, f"{pub.sujet or ''}. {pub.texte or ''}".strip(" ."), pub.publier_le)
-            images = outils_rotation.dessiner_carrousel(client, slides)
+            ton = rot.ton_de(db, pub.id) or rot.repartir_tons(["carrousel"], dernier_ton(db, client.id, pub.publier_le))[0]      # le fond prevu, sinon l'inverse du visuel d'avant
+            images = outils_rotation.dessiner_carrousel(client, slides, ton)
             if len(images) < 2:
                 raise ErreurSerie("Le carrousel a besoin d'au moins deux images.")
             lot = secrets.token_hex(4)
@@ -1096,7 +1109,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return refus(f"Le carrousel n'a pas pu être créé : {str(e)[:200]}", 502)
         anciennes = rot.urls_carrousel(db, pub.id)
         pub.photo_url = urls[0]
-        rot.noter_rubrique(db, pub.id, "carrousel", {"urls": urls})
+        rot.noter_rubrique(db, pub.id, "carrousel", {"urls": urls, "ton": ton})
         db.commit()
         for adresse in anciennes:
             stories._supprimer_en_ligne(adresse)
