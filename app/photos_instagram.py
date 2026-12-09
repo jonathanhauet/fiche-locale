@@ -29,6 +29,8 @@ from .instagram_oauth import URL_GRAPH
 
 journal = logging.getLogger("photos_instagram")
 
+URL_GRAPH_FACEBOOK = "https://graph.facebook.com/v23.0"
+MAX_PAGES_ESSAYEES = 5                      # Pages Facebook essayees pour lire un compte non connecte
 MAX_PHOTOS_INSTAGRAM = 150                  # les plus recentes
 MAX_PAGES_FICHE = 10                        # pages de 100 photos
 MAX_PAR_ENVOI = 30
@@ -73,16 +75,95 @@ def lire_publications(jeton: str, identifiant: str) -> tuple:
             journal.warning("Lecture Instagram refusee (%s) : %s", reponse.status_code, reponse.text[:300])
             raise ErreurInstagram("Instagram refuse la lecture : reconnecte ce compte (Comptes Instagram), puis relance.")
         donnees = reponse.json()
-        for media in donnees.get("data", []):
-            elements = (media.get("children") or {}).get("data") or [media]
-            for element in elements:
-                if element.get("media_type") == "VIDEO":
-                    videos += 1
-                elif element.get("media_url"):
-                    photos.append({"id": str(element.get("id")), "url": element["media_url"], "date": media.get("timestamp", "")[:10],
-                                   "texte": " ".join((media.get("caption") or "").split())[:300], "lien": media.get("permalink", "")})
+        videos += _extraire_photos(donnees.get("data", []), photos)
         adresse, parametres = (donnees.get("paging") or {}).get("next"), None
     return photos[:MAX_PHOTOS_INSTAGRAM], videos
+
+
+def _extraire_photos(medias: list, photos: list) -> int:
+    """Ajoute les photos de ces publications (une par image d'un carrousel) a `photos` ; renvoie le nombre de videos laissees."""
+    videos = 0
+    for media in medias:
+        elements = (media.get("children") or {}).get("data") or [media]
+        for element in elements:
+            if element.get("media_type") == "VIDEO":
+                videos += 1
+            elif element.get("media_url"):
+                photos.append({"id": str(element.get("id")), "url": element["media_url"], "date": (media.get("timestamp") or "")[:10],
+                               "texte": " ".join((media.get("caption") or "").split())[:300], "lien": media.get("permalink", "")})
+    return videos
+
+
+def _erreur_meta(reponse) -> tuple:
+    """(code, message) d'une reponse d'erreur de Meta."""
+    try:
+        erreur = reponse.json().get("error") or {}
+    except ValueError:
+        erreur = {}
+    return erreur.get("code"), str(erreur.get("message") or reponse.text[:200])
+
+
+def _comptes_pages_facebook(db: Session, client) -> list:
+    """(identifiant Instagram professionnel, jeton de Page) des Pages Facebook deja reliees a la plateforme : celle du client d'abord."""
+    pages, vues = [], set()
+    clients = db.query(models.Client).filter(models.Client.page_id_meta != "", models.Client.token_page_meta != "").order_by(models.Client.id).all()
+    clients.sort(key=lambda c: c.id != client.id)
+    for c in clients:
+        if c.page_id_meta in vues:
+            continue
+        vues.add(c.page_id_meta)
+        pages.append((c.page_id_meta, c.token_page_meta))
+    return pages[:MAX_PAGES_ESSAYEES]
+
+
+def lire_publications_publiques(db: Session, client, nom: str) -> tuple:
+    """
+    Lecture d'un compte Instagram PROFESSIONNEL qui n'est pas connecte a la plateforme, avec l'API officielle « Business Discovery » de Meta : elle se fait
+    depuis un compte professionnel que NOUS gerons deja (une Page Facebook reliee a la plateforme) et ne demande rien au proprietaire du compte lu.
+    Renvoie (photos, videos) comme lire_publications.
+    """
+    derniere = ""
+    for page_id, jeton_page in _comptes_pages_facebook(db, client):
+        try:
+            reponse = requests.get(f"{URL_GRAPH_FACEBOOK}/{page_id}", params={"fields": "instagram_business_account", "access_token": jeton_page}, timeout=30)
+        except requests.RequestException:
+            raise ErreurInstagram("Meta ne répond pas : réessaie dans un instant.")
+        if reponse.status_code != 200:
+            derniere = derniere or _erreur_meta(reponse)[1]
+            continue
+        identifiant = (reponse.json().get("instagram_business_account") or {}).get("id")
+        if not identifiant:
+            continue
+        photos, videos, curseur = [], 0, ""
+        while len(photos) < MAX_PHOTOS_INSTAGRAM:
+            champs = "id,caption,media_type,media_url,permalink,timestamp,children{id,media_type,media_url}"
+            pagination = f".after({curseur})" if curseur else ""
+            try:
+                reponse = requests.get(
+                    f"{URL_GRAPH_FACEBOOK}/{identifiant}",
+                    params={"fields": f"business_discovery.username({nom}){{media.limit(50){pagination}{{{champs}}}}}", "access_token": jeton_page}, timeout=30)
+            except requests.RequestException:
+                raise ErreurInstagram("Meta ne répond pas : réessaie dans un instant.")
+            if reponse.status_code != 200:
+                code, message = _erreur_meta(reponse)
+                journal.warning("Business Discovery refuse (%s) : %s", code, message[:300])
+                if code == 110 or "Cannot find" in message or "not found" in message.lower() or "business or creator" in message.lower():
+                    raise ErreurInstagram(f"Instagram ne permet pas de lire @{nom} : le compte n'existe pas ou n'est pas un compte professionnel ou créateur.")
+                derniere = derniere or message
+                photos, videos = [], 0
+                break
+            medias = ((reponse.json().get("business_discovery") or {}).get("media") or {})
+            videos += _extraire_photos(medias.get("data", []), photos)
+            curseur = ((medias.get("paging") or {}).get("cursors") or {}).get("after") or ""
+            if not medias.get("data") or not curseur or not (medias.get("paging") or {}).get("next"):
+                return photos[:MAX_PHOTOS_INSTAGRAM], videos
+        else:
+            return photos[:MAX_PHOTOS_INSTAGRAM], videos
+        if photos:
+            return photos[:MAX_PHOTOS_INSTAGRAM], videos
+    if derniere:
+        raise ErreurInstagram(f"Meta refuse la lecture sans connexion du compte : {derniere[:220]}")
+    raise ErreurInstagram("Aucune Page Facebook reliée à la plateforme n'a de compte Instagram professionnel : la lecture sans connexion est impossible.")
 
 
 def telecharger(url: str):
@@ -156,8 +237,8 @@ def photos_de_la_fiche(db: Session, client) -> tuple:
     return photos, not jeton
 
 
-def comparer(db: Session, client, jeton: str, identifiant: str) -> dict:
-    publications, videos = lire_publications(jeton, identifiant)
+def comparer(db: Session, client, jeton: str, identifiant: str, nom_public: str = "") -> dict:
+    publications, videos = lire_publications_publiques(db, client, nom_public) if nom_public else lire_publications(jeton, identifiant)
     fiche, complete = photos_de_la_fiche(db, client)
     with ThreadPoolExecutor(max_workers=8) as groupe:
         images_fiche = list(groupe.map(lambda p: telecharger(p["miniature"]), fiche))
@@ -234,12 +315,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, jp
             jeton, identifiant = client.token_instagram, client.instagram_id_meta
         else:
             compte = comptes_connectes(db).get(nom)
-            if not compte:
-                return refus(f"Le compte @{nom} n'est pas connecté à la plateforme. Instagram ne permet pas de lire un compte avec sa seule adresse : "
-                             "connecte-le d'abord (Comptes Instagram, avec les identifiants du client ; compte professionnel ou créateur), puis relance.")
-            jeton, identifiant = compte.access_token, compte.identifiant_instagram
+            jeton, identifiant = (compte.access_token, compte.identifiant_instagram) if compte else ("", "")
         try:
-            return {"compte": nom, **comparer(db, client, jeton, identifiant)}
+            # compte non connecte : lecture publique (Business Discovery), sans rien demander au proprietaire
+            return {"compte": nom, **comparer(db, client, jeton, identifiant, "" if identifiant else nom)}
         except ErreurInstagram as e:
             return refus(str(e), 502)
 
