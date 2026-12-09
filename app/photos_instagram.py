@@ -116,6 +116,23 @@ def _comptes_pages_facebook(db: Session, client) -> list:
     return pages[:MAX_PAGES_ESSAYEES]
 
 
+AUTORISATIONS_DECOUVERTE = ("instagram_basic", "pages_read_engagement", "instagram_manage_insights")
+
+
+def _autorisations_manquantes(db: Session) -> list:
+    """Autorisations de la lecture publique que la connexion Facebook de la plateforme n'a pas (pour dire quoi ajouter dans l'application Meta)."""
+    comptes = db.query(models.CompteMeta).order_by(models.CompteMeta.id).all()
+    accordees = set()
+    try:
+        for compte in comptes[:3]:
+            reponse = requests.get(f"{URL_GRAPH_FACEBOOK}/me/permissions", params={"access_token": compte.access_token}, timeout=20)
+            if reponse.status_code == 200:
+                accordees |= {p.get("permission") for p in reponse.json().get("data", []) if p.get("status") == "granted"}
+    except requests.RequestException:
+        return []
+    return [a for a in AUTORISATIONS_DECOUVERTE if a not in accordees] if accordees else []
+
+
 def lire_publications_publiques(db: Session, client, nom: str) -> tuple:
     """
     Lecture d'un compte Instagram PROFESSIONNEL qui n'est pas connecte a la plateforme, avec l'API officielle « Business Discovery » de Meta : elle se fait
@@ -162,7 +179,9 @@ def lire_publications_publiques(db: Session, client, nom: str) -> tuple:
         if photos:
             return photos[:MAX_PHOTOS_INSTAGRAM], videos
     if derniere:
-        raise ErreurInstagram(f"Meta refuse la lecture sans connexion du compte : {derniere[:220]}")
+        manquantes = _autorisations_manquantes(db)
+        suite = (" Autorisations absentes de la connexion Facebook : " + ", ".join(manquantes) + ".") if manquantes else ""
+        raise ErreurInstagram(f"Meta refuse la lecture sans connexion du compte : {derniere[:220]}.{suite}")
     raise ErreurInstagram("Aucune Page Facebook reliée à la plateforme n'a de compte Instagram professionnel : la lecture sans connexion est impossible.")
 
 
