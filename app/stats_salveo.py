@@ -16,7 +16,9 @@ leur nombre par jour et par type (StatsSalveoDemandes, POST /api/salveo/demandes
 Les chiffres sont gardes en base et relus en arriere-plan au plus toutes les DUREE_CACHE ; une lecture ratee garde les anciens chiffres.
 """
 
+import csv
 import hashlib
+import io
 import hmac
 import json
 import os
@@ -137,6 +139,16 @@ class StatsSalveoDemandes(Base):
     erreur = Column(Text, default="")
     maj_le = Column(DateTime, nullable=True)                   # dernier envoi accepte
     essai_le = Column(DateTime, nullable=True)                 # dernier envoi recu
+
+
+class LienDemandesSalveo(Base):
+    """Lien de publication CSV de l'onglet des totaux du Google Sheet des demandes (une seule ligne). Methode retenue le 09/12/2026 :
+    le script Apps Script est bloque par Google sur le compte de Jonathan (« Cette appli est bloquée »)."""
+
+    __tablename__ = "stats_salveo_demandes_lien"
+
+    id = Column(Integer, primary_key=True)
+    adresse = Column(Text, default="")
 
 
 class PeriodeSalveo(Base):
@@ -514,6 +526,16 @@ def _rafraichir_sms(db: Session, aujourd_hui: date) -> str:
     return _rafraichir_source(db, StatsSalveoSms, lire_sms, bool(identifiants_sms()), aujourd_hui)
 
 
+def lien_demandes(db: Session) -> str:
+    ligne = db.query(LienDemandesSalveo).first()
+    return ligne.adresse if ligne else ""
+
+
+def _rafraichir_demandes(db: Session, aujourd_hui: date) -> str:
+    adresse = lien_demandes(db)
+    return _rafraichir_source(db, StatsSalveoDemandes, lambda jour: lire_demandes_csv(adresse), bool(adresse), aujourd_hui)
+
+
 def _rafraichir_fiche(db: Session, aujourd_hui: date) -> str:
     return _rafraichir_source(db, StatsSalveoFiche, lambda jour: lire_fiche(db, jour), client_salveo(db) is not None, aujourd_hui)
 
@@ -537,6 +559,7 @@ def rafraichir(db: Session, aujourd_hui: date = None) -> str:
             _rafraichir_brevo(db, aujourd_hui or date.today())
             _rafraichir_sms(db, aujourd_hui or date.today())
             _rafraichir_fiche(db, aujourd_hui or date.today())
+            _rafraichir_demandes(db, aujourd_hui or date.today())
             return erreur_google
         finally:
             _en_cours.clear()
@@ -562,7 +585,8 @@ def relancer_si_perime(db: Session) -> bool:
 
     if (not perime(db.query(StatsSalveo).first()) and not (actus_salveo.cle_brevo() and perime(db.query(StatsSalveoBrevo).first()))
             and not (identifiants_sms() and perime(db.query(StatsSalveoSms).first()))
-            and not (client_salveo(db) is not None and perime(db.query(StatsSalveoFiche).first()))):
+            and not (client_salveo(db) is not None and perime(db.query(StatsSalveoFiche).first()))
+            and not (lien_demandes(db) and perime(db.query(StatsSalveoDemandes).first()))):
         return False
     _en_cours.set()
     threading.Thread(target=_rafraichir_silencieux, daemon=True).start()
@@ -1267,6 +1291,79 @@ def nettoyer_demandes(corps: dict, maintenant: datetime = None) -> dict:
             "sans_date": entier(corps.get("sans_date")) + hors, "onglet": str(corps.get("onglet") or "")[:100]}
 
 
+FORMULE_DEMANDES = """=QUERY('Demandes'!B:I; "select B, I, count(B) where B is not null group by B, I"; 1)"""
+REGEX_LIEN_PUBLIE = re.compile(r"^https://docs\.google\.com/spreadsheets/d/e/[A-Za-z0-9_-]+/pub\?[^\s<>\"']*$")
+
+
+def verifier_lien_demandes(adresse: str) -> str:
+    """Lien « Publier sur le Web » au format CSV, remis en forme ; leve ValueError avec une phrase claire sinon."""
+    adresse = (adresse or "").strip()
+    if not REGEX_LIEN_PUBLIE.match(adresse):
+        raise ValueError("Ce n'est pas un lien « Publier sur le Web » de Google Sheets (il commence par https://docs.google.com/spreadsheets/d/e/).")
+    if "output=csv" not in adresse:
+        raise ValueError("Le lien doit être au format CSV : dans « Publier sur le Web », choisis « Valeurs séparées par des virgules (.csv) ».")
+    if "gid=" not in adresse:
+        raise ValueError("Le lien publie tout le document : dans « Publier sur le Web », choisis seulement l'onglet des totaux (jamais « Document entier »).")
+    return adresse
+
+
+def _date_cellule(texte: str):
+    texte = (texte or "").strip()
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})", texte)
+    try:
+        if m:
+            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", texte)
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+    except ValueError:
+        return None
+
+
+def demandes_depuis_csv(texte: str, maintenant: datetime = None) -> dict:
+    """Totaux publies (date, type, nombre) -> memes donnees que nettoyer_demandes. Refuse un onglet qui contient autre chose que des totaux."""
+    lignes = [l for l in csv.reader(io.StringIO(texte)) if any(c.strip() for c in l)]
+    if any(c.lstrip().startswith("<") for c in (lignes[0] if lignes else [])):
+        raise ValueError("Le lien ne renvoie pas un tableau CSV : vérifie qu'il est toujours publié.")
+    jours, sans_date, total = {}, 0, 0
+    for i, ligne in enumerate(lignes):
+        cellules = [c.strip() for c in ligne]
+        while cellules and not cellules[-1]:
+            cellules.pop()
+        if len(cellules) > 3 or any("@" in c for c in cellules):
+            raise ValueError("L'onglet publié contient plus que les totaux (date, type, nombre) : publie seulement l'onglet des totaux, "
+                             "et arrête la publication de tout autre onglet. Rien n'a été gardé.")
+        jour = _date_cellule(cellules[0] if cellules else "")
+        if not jour:
+            if i > 0:
+                sans_date += 1
+            continue
+        typ = cellules[1] if len(cellules) > 1 else ""
+        brut = cellules[2].replace("\u202f", "").replace("\xa0", "").replace(" ", "") if len(cellules) > 2 else "1"
+        try:
+            n = int(float(brut.replace(",", "."))) if brut else 1
+        except ValueError:
+            n = 1
+        if n <= 0:
+            continue
+        jours.setdefault(jour.isoformat(), {}).setdefault(typ, 0)
+        jours[jour.isoformat()][typ] += n
+        total += n
+    if not jours:
+        raise ValueError("L'onglet publié ne contient aucune date lisible : vérifie la formule (date, type, nombre).")
+    return nettoyer_demandes({"jours": jours, "lignes": total, "sans_date": sans_date, "onglet": "onglet publié"}, maintenant)
+
+
+def lire_demandes_csv(adresse: str) -> dict:
+    try:
+        reponse = requests.get(adresse, timeout=30)
+    except requests.RequestException as erreur:
+        raise ValueError(f"Google Sheets ne répond pas ({erreur.__class__.__name__}).")
+    if reponse.status_code != 200:
+        raise ValueError(f"Google Sheets refuse le lien (code {reponse.status_code}) : la publication a peut-être été arrêtée.")
+    reponse.encoding = "utf-8"
+    return demandes_depuis_csv(reponse.text)
+
+
 def vue_demandes(donnees: dict, du: str = "", au: str = "", comparer: str = "an") -> dict:
     """Section « Demandes reçues » : meme periode que le haut de la page, comparee comme lui ; mois par mois sur 13 mois."""
     jours = (donnees or {}).get("jours") or {}
@@ -1445,9 +1542,9 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
         "comparaisons": COMPARAISONS, "comparer_choisi": comparer_choisi,
         "dm": vue_demandes(demandes_d, v.get("du", ""), v.get("au", ""), comparer_choisi),
         "demandes_etat": ({"recu_le": _date_heure(demandes.maj_le), "lignes": demandes_d.get("lignes", 0), "sans_date": demandes_d.get("sans_date", 0),
-                           "onglet": demandes_d.get("onglet", ""), "erreur": demandes.erreur, "ancien": bool(demandes.maj_le and datetime.utcnow() - demandes.maj_le > timedelta(days=2))}
+                           "onglet": demandes_d.get("onglet", ""), "erreur": demandes.erreur, "lien": lien_demandes(db), "ancien": bool(demandes.maj_le and datetime.utcnow() - demandes.maj_le > timedelta(days=2))}
                           if demandes else None) if admin else None,
-        "script_demandes": script_demandes(str(request.url_for("recevoir_demandes_salveo"))) if admin else "",
+        "lien_demandes": lien_demandes(db) if admin else "", "formule_demandes": FORMULE_DEMANDES,
         "fiche_reliee": client_fiche.nom if client_fiche else "", "erreur_fiche": (fiche.erreur if fiche else "") if admin else "",
         "erreur_mots": fiche_d.get("erreur_mots", "") if admin else "", "periodes": PERIODES, "alerte_periode": alerte_periode, "b": vue_brevo(brevo_d), "s": vue_sms(sms_d), "sms_cle": bool(identifiants_sms()),
         "erreur_sms": (sms.erreur if sms else "") if admin else "",
@@ -1523,6 +1620,29 @@ async def recevoir_demandes(request: Request, db: Session = Depends(obtenir_sess
     db.commit()
     return JSONResponse({"ok": True, "jours": len(donnees["jours"]), "demandes": sum(sum(t.values()) for t in donnees["jours"].values()),
                          "types": len({l for t in donnees["jours"].values() for l in t})})
+
+
+@routeur.post("/stats-salveo/demandes-lien")
+async def enregistrer_lien_demandes(request: Request, db: Session = Depends(obtenir_session)):
+    """Jonathan colle le lien CSV de l'onglet des totaux : il est controle, lu tout de suite, puis relu avec le reste de la page."""
+    if not request.session.get("user_id"):
+        return RedirectResponse("/connexion", status_code=303)
+    formulaire = await request.form()
+    try:
+        adresse = verifier_lien_demandes(str(formulaire.get("adresse", "")))
+        donnees = lire_demandes_csv(adresse)
+    except ValueError as erreur:
+        request.session["stats_salveo_message"] = f"Demandes : {erreur}"[:400]
+        return RedirectResponse("/stats-salveo#reglage-demandes", status_code=303)
+    lien = db.query(LienDemandesSalveo).first() or LienDemandesSalveo()
+    lien.adresse = adresse
+    ligne = db.query(StatsSalveoDemandes).first() or StatsSalveoDemandes()
+    ligne.donnees_json, ligne.maj_le, ligne.essai_le, ligne.erreur = json.dumps(donnees, ensure_ascii=False), datetime.utcnow(), datetime.utcnow(), ""
+    db.add_all([lien, ligne])
+    db.commit()
+    nb = sum(sum(t.values()) for t in donnees["jours"].values())
+    request.session["stats_salveo_message"] = f"Demandes : lien enregistré, {nombre(nb)} demandes lues. La page les relit toute seule avec le reste."
+    return RedirectResponse("/stats-salveo#demandes", status_code=303)
 
 
 @routeur.get("/stats-salveo", response_class=HTMLResponse)
