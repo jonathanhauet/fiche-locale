@@ -9,6 +9,10 @@ habituelles (PostMetaProgramme, PostInstagramProgramme, PostLinkedInProgramme) :
 suivi. S'il demande une modification, la publication est mise en pause (etat EN_PAUSE, que le planificateur ignore) jusqu'a ce que Jonathan la reprogramme.
 La page montre aussi les publications programmees depuis le composeur multi-reseaux, pour tout voir d'un coup.
 
+Rotation (09/12/2026, voir serie_rotation) : Jonathan coche les types de publication a faire alterner (conseil, service en affiche, avis client, carrousel...) ;
+chaque date recoit un type, l'IA ecrit chaque texte selon son type, l'avis est un vrai avis de la fiche (jamais deux fois le meme), le carrousel est dessine
+a part (route /post/{id}/carrousel) et ses images partent ensemble sur Instagram et Facebook (les autres reseaux recoivent la premiere).
+
 « Affiche de marque » (04/12/2026) : au lieu de la photo seule, l'image peut etre mise en page comme une publicite (voir affiche_visuel) ; la photo,
 s'il y en a une, en occupe le haut.
 """
@@ -27,7 +31,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session, relationship
 
-from . import affiche_visuel, claude_generation, meta_publish, models, ovh_upload, photos_posts, stories
+from . import affiche_visuel, claude_generation, meta_publish, models, ovh_upload, photos_posts, serie_rotation as rot, stories
 from .database import Base, obtenir_session
 from .texte_google import LONGUEUR_MAX as MAX_GOOGLE, contient_contact, nettoyer_texte_google
 
@@ -490,7 +494,8 @@ def _nouvelle_ligne(db: Session, client, pub, reseau: str, octets: bytes, etat: 
     if reseau == "linkedin":
         ligne = models.PostLinkedInProgramme(compte_linkedin_id=client.compte_linkedin_id, image_donnees=octets or None, **commun)
     else:
-        ligne = MODELES[reseau](client_id=client.id, image_url=meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else []), **commun)
+        images = rot.urls_carrousel(db, pub.id) or ([pub.image_url] if pub.image_url else [])
+        ligne = MODELES[reseau](client_id=client.id, image_url=meta_publish.champ_depuis_urls(images), **commun)
     db.add(ligne)
     db.flush()
     setattr(pub, CHAMPS_ID[reseau], ligne.id)
@@ -540,6 +545,7 @@ def programmer(db: Session, client, pub, forcer: bool = False) -> None:
     for reseau in reseaux:
         _nouvelle_ligne(db, client, pub, reseau, octets)
     pub.etat, pub.demande = PROGRAMMEE, ""
+    rot.enregistrer_avis(db, client.id, pub.id)
     db.commit()
 
 
@@ -606,8 +612,14 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
         pub.texte = champs["texte_linkedin"]
     if champs.get("texte_google") and set(reseaux) == {"google"}:        # idem pour une publication Google seule
         pub.texte = champs["texte_google"]
+    anciennes_diapos = []
+    if rot.urls_carrousel(db, pub.id) and (("photo_url" in champs and champs["photo_url"] != ancienne_photo) or affiche_de(db, pub.id) != ancienne_affiche):
+        anciennes_diapos = rot.retirer_carrousel(db, pub.id)           # une autre image choisie : ce n'est plus un carrousel
+    carrousel_garde = bool(rot.urls_carrousel(db, pub.id))
     if not lignes:
         db.commit()
+        for adresse in anciennes_diapos:
+            stories._supprimer_en_ligne(adresse)
         return
     if not reseaux:
         raise ErreurSerie("Garde au moins un réseau, ou supprime la publication.")
@@ -622,7 +634,7 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
         raise ErreurSerie(f"{_enumerer(absents)} : compte non connecté pour ce client.")
     affiche = affiche_de(db, pub.id)
     nouvelle_image = bool(("photo_url" in champs and champs["photo_url"] != ancienne_photo) or affiche != ancienne_affiche
-                          or ((pub.photo_url or affiche) and format_de(db, pub.id) != ancien_format))
+                          or ((pub.photo_url or affiche) and not carrousel_garde and format_de(db, pub.id) != ancien_format))
     octets = b""
     if nouvelle_image:
         pub.image_url, octets = heberger(db, client, pub)
@@ -655,6 +667,8 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
     db.commit()
     if nouvelle_image and ancienne_image:
         stories._supprimer_en_ligne(ancienne_image)
+    for adresse in anciennes_diapos:
+        stories._supprimer_en_ligne(adresse)
 
 
 def supprimer(db: Session, pub) -> None:
@@ -665,12 +679,19 @@ def supprimer(db: Session, pub) -> None:
         if ligne.etat != "PUBLIE":
             _retirer(db, ligne)
     image = pub.image_url
+    if partie:                                                       # deja parti : l'avis reste dans l'historique, les images restent en ligne
+        db.query(rot.RubriquePublicationSerie).filter_by(publication_id=pub.id).delete()
+        diapos = []
+    else:
+        diapos = rot.oublier(db, pub.client_id, pub.id)
     db.query(FormatPublicationSerie).filter_by(publication_id=pub.id).delete()
     db.query(AffichePublicationSerie).filter_by(publication_id=pub.id).delete()
     db.delete(pub)
     db.commit()
     if image and not partie:
         stories._supprimer_en_ligne(image)
+    for adresse in diapos:
+        stories._supprimer_en_ligne(adresse)
 
 
 # ------------------------------------------------------------------ redaction
@@ -686,17 +707,22 @@ def _propre(texte, maximum: int = MAX_TEXTE) -> str:
 
 
 def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: list, hashtags: str, adapter: bool,
-            reseaux: list = META, voix: dict = None) -> list:
-    """[{"sujet", "texte", "texte_facebook", "texte_linkedin", "texte_google", "date"}] dans l'ordre des dates. voix : « qui parle sur chaque reseau » (charte)."""
+            reseaux: list = META, voix: dict = None, angles: list = None) -> list:
+    """
+    [{"sujet", "texte", "texte_facebook", "texte_linkedin", "texte_google", "date"}] dans l'ordre des dates. voix : « qui parle sur chaque reseau » (charte).
+    angles : un type de publication (consigne) par date, pour la rotation ; "" = au choix de l'IA.
+    """
     meta, linkedin, google = [r for r in META if r in reseaux], "linkedin" in reseaux, "google" in reseaux
     bloc_voix = claude_generation.formater_bloc_voix_reseaux(voix, list(reseaux), nom)
-    liste = "\n".join(f"{k}. {stories.date_lisible(d)} {d.year}" for k, d in enumerate(dates, 1))
+    liste = "\n".join(f"{k}. {stories.date_lisible(d)} {d.year}" + (f" — TYPE DE PUBLICATION : {angles[k - 1]}" if angles and angles[k - 1] else "")
+                      for k, d in enumerate(dates, 1))
     prompt = (
         f"Tu es community manager. Tu rédiges les publications {_enumerer([NOMS[r] for r in reseaux])} de l'entreprise « {nom} », chacune accompagnée d'une photo.\n\n"
         f"INFORMATIONS SUR L'ENTREPRISE (seule source autorisée) :\n{(contexte or '(aucune information)')[:MAX_CONTEXTE]}\n\n"
         + (f"CONSIGNES POUR CETTE PÉRIODE (prioritaires, les faits qu'elles donnent sont vrais) :\n{consignes}\n\n" if consignes else "")
         + f"SUJETS DÉJÀ TRAITÉS (ne pas répéter) : {'; '.join(deja_traites[:60]) or '(aucun)'}\n\n"
-        f"PUBLICATIONS À ÉCRIRE :\n{liste}\n\n"
+        + ("Quand un TYPE DE PUBLICATION est indiqué pour une date, le sujet, le ton et la forme de son texte le respectent.\n\n" if angles else "")
+        + f"PUBLICATIONS À ÉCRIRE :\n{liste}\n\n"
         "Pour chaque publication, renvoie son numéro et :\n"
         "- sujet : 3 à 8 mots qui résument ce dont elle parle ;\n"
         + ("- instagram : la légende, 300 à 700 caractères, première ligne qui donne envie de lire, paragraphes courts séparés par une ligne vide, "
@@ -715,7 +741,7 @@ def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: 
         "- N'invente rien : aucun prix, date, horaire, chiffre, offre, lieu, service ou témoignage absent des informations et des consignes.\n"
         "- Un sujet différent à chaque publication. Rien de hors saison par rapport à sa date.\n"
         "- Même à la première personne : aucune anecdote, rencontre ou expérience vécue qui ne figure pas dans les informations.\n"
-        "- Ne décris pas la photo (tu ne la vois pas) et ne cite aucun avis entre guillemets.\n"
+        "- Ne décris pas la photo (tu ne la vois pas) et ne cite aucun avis entre guillemets, sauf l'avis fourni dans le type d'une publication (mot pour mot).\n"
         "- Français simple et naturel. Pas de « Découvrez », « Boostez », « Plongez », ni tiret cadratin.\n"
         "- Jamais « certifié », « agréé », « officiel », « label », « garanti », de superlatif ni de promesse absolue.\n\n"
         + claude_generation.consigne_annees(min(dates).date())
@@ -799,7 +825,8 @@ def autres_programmees(db: Session, client, suivis: set) -> list:
 # ------------------------------------------------------------------ routes
 
 def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, contexte_ia, resoudre_clients, nom_affiche, generer_image_ia,
-                  dessiner_affiche, rediger_affiche) -> APIRouter:
+                  dessiner_affiche, rediger_affiche, outils_rotation=None) -> APIRouter:
+    """outils_rotation : lister_avis(db, client), dessiner_avis(client, avis) -> JPEG, rediger_carrousel(client, texte, date) -> slides, dessiner_carrousel(client, slides) -> [JPEG]."""
     global DESSINER_AFFICHE
     DESSINER_AFFICHE = dessiner_affiche
     routeur = APIRouter(prefix="/studio-posts")
@@ -890,6 +917,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             if etat == PUBLIEE and pub.publier_le < limite:
                 continue
             affiche = affiche_de(db, pub.id)
+            sa_rubrique = rot.rubrique_de(db, pub.id)
             en_pause = [l for l in lignes.values() if l.etat in ("EN_PAUSE", "ECHEC")]
             peut = {r: etat != PUBLIEE and r not in liste_reseaux(pub) and pub.publier_le > stories.maintenant_local() for r in AJOUTABLES}
             cartes.append({
@@ -898,7 +926,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 "peut_linkedin": peut["linkedin"], "peut_google": peut["google"],
                 "contact_google": "google" in liste_reseaux(pub) and contient_contact(pub.texte_google),
                 "autre": False, "pub": pub, "etat": etat, "publier_le": pub.publier_le, "reseaux": liste_reseaux(pub), "mots": mots_a_risque(pub, affiche),
-                "affiche": affiche,
+                "affiche": affiche, "rubrique": sa_rubrique["rubrique"] if sa_rubrique else "", "rubrique_titre": rot.titre(sa_rubrique["rubrique"]) if sa_rubrique else "",
+                "nb_diapos": len(rot.urls_carrousel(db, pub.id)),
                 "erreur": " ".join(f"{NOMS[r]} : {l.erreur}" for r, l in lignes.items() if l.etat == "ECHEC" and l.erreur),
                 "format": format_de(db, pub.id),
                 "version": hashlib.md5(f"{pub.image_url or pub.photo_url or ''}{format_de(db, pub.id)}{affiche}".encode()).hexdigest()[:10],
@@ -929,6 +958,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             "linkedin_alerte": alerte,
             "linkedin_expiree": bool(expire and expire <= stories.maintenant_local()), "max_linkedin": MAX_LINKEDIN,
             "nb_serie": sum(1 for c in cartes if not c["autre"] and c["etat"] != PUBLIEE),
+            "rubriques": rot.RUBRIQUES, "rotation_possible": outils_rotation is not None,
             "noms": NOMS, "formats": FORMATS, "etats": NOMS_ETATS, "fonds": affiche_visuel.FONDS, "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_texte": MAX_TEXTE,
         })
 
@@ -938,9 +968,15 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if erreur:
             return erreur
         try:
-            dates = sorted(datetime.strptime(str(d)[:16], "%Y-%m-%dT%H:%M") for d in corps.get("dates") or [])
+            brutes = [datetime.strptime(str(d)[:16], "%Y-%m-%dT%H:%M") for d in corps.get("dates") or []]
         except ValueError:
             return refus("Dates invalides.")
+        demandees = corps.get("rubriques")
+        if demandees is not None and (outils_rotation is None or not isinstance(demandees, list) or len(demandees) != len(brutes) or any(r not in rot.PAR_CLE for r in demandees)):
+            return refus("Rotation invalide : recharge la page.")
+        ordre = sorted(range(len(brutes)), key=lambda i: brutes[i])
+        dates = [brutes[i] for i in ordre]
+        rubriques = [demandees[i] for i in ordre] if demandees is not None else None
         reseaux = [r for r in RESEAUX if r in (corps.get("reseaux") or [])]
         images = str(corps.get("images") or "photos")
         if not dates or len(dates) > MAX_PAR_APPEL or images not in ("photos", "ia", "aucune"):
@@ -962,12 +998,38 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         deja = [p.sujet for p in db.query(PublicationSerie).filter_by(client_id=client_id).order_by(PublicationSerie.id.desc()).limit(60) if p.sujet]
         for reseau in RESEAUX:
             deja += [" ".join((l.texte or "").split())[:80] for l in lignes_en_file(db, client, reseau).order_by(MODELES[reseau].id.desc()).limit(12)]
+        avis_choisis, remplaces = {}, 0
+        if rubriques and "avis" in rubriques:                # les avis les plus recents encore libres, un par date « avis » (jamais deux fois le meme)
+            try:
+                libres = rot.choisir_avis(db, client.id, outils_rotation.lister_avis(db, client), rubriques.count("avis"))
+            except Exception as e:
+                journal.warning("Avis de %s : %s", client.nom, e)
+                return refus(f"Impossible de lire les avis de la fiche Google : {e}", 502)
+            for i, r in enumerate(rubriques):
+                if r == "avis":
+                    if libres:
+                        avis_choisis[i] = libres.pop(0)
+                    else:                                    # plus d'avis libre : cette date prend un autre type coche
+                        rubriques[i], remplaces = rot.repli(rubriques), remplaces + 1
+        angles = [rot.angle(r, avis_choisis.get(i)) for i, r in enumerate(rubriques)] if rubriques else None
         try:
             redigees = rediger(nom_affiche(client), contexte_ia(client), dates, str(corps.get("consignes") or "").strip()[:2000], deja,
-                               (client.hashtags_fixes or "").strip(), adapter, reseaux, claude_generation.lire_voix_reseaux(client.voix_reseaux))
+                               (client.hashtags_fixes or "").strip(), adapter, reseaux, claude_generation.lire_voix_reseaux(client.voix_reseaux), angles)
             if not redigees:
                 raise ErreurSerie("L'IA n'a rien proposé : réessaie.")
-            photos = photos_pour(db, client, redigees) if images == "photos" else [""] * len(redigees)
+            rangs = {d: i for i, d in enumerate(dates)}
+            rangs = [rangs[p["date"]] for p in redigees]     # rang de chaque publication redigee parmi les dates demandees
+            if rubriques:
+                photos = [""] * len(redigees)
+                a_photo = [k for k, i in enumerate(rangs) if rot.genre(rubriques[i]) == rot.PHOTO]
+                if images == "photos" and a_photo:
+                    for k, photo in zip(a_photo, photos_pour(db, client, [redigees[k] for k in a_photo])):
+                        photos[k] = photo
+                for k, i in enumerate(rangs):                # le visuel d'un avis est dessine tout de suite (aux couleurs et polices de la charte)
+                    if rubriques[i] == "avis":
+                        photos[k] = ovh_upload.envoyer_octets(outils_rotation.dessiner_avis(client, avis_choisis[i]), f"serie-avis-{client.id}-{secrets.token_hex(5)}.jpg")
+            else:
+                photos = photos_pour(db, client, redigees) if images == "photos" else [""] * len(redigees)
         except Exception as e:
             journal.warning("Preparation des publications de %s : %s", client.nom, e)
             return refus(f"Impossible de préparer les publications : {e}", 502)
@@ -980,10 +1042,65 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         db.add_all(nouvelles)
         db.flush()
         format_voulu = str(corps.get("format") or "")
-        for pub in nouvelles:
-            noter_format(db, pub.id, format_voulu if format_voulu in FORMATS else "")
+        for k, pub in enumerate(nouvelles):                  # le format choisi ne vaut que pour les photos : affiches, avis et carrousels ont le leur
+            photo_seule = not rubriques or rot.genre(rubriques[rangs[k]]) == rot.PHOTO
+            noter_format(db, pub.id, format_voulu if photo_seule and format_voulu in FORMATS else "")
+        details = []
+        if rubriques:
+            for k, pub in enumerate(nouvelles):
+                i, donnees = rangs[k], {}
+                if rubriques[i] == "avis":
+                    a = avis_choisis[i]
+                    donnees = {"review_id": a["review_id"], "auteur": a["auteur"], "note": a["note"], "texte": a["texte"], "client_id": client.id}
+                rot.noter_rubrique(db, pub.id, rubriques[i], donnees)
+                details.append({"id": pub.id, "rubrique": rubriques[i], "genre": rot.genre(rubriques[i])})
         db.commit()
-        return {"ok": True, "ids": [p.id for p in nouvelles], "sans_photo": sum(1 for p in nouvelles if not p.photo_url)}
+        return {"ok": True, "ids": [p.id for p in nouvelles], "sans_photo": sum(1 for p in nouvelles if not p.photo_url), "rubriques": details, "remplaces": remplaces}
+
+    @routeur.get("/{client_id:int}/avis-disponibles")
+    def avis_disponibles(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        """Nombre d'avis de la fiche Google encore libres pour la rotation (4 et 5 etoiles avec commentaire, jamais mis en avant)."""
+        client, erreur = client_ou_erreur(request, db, client_id)
+        if erreur:
+            return erreur
+        if outils_rotation is None or not (client.account_id and client.location_id and client.compte_google_id):
+            return {"nombre": 0, "raison": "Les avis viennent de la fiche Google du client : aucune fiche n'est reliée."}
+        try:
+            libres = rot.choisir_avis(db, client.id, outils_rotation.lister_avis(db, client), 100000)
+        except Exception as e:
+            journal.warning("Avis disponibles de %s : %s", client.nom, e)
+            return {"nombre": 0, "raison": "Les avis n'ont pas pu être lus pour le moment."}
+        return {"nombre": len(libres)}
+
+    @routeur.post("/post/{pub_id:int}/carrousel")
+    def route_carrousel(pub_id: int, request: Request, db: Session = Depends(obtenir_session)):
+        """Cree (ou refait) le carrousel d'une publication a relire : l'IA ecrit les diapositives d'apres son texte, elles sont dessinees aux couleurs de la charte."""
+        pub, client, erreur = pub_ou_erreur(request, db, pub_id)
+        if erreur:
+            return erreur
+        if outils_rotation is None:
+            return refus("Les carrousels ne sont pas disponibles ici.")
+        if pub.etat != BROUILLON:
+            return refus("Le carrousel se crée sur une publication à relire, pas sur une publication déjà programmée.")
+        if not (pub.texte or pub.sujet or "").strip():
+            return refus("Écris d'abord le texte de la publication.")
+        try:
+            slides = outils_rotation.rediger_carrousel(client, f"{pub.sujet or ''}. {pub.texte or ''}".strip(" ."), pub.publier_le)
+            images = outils_rotation.dessiner_carrousel(client, slides)
+            if len(images) < 2:
+                raise ErreurSerie("Le carrousel a besoin d'au moins deux images.")
+            lot = secrets.token_hex(4)
+            urls = [ovh_upload.envoyer_octets(octets, f"serie-carrousel-{client.id}-{pub.id}-{lot}-{k}.jpg") for k, octets in enumerate(images[:10], 1)]
+        except Exception as e:
+            journal.warning("Carrousel de la publication %s : %s", pub.id, e)
+            return refus(f"Le carrousel n'a pas pu être créé : {str(e)[:200]}", 502)
+        anciennes = rot.urls_carrousel(db, pub.id)
+        pub.photo_url = urls[0]
+        rot.noter_rubrique(db, pub.id, "carrousel", {"urls": urls})
+        db.commit()
+        for adresse in anciennes:
+            stories._supprimer_en_ligne(adresse)
+        return {"ok": True, "images": len(urls)}
 
     @routeur.get("/post/{pub_id:int}/image.jpg")
     def image(pub_id: int, request: Request, db: Session = Depends(obtenir_session)):

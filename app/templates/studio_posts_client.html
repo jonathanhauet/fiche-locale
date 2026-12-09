@@ -41,6 +41,21 @@
   </div>
   {% else %}<p class="texte-discret">Google : aucune fiche n'est reliée à ce client.</p>{% endif %}
   <p class="texte-discret">{% if connectes.linkedin %}LinkedIn : publié sur le profil de {{ profil_linkedin }}, avec son propre texte{% if linkedin_expire %} (connexion valable jusqu'au {{ linkedin_expire }}){% endif %}.{% else %}LinkedIn : pour l'ajouter ici, relie d'abord un <a href="/linkedin/comptes">profil LinkedIn</a> à ce client.{% endif %}</p>
+  {% if rotation_possible %}
+  <fieldset class="sp-choix sp-rotation" id="sp-rotation">
+    <legend>Alterner les types de publication</legend>
+    <label class="sp-case"><input type="checkbox" id="sp-rotation-active"> <strong>Utiliser la rotation</strong> : chaque date reçoit l'un des types cochés, dans l'ordre de la liste, en boucle.</label>
+    <div id="sp-rotation-liste" hidden>
+      <p class="sp-info"><button type="button" class="sp-lien-bouton" id="sp-rot-tout">Tout cocher</button> · <button type="button" class="sp-lien-bouton" id="sp-rot-rien">Tout décocher</button></p>
+      {% for r in rubriques %}
+      <label class="sp-rubrique"><input type="checkbox" name="sp-rubrique" value="{{ r.cle }}" {% if r.cle in ("conseil", "service", "avis", "carrousel") %}checked{% endif %}>
+        <span><strong>{{ r.titre }}</strong><small>{{ r.aide }}</small>{% if r.cle == "avis" %}<small id="sp-avis-dispo"></small>{% endif %}</span></label>
+      {% endfor %}
+      <p class="sp-info" id="sp-rotation-resume"></p>
+      <p class="sp-info">Avec la rotation, « Mise en page » ne sert pas : les affiches se font toutes seules pour les types qui en ont une, en alternant fond clair et fond couleur. « Images » et « Format » ne valent que pour les types avec photo.</p>
+    </div>
+  </fieldset>
+  {% endif %}
   <div class="sp-formulaire">
     <label>Texte Instagram / Facebook <select id="sp-adapter"><option value="">Le même sur les deux réseaux</option><option value="1">Adapté à chaque réseau</option></select></label>
     <label>Images <select id="sp-images"><option value="photos">Photos du client</option><option value="ia">Images créées par l'IA</option><option value="aucune">Sans image, je les choisis après</option></select></label>
@@ -89,7 +104,7 @@
     <article class="sp-carte sp-{{ c.etat|lower }}" id="pub-{{ p.id }}" data-id="{{ p.id }}" data-etat="{{ c.etat }}" data-affiche='{{ c.affiche|tojson }}'{% if c.peut_linkedin %} data-peut-linkedin{% endif %}{% if c.peut_google %} data-peut-google{% endif %}>
       <div class="sp-visuel">{% if p.photo_url or p.image_url or c.affiche %}<img src="/studio-posts/post/{{ p.id }}/image.jpg?v={{ c.version }}" alt="Image du {{ date_lisible(c.publier_le) }}" loading="lazy">{% else %}<span>Sans image</span>{% endif %}</div>
       <p class="sp-quand">{{ date_lisible(c.publier_le)|capitalize }}</p>
-      <p><span class="sp-badge">{{ c.a_valider_noms ~ " à valider" if c.a_valider else etats[c.etat] }}</span> <span class="texte-discret">{{ p.sujet }}</span></p>
+      <p><span class="sp-badge">{{ c.a_valider_noms ~ " à valider" if c.a_valider else etats[c.etat] }}</span> {% if c.rubrique_titre %}<span class="sp-badge sp-rubrique-badge">{{ c.rubrique_titre }}{% if c.nb_diapos %} · {{ c.nb_diapos }} images{% endif %}</span> {% endif %}<span class="texte-discret">{{ p.sujet }}</span></p>
       {% if c.a_valider %}<p class="sp-demande">Relis le texte {{ c.a_valider_noms }} puis valide-le. {{ "Instagram et Facebook restent programmés" if c.a_valider_noms == "LinkedIn" else "Le reste de la publication reste programmé" }} à l'heure prévue.</p>{% endif %}
       {% if p.demande %}<p class="sp-demande"><strong>Le client demande :</strong> {{ p.demande }}</p>{% endif %}
       {% if c.erreur %}<p class="sp-message">{{ c.erreur }}</p>{% endif %}
@@ -115,6 +130,7 @@
       <div class="sp-actions">
         {% if c.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if c.etat == "BROUILLON" else "✅ Valider " ~ c.a_valider_noms if c.a_valider else "Reprogrammer" }}</button>{% endif %}
         {% if c.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
+        {% if c.rubrique == "carrousel" and c.etat == "BROUILLON" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="carrousel">🎠 {{ "Refaire le carrousel" if c.nb_diapos else "Créer le carrousel" }}</button>{% endif %}
         <button type="button" class="bouton-secondaire bouton-mini" data-action="affiche">🪧 Affiche de marque</button>
         <button type="button" class="bouton-secondaire bouton-mini" data-action="photos">🖼️ Changer la photo</button>
         <button type="button" class="bouton-secondaire bouton-mini" data-action="image-ia">✨ Image IA</button>
@@ -206,6 +222,13 @@
   .sp-visuel{aspect-ratio:1;border-radius:8px;overflow:hidden;background:rgba(127,127,127,.18);display:flex;align-items:center;justify-content:center;color:var(--texte-discret)}
   .sp-visuel img{width:100%;height:100%;object-fit:contain;display:block}
   .sp-quand{font-weight:700}
+  .sp-rotation{max-width:46rem}
+  .sp-rubrique{display:flex;gap:.6rem;align-items:flex-start;margin:.35rem 0;padding:.55rem .7rem;border:1px solid #d6dbe6;border-radius:8px;background:#fff;color:#1d2433;cursor:pointer}
+  .sp-rubrique input{width:auto;margin:.25rem 0 0}
+  .sp-rubrique span{display:flex;flex-direction:column;gap:.1rem}
+  .sp-rubrique small{color:#4b5568;font-size:.82rem;font-weight:400}
+  .sp-lien-bouton{border:0;background:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit}
+  .sp-rubrique-badge{background:#e0e7ff !important;color:#312e81 !important}
   .sp-badge{display:inline-block;padding:.1rem .55rem;border-radius:99px;font-size:.78rem;font-weight:700;background:#e5e7eb;color:#1f2937}
   .sp-programmee .sp-badge,.sp-autre .sp-badge{background:#d1fae5;color:#065f46}
   .sp-carte.sp-en_pause{border-color:#d97706}
@@ -273,12 +296,43 @@
     }
     return dates;
   }
+  const rotationActive = () => !!el("sp-rotation-active") && el("sp-rotation-active").checked;
+  const rotationChoisie = () => rotationActive() ? tous("[name=sp-rubrique]:checked").map((c) => c.value) : null;
+  let avisLibres = null;
+  async function chargerAvis() {
+    const zone = el("sp-avis-dispo");
+    if (!zone || avisLibres !== null) return;
+    avisLibres = -1;
+    zone.textContent = "Lecture des avis de la fiche…";
+    try {
+      const d = await (await fetch(base + "/avis-disponibles")).json();
+      avisLibres = d.nombre || 0;
+      zone.textContent = d.raison || (avisLibres + " avis récent" + (avisLibres > 1 ? "s" : "") + " encore libre" + (avisLibres > 1 ? "s" : "") + " (4 ou 5 étoiles, jamais mis en avant).");
+    } catch (e) { zone.textContent = "Les avis n'ont pas pu être lus pour le moment."; }
+    compter();
+  }
+  function resumeRotation(cles, n) {
+    const nb = {};
+    for (let i = 0; i < n; i++) nb[cles[i % cles.length]] = (nb[cles[i % cles.length]] || 0) + 1;
+    const titre = (cle) => tous("[name=sp-rubrique]").find((c) => c.value === cle).closest("label").querySelector("strong").textContent;
+    let texte = n + " publications : " + cles.filter((c) => nb[c]).map((c) => nb[c] + " × " + titre(c).toLowerCase()).join(", ") + ".";
+    if (nb.avis && avisLibres !== null && avisLibres >= 0 && nb.avis > avisLibres) texte += " Il n'y a que " + avisLibres + " avis libre" + (avisLibres > 1 ? "s" : "") + " : les autres dates prendront un autre type.";
+    return texte;
+  }
   const preparer = el("sp-preparer");
   function compter() {
     const n = datesChoisies().length;
     preparer.disabled = !n || n > MAX_PUBLICATIONS;
     preparer.textContent = !n ? "Choisis au moins un jour" : n > MAX_PUBLICATIONS ? n + " publications : " + MAX_PUBLICATIONS + " au plus à la fois" : "✨ Préparer " + n + " publication" + (n > 1 ? "s" : "");
     el("sp-sans-personne-ligne").hidden = el("sp-images").value !== "ia";
+    if (el("sp-rotation-active")) {
+      const actif = rotationActive(), cles = rotationChoisie() || [];
+      el("sp-rotation-liste").hidden = !actif;
+      el("sp-affiche").closest("label").hidden = actif;
+      el("sp-rotation-resume").textContent = actif && cles.length && n ? resumeRotation(cles, n) : "";
+      if (actif && !cles.length) { preparer.disabled = true; preparer.textContent = "Coche au moins un type de publication"; }
+      if (actif) chargerAvis();
+    }
     const google = document.querySelector("[name=sp-reseau][value=google]"), ligne = el("sp-google-ligne");
     if (ligne) {
       ligne.hidden = !google.checked;
@@ -286,7 +340,11 @@
     }
   }
   ["sp-depart", "sp-duree", "sp-heure", "sp-images"].forEach((id) => el(id).addEventListener("change", compter));
-  tous("[name=sp-jour], [name=sp-reseau]").forEach((c) => c.addEventListener("change", compter));
+  tous("[name=sp-jour], [name=sp-reseau], [name=sp-rubrique], #sp-rotation-active").forEach((c) => c.addEventListener("change", compter));
+  if (el("sp-rot-tout")) {
+    el("sp-rot-tout").addEventListener("click", () => { tous("[name=sp-rubrique]").forEach((c) => { c.checked = true; }); compter(); });
+    el("sp-rot-rien").addEventListener("click", () => { tous("[name=sp-rubrique]").forEach((c) => { c.checked = false; }); compter(); });
+  }
   if (el("sp-bouton")) el("sp-bouton").addEventListener("change", compter);
   compter();
 
@@ -298,27 +356,41 @@
       reglages.bouton_google = el("sp-bouton").value;
       reglages.url_google = ["", "CALL"].includes(reglages.bouton_google) ? "" : el("sp-url").value.trim();
     }
-    const miseEnPage = el("sp-affiche").value;
+    const rotation = rotationChoisie();
+    const miseEnPage = rotation ? "" : el("sp-affiche").value;
     const sansPersonne = el("sp-sans-personne").checked;
     preparer.disabled = true;
-    const ids = [];
-    let souci = "";
+    const ids = [], details = [];
+    let souci = "", remplaces = 0;
+    const lot = rotation ? Math.min(3, MAX_PAR_APPEL) : MAX_PAR_APPEL;          // la rotation fait plus de travail par publication (avis, visuels)
     try {
-      for (let i = 0; i < dates.length; i += MAX_PAR_APPEL) {
+      for (let i = 0; i < dates.length; i += lot) {
         zone.textContent = "L'IA écrit les publications… " + i + " sur " + dates.length + " (garde cette page ouverte)";
-        const r = await envoyer(base + "/preparer", { ...reglages, dates: dates.slice(i, i + MAX_PAR_APPEL) });
+        const corps = { ...reglages, dates: dates.slice(i, i + lot) };
+        if (rotation) corps.rubriques = dates.slice(i, i + lot).map((_, k) => rotation[(i + k) % rotation.length]);
+        const r = await envoyer(base + "/preparer", corps);
         ids.push(...r.ids);
+        details.push(...(r.rubriques || []));
+        remplaces += r.remplaces || 0;
+      }
+      if (rotation) {                                       // les affiches et les carrousels se font une publication a la fois
+        const affiches = details.filter((d) => d.genre === "affiche").map((d) => d.id);
+        if (affiches.length) { const s = await mettreEnAffiche(affiches, "alterner", zone); if (s) souci = s; }
+        const carrousels = details.filter((d) => d.genre === "carrousel").map((d) => d.id);
+        if (carrousels.length) { const s = await creerCarrousels(carrousels, zone); if (s) souci = souci ? souci + " " + s : s; }
+        if (remplaces) souci = (souci ? souci + " " : "") + remplaces + " date" + (remplaces > 1 ? "s « avis » ont" : " « avis » a") + " pris un autre type : plus assez d'avis libres.";
       }
       if (miseEnPage) {                                    // avant les images IA : elles sont alors creees en bandeau large
         const souciAffiche = await mettreEnAffiche(ids, miseEnPage, zone);
         if (souciAffiche) souci = souciAffiche;
       }
       if (reglages.images === "ia") {
+        const idsIA = rotation ? details.filter((d) => d.genre === "photo").map((d) => d.id) : ids;
         let faites = 0;
-        for (const id of ids) {
-          zone.textContent = "Création des images… " + faites + " sur " + ids.length + " (garde cette page ouverte)";
+        for (const id of idsIA) {
+          zone.textContent = "Création des images… " + faites + " sur " + idsIA.length + " (garde cette page ouverte)";
           try { await envoyer("/studio-posts/post/" + id + "/image-ia", { sans_personne: sansPersonne }); faites += 1; }
-          catch (e) { souci = "Images créées : " + faites + " sur " + ids.length + ". " + e.message; break; }
+          catch (e) { souci = "Images créées : " + faites + " sur " + idsIA.length + ". " + e.message; break; }
         }
       }
     } catch (e) {
@@ -328,6 +400,17 @@
     garder(souci ? { preparer: souci } : {});
     recharger("publications");
   });
+
+  // un carrousel par publication (diapositives ecrites par l'IA d'apres son texte, dessinees aux couleurs du client) ; renvoie le message d'un souci, sinon ""
+  async function creerCarrousels(ids, zone) {
+    let faites = 0, dernier = "";
+    for (const id of ids) {
+      zone.textContent = "Création des carrousels… " + faites + " sur " + ids.length + " (garde cette page ouverte)";
+      try { await envoyer("/studio-posts/post/" + id + "/carrousel", {}); faites += 1; }
+      catch (e) { dernier = e.message; }
+    }
+    return faites < ids.length ? "Carrousels créés : " + faites + " sur " + ids.length + ". " + dernier + " Le bouton « Créer le carrousel » de la carte permet de réessayer." : "";
+  }
 
   // une affiche par publication, ecrite par l'IA d'apres son texte ; renvoie le message d'un souci, sinon ""
   async function mettreEnAffiche(ids, choix, zone) {

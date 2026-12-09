@@ -8833,7 +8833,10 @@ app.include_router(stories.creer_routeur(templates, lambda request: utilisateur_
 app.include_router(publications_serie.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id), lambda client: nom_affiche_carrousel(client),
     lambda *args: _image_ia_selon_choix(*args, securite_sans_bibliotheque="defaut"),
-    lambda *args: _dessiner_affiche_client(*args), lambda client, texte: _rediger_affiche_client(client, texte)))
+    lambda *args: _dessiner_affiche_client(*args), lambda client, texte: _rediger_affiche_client(client, texte),
+    SimpleNamespace(lister_avis=lambda db, client: _lister_avis_rotation(db, client), dessiner_avis=lambda client, avis: _dessiner_avis_client(client, avis),
+                    rediger_carrousel=lambda client, texte, quand: _rediger_carrousel_client(client, texte, quand),
+                    dessiner_carrousel=lambda client, slides: _dessiner_carrousel_client(client, slides))))
 # Mois de posts Google par espace : charte et banque d'images de l'espace, brouillons relus sur une page, programmes d'un coup sur toutes les fiches (voir mois_google.py)
 app.include_router(mois_google.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: variables_fiche(client), lambda db, client: _references_fiche_google(db, client), lambda erreur: explication_echec_publication(erreur)))
@@ -14324,6 +14327,54 @@ def _dessiner_affiche_client(client, affiche: dict, photo: bytes, format_voulu: 
         tampon = io.BytesIO()
         image.save(tampon, "JPEG", quality=92, subsampling=0)
         return tampon.getvalue()
+
+    return _avec_polices_client(client, fabriquer)()
+
+
+def _lister_avis_rotation(db: Session, client) -> list:
+    """Avis de la fiche Google du client pour la rotation de « Programmer une periode » (le tri, les 4-5 etoiles et l'historique sont faits par serie_rotation)."""
+    if not (client.account_id and client.location_id and client.compte_google_id):
+        raise RuntimeError("aucune fiche Google n'est reliée à ce client")
+    identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+    if not identifiants:
+        raise RuntimeError("compte Google à reconnecter (Comptes Google)")
+    return [{"review_id": a["review_id"], "auteur": _nom_court_avis(a["auteur"]), "note": a["note"], "texte": (a["commentaire"] or "").strip(), "date": (a["date_avis"] or "")[:19]}
+            for a in google_reviews.lister_avis_complet_client(identifiants, client)]
+
+
+def _dessiner_avis_client(client, avis: dict) -> bytes:
+    """Visuel d'un avis (portrait 4:5) aux couleurs, polices, logo et decor de la charte du client, en JPEG."""
+    dessiner, _auteur, _note, _texte = _preparer_visuel_avis(client, {"texte": avis["texte"], "auteur": avis["auteur"], "note": avis["note"]})
+
+    def encoder():
+        tampon = io.BytesIO()
+        dessiner().save(tampon, format="JPEG", quality=92, subsampling=0)
+        return tampon.getvalue()
+
+    return _avec_polices_client(client, encoder)()
+
+
+def _rediger_carrousel_client(client, texte: str, quand) -> dict:
+    """Diapositives d'un carrousel d'apres le texte de la publication (voir claude_generation.generer_carrousel)."""
+    slides = claude_generation.generer_carrousel(texte, _contexte_ia_client(client), 4, date_publication=quand.date() if hasattr(quand, "date") else quand)
+    return _slides_valides(slides)
+
+
+def _dessiner_carrousel_client(client, slides: dict) -> list:
+    """Les images (JPEG, 1080x1350) d'un carrousel, avec la charte du client."""
+    slides = _slides_valides(slides)
+    couleur, secondaires = _couleurs_demandees({}, client)
+
+    def fabriquer():
+        images = carrousel_visuel.construire_carrousel(
+            slides, "plein", couleur, nom_affiche_carrousel(client), _image_depuis_url_publique(client.logo_url), None, secondaires, _decor_demande({}, client), client.id,
+            _logo_position_demandee({}, client), _logo_style_demandee({}, client), _logo_couleur_fond_demandee({}, client), [])
+        sorties = []
+        for image in images:
+            tampon = io.BytesIO()
+            image.save(tampon, format="JPEG", quality=92, subsampling=0)
+            sorties.append(tampon.getvalue())
+        return sorties
 
     return _avec_polices_client(client, fabriquer)()
 
