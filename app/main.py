@@ -17330,6 +17330,64 @@ def instagram_connecter(request: Request):
     return RedirectResponse(instagram_oauth.construire_url_autorisation(redirect_uri, state))
 
 
+def _lier_compte_instagram_au_client(client, compte) -> None:
+    client.compte_instagram_id = compte.id
+    client.instagram_id_meta = compte.identifiant_instagram
+    client.instagram_nom_meta = compte.libelle
+    client.token_instagram = compte.access_token
+
+
+def _page_instagram_client(request: Request, **contexte):
+    statut = contexte.pop("statut", 200)
+    return templates.TemplateResponse(request, "instagram_client.html", contexte, status_code=statut)
+
+
+@app.get("/connexion-instagram/{jeton}", response_class=HTMLResponse)
+def instagram_client_page(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
+    """Page publique (lien signe a envoyer au client) : le client connecte lui-meme son compte Instagram professionnel, sans donner son mot de passe."""
+    client = db.get(models.Client, instagram_oauth.lire_jeton_client(jeton, CLE_SESSION) or 0)
+    if not client:
+        return _page_instagram_client(request, erreur="Ce lien n'est plus valable. Demandez-en un nouveau à Jonathan.", statut=404)
+    return _page_instagram_client(request, client=client, jeton=jeton)
+
+
+@app.get("/connexion-instagram/{jeton}/demarrer")
+def instagram_client_demarrer(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
+    client = db.get(models.Client, instagram_oauth.lire_jeton_client(jeton, CLE_SESSION) or 0)
+    if not client:
+        return _page_instagram_client(request, erreur="Ce lien n'est plus valable. Demandez-en un nouveau à Jonathan.", statut=404)
+    state = uuid.uuid4().hex
+    request.session["instagram_oauth_state"] = state
+    request.session["instagram_client_id"] = client.id
+    request.session.pop("instagram_demo", None)
+    return RedirectResponse(instagram_oauth.construire_url_autorisation(str(request.url_for("instagram_callback")), state))
+
+
+def _fin_connexion_instagram_client(request: Request, db: Session, client_id: int):
+    """Retour d'Instagram apres la connexion faite par le client lui-meme : le compte est relie a SA fiche, Jonathan est prevenu."""
+    client = db.get(models.Client, client_id)
+    if not client:
+        return _page_instagram_client(request, erreur="Ce lien n'est plus valable. Demandez-en un nouveau à Jonathan.", statut=404)
+    if request.query_params.get("error"):
+        return _page_instagram_client(request, erreur="La connexion a été annulée : rien n'a été enregistré. Vous pouvez recommencer avec le même lien.", statut=400)
+    if not request.session.get("instagram_oauth_state") or request.query_params.get("state") != request.session.get("instagram_oauth_state"):
+        return _page_instagram_client(request, erreur="La connexion a expiré. Rouvrez le lien reçu de Jonathan et recommencez.", statut=400)
+    code = request.query_params.get("code")
+    if not code:
+        return _page_instagram_client(request, erreur="La connexion n'a pas abouti. Rouvrez le lien et recommencez.", statut=400)
+    try:
+        access_token, identifiant_instagram = instagram_oauth.echanger_code(code, str(request.url_for("instagram_callback")))
+        compte = instagram_oauth.enregistrer_compte(db, access_token, identifiant_instagram)
+    except Exception:
+        return _page_instagram_client(
+            request, erreur="Instagram n'a pas accepté la connexion. Le compte doit être un compte professionnel ou créateur. Prévenez Jonathan.", statut=400)
+    _lier_compte_instagram_au_client(client, compte)
+    db.commit()
+    request.session.pop("instagram_oauth_state", None)
+    notifications.notifier("Instagram connecté", f"{client.nom} a connecté son compte @{compte.libelle}.")
+    return _page_instagram_client(request, client=client, fait=compte.libelle)
+
+
 @app.get("/demo-meta", response_class=HTMLResponse)
 def demo_meta(request: Request):
     """
@@ -17353,6 +17411,9 @@ def demo_meta_instagram_connecter(request: Request):
 @app.get("/instagram/callback", name="instagram_callback")
 def instagram_callback(request: Request, db: Session = Depends(obtenir_session)):
     mode_demo = bool(request.session.pop("instagram_demo", None))
+    id_client_lien = request.session.pop("instagram_client_id", None)
+    if id_client_lien and not mode_demo:
+        return _fin_connexion_instagram_client(request, db, id_client_lien)
 
     if not mode_demo:
         redirection = rediriger_si_non_connecte(request)

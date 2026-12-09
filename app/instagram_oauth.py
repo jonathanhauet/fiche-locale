@@ -18,9 +18,26 @@ from datetime import datetime, timedelta
 
 import requests
 from dotenv import load_dotenv
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 from . import models
+
+# Lien a envoyer au client pour qu'il connecte LUI-MEME son Instagram (sans donner ses identifiants) : l'identifiant du client est signe avec la cle
+# secrete de l'application, le lien expire seul. Rien n'est stocke en base.
+DUREE_LIEN_CLIENT = 14 * 24 * 3600
+
+
+def fabriquer_jeton_client(client_id: int, cle: str) -> str:
+    return URLSafeTimedSerializer(cle, salt="instagram-client").dumps(int(client_id))
+
+
+def lire_jeton_client(jeton: str, cle: str):
+    """Identifiant du client, ou None si le lien est faux, modifie ou expire."""
+    try:
+        return int(URLSafeTimedSerializer(cle, salt="instagram-client").loads(jeton, max_age=DUREE_LIEN_CLIENT))
+    except (BadSignature, ValueError, TypeError):
+        return None
 
 VERSION_API = "v23.0"
 URL_DIALOGUE = "https://www.instagram.com/oauth/authorize"

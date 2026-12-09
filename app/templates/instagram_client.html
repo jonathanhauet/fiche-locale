@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titre %}Connecter votre Instagram{% endblock %}
+{% block tete_supplementaire %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block corps %}
+<div class="page-connexion">
+  <div class="carte-connexion carte-texte-legal">
+    <div class="marque marque-connexion">
+      <span class="marque-icone">FL</span>
+      <span class="marque-texte">Fiche Locale</span>
+    </div>
+    {% if erreur %}
+    <h1>Connexion Instagram</h1>
+    <p class="message-erreur">{{ erreur }}</p>
+    {% elif fait %}
+    <h1>Merci, c'est connecté</h1>
+    <p>Le compte Instagram <strong>@{{ fait }}</strong> est relié à <strong>{{ client.nom }}</strong>. Vous pouvez fermer cette page.</p>
+    <p class="texte-discret">Vous pouvez retirer cet accès à tout moment depuis les réglages de votre compte Instagram (Applications et sites web).</p>
+    {% else %}
+    <h1>Connecter l'Instagram de {{ client.nom }}</h1>
+    <p>Jonathan Hauët, qui s'occupe de votre présence en ligne, a besoin de lire les photos de votre compte Instagram pour proposer celles à ajouter sur votre fiche Google.</p>
+    <ul>
+      <li>Vous vous connectez directement sur Instagram : <strong>votre mot de passe n'est jamais communiqué</strong>.</li>
+      <li>Le compte doit être un compte <strong>professionnel ou créateur</strong>.</li>
+      <li>Rien n'est publié sur votre compte sans votre accord. Vous pouvez retirer l'accès quand vous voulez.</li>
+    </ul>
+    <a class="bouton" href="/connexion-instagram/{{ jeton }}/demarrer">Connecter mon compte Instagram</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

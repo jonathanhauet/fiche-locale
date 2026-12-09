@@ -12,6 +12,7 @@ cadre. Proche = « sur la fiche » ; assez proche = « ressemble » (la photo de
 import base64
 import io
 import logging
+import os
 import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -23,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
-from . import claude_generation, google_business, google_oauth, models, ovh_upload, stories
+from . import claude_generation, google_business, google_oauth, instagram_oauth, models, ovh_upload, stories
 from .database import obtenir_session
 from .instagram_oauth import URL_GRAPH
 
@@ -193,6 +194,16 @@ def adresse_instagram_valide(url: str) -> bool:
     return analyse.scheme == "https" and (analyse.hostname or "").endswith(HOTES_INSTAGRAM)
 
 
+def lien_pour_client(request: Request, client) -> str:
+    """Lien public (valable 14 jours) que le client ouvre pour connecter lui-meme son Instagram."""
+    cle = os.getenv("SECRET_KEY") or ""
+    if not cle:
+        return ""
+    protocole = request.headers.get("x-forwarded-proto") or request.url.scheme
+    hote = request.headers.get("host") or request.url.netloc
+    return f"{protocole}://{hote}/connexion-instagram/{instagram_oauth.fabriquer_jeton_client(client.id, cle)}"
+
+
 def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, jpeg_normalise, proposer_legendes) -> APIRouter:
     routeur = APIRouter(prefix="/clients/{client_id:int}/photos-instagram")
 
@@ -219,6 +230,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, jp
             return HTMLResponse("Client introuvable.", status_code=404)
         return templates.TemplateResponse(request, "photos_instagram.html", {
             "client": client, "compte": compte_du_client(client), "fiche": bool(client.account_id and client.location_id and client.compte_google_id),
+            "lien_client": lien_pour_client(request, client) if not compte_du_client(client) else "",
             "connectes": sorted(comptes_connectes(db)), "max_legende": claude_generation.MAX_LEGENDE_PHOTO,
             "categories": [(c, google_business.LIBELLES_CATEGORIE_PHOTO.get(c, c)) for c in google_business.CATEGORIES_PHOTO]})
 
