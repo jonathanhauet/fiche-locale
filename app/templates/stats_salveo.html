@@ -27,11 +27,13 @@ h3{font-size:15px;color:var(--encre);margin:0 0 6px;letter-spacing:-.005em}
 .menu a{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:10px;color:#dbe9e6;font-weight:500;font-size:14px;text-decoration:none}
 .ico{width:17px;height:17px;flex:0 0 auto}
 .menu a .ico{opacity:.8}.menu a:hover .ico,.menu a.actif .ico{opacity:1}
-.menu a.newsletter .ico{color:#f0c76a;opacity:1}.menu a.sms .ico{color:#9db8f5;opacity:1}
+.menu a.newsletter .ico{color:#f0c76a;opacity:1}.menu a.demande .ico{color:#8fd9c4;opacity:1}.menu a.sms .ico{color:#9db8f5;opacity:1}
 .menu a.actif.newsletter .ico,.menu a.actif.sms .ico{color:#fff}
 .pictos{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;flex:0 0 auto}
 .pictos .ico{width:18px;height:18px}
-.pictos.fiche{background:#e3f1ee;color:var(--menthe)}.pictos.newsletter{background:#fbefd2;color:#7d5a10}.pictos.sms{background:#e3eafa;color:#2c55ad}
+.pictos.fiche{background:#e3f1ee;color:var(--menthe)}.pictos.newsletter{background:#fbefd2;color:#7d5a10}.pictos.sms{background:#e3eafa;color:#2c55ad}.pictos.demande{background:#e2f3ec;color:#1d6b52}
+.script{width:100%;font:12px/1.45 ui-monospace,Consolas,monospace;color:#1f2a28;background:#f6f8f7;border:1px solid #d5dedb;border-radius:8px;padding:10px;margin:8px 0;resize:vertical}
+.etapes{padding-left:20px;margin:8px 0}.etapes li{margin:3px 0}
 h2:has(.pictos)::before{display:none}
 .menu a:hover{background:rgba(255,255,255,.08);color:#fff}
 .menu a.actif{background:var(--menthe);color:#fff;font-weight:600}
@@ -180,6 +182,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
   "calendrier": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   "epingle": '<path d="M12 22s7-6.1 7-12a7 7 0 0 0-14 0c0 5.9 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
   "mail": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  "demande": '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   "sms": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>',
 }[nom]|safe }}</svg>{% endmacro %}
 {% macro evo(e) %}{% if e %}<span class="evo {{ e.lecture }}">{{ e.texte }}</span>{% endif %}{% endmacro %}
@@ -208,6 +211,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       <a href="#mots">{{ ico("livre") }}Mots à connaître</a><a href="#resume">{{ ico("resume") }}Résumé</a><a href="#jours">{{ ico("barres") }}{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] if v else "Jour par jour" }}</a><a href="#recherches">{{ ico("loupe") }}Recherches</a><a href="#progresser">{{ ico("cible") }}Où progresser</a><a href="#pages">{{ ico("page") }}Pages</a>
       <a href="#tendances">{{ ico("tendance") }}Hausses et baisses</a><a href="#questions">{{ ico("question") }}Questions</a><a href="#mois">{{ ico("calendrier") }}Mois par mois</a>
       {% if f %}<span class="groupe">Google Maps</span><a href="#fiche">{{ ico("epingle") }}Fiche Google</a>{% endif %}
+      {% if dm %}<span class="groupe">Contacts</span><a href="#demandes" class="demande">{{ ico("demande") }}Demandes reçues</a>{% endif %}
       {% if b or s %}<span class="groupe">Envois</span>{% endif %}{% if b %}<a href="#newsletters" class="newsletter">{{ ico("mail") }}Newsletters</a>{% endif %}{% if s %}<a href="#sms" class="sms">{{ ico("sms") }}SMS</a>{% endif %}
     </nav>
   </aside>
@@ -225,6 +229,18 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% if erreur_mots %}<p class="petit">Fiche Google : les recherches qui font voir la fiche n'ont pas pu être lues ({{ erreur_mots }}).</p>{% endif %}
       {% if not brevo_cle %}<p class="note">Newsletters : la clé Brevo de Salvéo n'est pas installée (variable SALVEO_BREVO_API_KEY), la partie Newsletters ne s'affiche pas.</p>{% endif %}
       {% if erreur %}<div class="note mal"><strong>Lecture impossible.</strong> {{ erreur }}<br><a class="btn" href="/stats-salveo/connecter">Connecter le compte Google de Salvéo</a></div>{% endif %}
+      {% if demandes_etat and demandes_etat.erreur %}<div class="note mal"><strong>Demandes : le dernier envoi du Google Sheet a été refusé.</strong> {{ demandes_etat.erreur }}</div>{% endif %}
+      {% if demandes_etat and demandes_etat.ancien %}<p class="note">Demandes : le Google Sheet n'a rien envoyé depuis le {{ demandes_etat.recu_le }}. Vérifie le déclencheur du script (Extensions › Apps Script › Déclencheurs).</p>{% endif %}
+      <details class="carte"{% if not demandes_etat %} open{% endif %}><summary><strong>Demandes : brancher le Google Sheet « Demandes Salvéo »</strong>{% if demandes_etat and demandes_etat.recu_le %} · dernier envoi le {{ demandes_etat.recu_le }} ({{ demandes_etat.lignes }} demandes lues dans l'onglet « {{ demandes_etat.onglet }} »{% if demandes_etat.sans_date %}, {{ demandes_etat.sans_date }} ligne{{ "s" if demandes_etat.sans_date > 1 }} sans date lisible{% endif %}){% endif %}</summary>
+        <p class="petit">Un petit script installé dans le Sheet envoie ici, toutes les heures, le nombre de demandes par jour et par type. Il ne lit que deux colonnes, la date et le type : aucun nom, téléphone ni e-mail ne sort du Sheet.</p>
+        <ol class="petit etapes"><li>Ouvre le Sheet, menu <strong>Extensions › Apps Script</strong>.</li><li>Efface ce qui est écrit, colle le script ci-dessous (bouton Copier), puis enregistre (icône disquette).</li>
+          <li>Vérifie les 3 réglages du haut : l'onglet des demandes (vide = le premier onglet), la lettre de la colonne de la date (B) et celle du type (I).</li>
+          <li>En haut, choisis la fonction <strong>installer</strong> et clique <strong>Exécuter</strong>. Google demande l'autorisation : choisis ton compte, puis « Paramètres avancés › Accéder au projet » si Google affiche un avertissement (c'est ton propre script).</li>
+          <li>Recharge cette page : la partie « Demandes reçues » apparaît. Ensuite, tout se met à jour seul toutes les heures.</li></ol>
+        <textarea id="script-demandes" class="script" readonly rows="10" aria-label="Script à coller dans le Google Sheet">{{ script_demandes }}</textarea>
+        <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('script-demandes').value);this.textContent='Copié'">Copier le script</button>
+        <p class="petit">Le script contient une clé propre à cette page : ne le colle que dans le Sheet de Salvéo.</p>
+      </details>
       <div class="carte"><h3>Réglages (visibles par toi seul)</h3>
         <p class="petit">{% if compte %}Compte Google utilisé : {{ compte }}. <a href="/stats-salveo/connecter">Changer de compte</a>{% else %}Pas encore de compte Google propre à Salvéo. <a href="/stats-salveo/connecter">Connecter un compte</a>{% endif %}</p>
         <span class="petit">Lien à donner à Julien : il ouvre la page sans mot de passe.</span>
@@ -232,10 +248,10 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       </div></div>{% endif %}
 
     <div class="entete">
-      <div><h1>Statistiques de Salvéo</h1><p class="sous-titre">Salvéo Forme &amp; Détente · le site dans Google{% if f %}, la fiche Google{% endif %}{% if b %}, les newsletters{% endif %}{% if s %}, les SMS{% endif %}</p></div>
+      <div><h1>Statistiques de Salvéo</h1><p class="sous-titre">Salvéo Forme &amp; Détente · le site dans Google{% if f %}, la fiche Google{% endif %}{% if dm %}, les demandes reçues{% endif %}{% if b %}, les newsletters{% endif %}{% if s %}, les SMS{% endif %}</p></div>
       {% if en_lecture %}<span class="etat lecture">Lecture en cours</span>{% elif maj %}<span class="etat">À jour · {{ maj }}</span>{% endif %}
     </div>
-    <p class="petit">Cette page montre d'abord ce qui se passe quand quelqu'un cherche sur Google et voit, ou visite, le site de Salvéo. Ces chiffres ne comptent pas les visites venues de Facebook, d'Instagram ou des e-mails.{% if f or b or s %} Plus bas, des parties à part montrent {% if f %}la <a href="#fiche">fiche Google</a> (Google Maps){% endif %}{% if f and (b or s) %}, {% endif %}{% if b %}les <a href="#newsletters">newsletters</a> envoyées par e-mail{% endif %}{% if b and s %} et {% endif %}{% if s %}les <a href="#sms">SMS</a>{% endif %}.{% endif %}</p>
+    <p class="petit">Cette page montre d'abord ce qui se passe quand quelqu'un cherche sur Google et voit, ou visite, le site de Salvéo. Ces chiffres ne comptent pas les visites venues de Facebook, d'Instagram ou des e-mails.{% if f or dm or b or s %} Plus bas, des parties à part montrent {% if f %}la <a href="#fiche">fiche Google</a> (Google Maps){% endif %}{% if f and dm %}, {% endif %}{% if dm %}les <a href="#demandes">demandes reçues</a>{% endif %}{% if (f or dm) and (b or s) %}, {% endif %}{% if b %}les <a href="#newsletters">newsletters</a> envoyées par e-mail{% endif %}{% if b and s %} et {% endif %}{% if s %}les <a href="#sms">SMS</a>{% endif %}.{% endif %}</p>
     <div class="carte" id="mots"><h3>4 mots à connaître</h3><dl class="mots">
       <div><dt>Affichage</dt><dd>Le site apparaît dans les résultats de Google. La personne n'a pas forcément cliqué.</dd></div>
       <div><dt>Clic</dt><dd>La personne a cliqué sur le site de Salvéo.</dd></div>
@@ -337,6 +353,17 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% for m in f.mois %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.nom }}{% if m.note %}<span class="sous">{{ m.note }}</span>{% endif %}</span></td><td class="n">{{ m.actions_txt }}</td><td class="n">{% if m.evo %}{{ evo(m.evo) }}{% else %}—{% endif %}</td><td class="n">{{ m.appels_txt }}</td><td class="n facultatif">{{ m.itineraires_txt }}</td><td class="n facultatif">{{ m.site_txt }}</td><td class="n facultatif">{{ m.vues_txt }}</td></tr>{% endfor %}</table></div></div>
     {% endif %}
 
+    {% if dm %}
+    <h2 id="demandes"><span class="pictos demande">{{ ico("demande") }}</span>Demandes reçues</h2>
+    <p class="petit">Les demandes notées dans le tableau de Salvéo (formulaires du site et autres demandes), par type. Du {{ dm.du_txt }} au {{ dm.au_txt }} ({{ dm.nb_txt }} jours), {{ dm.compare_txt }}. Même période que le haut de la page.</p>
+    {% if dm.clair %}<p class="phrase"><strong>En clair :</strong> {{ dm.clair }}</p>{% endif %}
+    <div class="chiffres quatre">{% for t in dm.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
+    <div class="carte"><h3>Les demandes mois par mois</h3>{{ aide("chaque mois, le nombre de demandes de chaque type, comme le récapitulatif du tableau.", "« Sur un an » compare le total avec le même mois de l'année d'avant (un tiret : le tableau ne remonte pas assez loin). Pour le mois en cours, on compare le même nombre de jours." ~ (" « Autres » regroupe les types plus rares : " ~ dm.autres|join(", ") ~ "." if dm.autres else ""), "voir l'effet des saisons, des offres et des envois sur les demandes.", "") }}
+      <div class="defile"><table class="tab"><tr><th>Mois</th><th class="n">Total</th><th class="n">Sur un an</th>{% for c in dm.colonnes %}<th class="n">{{ c }}</th>{% endfor %}</tr>
+      {% for m in dm.mois %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.nom }}{% if m.note %}<span class="sous">{{ m.note }}</span>{% endif %}</span></td><td class="n"><strong>{{ m.total_txt }}</strong></td><td class="n">{% if m.evo %}{{ evo(m.evo) }}{% else %}—{% endif %}</td>{% for c in m.cellules %}<td class="n">{{ c }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+      <p class="petit">Tableau suivi depuis le {{ dm.depuis }}.</p></div>
+    {% endif %}
+
     {% if b %}
     <h2 id="newsletters"><span class="pictos newsletter">{{ ico("mail") }}</span>Newsletters</h2>
     <p class="petit">Les mails envoyés aux contacts de Salvéo avec Brevo, sur les 12 derniers mois. Ces chiffres n'ont rien à voir avec Google.</p>
@@ -368,7 +395,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     </div>
     {% endif %}
 
-    <p class="petit">Les chiffres Google viennent de Google Search Console, l'outil gratuit de Google pour les sites.{% if f %} Ceux de la fiche viennent de Google Business Profile.{% endif %}{% if b %} Ceux des newsletters viennent de Brevo, le logiciel d'envoi des mails.{% endif %}{% if s %} Ceux des SMS viennent d'allmysms.{% endif %}</p>
+    <p class="petit">Les chiffres Google viennent de Google Search Console, l'outil gratuit de Google pour les sites.{% if f %} Ceux de la fiche viennent de Google Business Profile.{% endif %}{% if dm %} Les demandes viennent du tableau des demandes de Salvéo (seul leur nombre est repris ici).{% endif %}{% if b %} Ceux des newsletters viennent de Brevo, le logiciel d'envoi des mails.{% endif %}{% if s %} Ceux des SMS viennent d'allmysms.{% endif %}</p>
   </main>
 </div>
 <div id="bulle" role="status"></div>

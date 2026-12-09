@@ -9,7 +9,8 @@ StatsSalveoBrevo pour qu'une panne de l'un n'efface pas l'autre ; les campagnes 
 08/12/2026), et allmysms pour les campagnes SMS (StatsSalveoSms ; lecture seulement : seules les routes GET /campaign sont appelees,
 jamais un envoi, jamais le detail par numero de telephone), et la fiche Google de Salvéo (Business Profile : client de la plateforme dont le nom
 contient Salveo, lu avec le compte Google de l'agence qui gere la fiche ; StatsSalveoFiche). Les envois (newsletters, SMS) sont marques sous
-la courbe jour par jour. Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
+la courbe jour par jour. Les demandes recues viennent du Google Sheet « Demandes Salvéo » : un script du Sheet envoie seulement
+leur nombre par jour et par type (StatsSalveoDemandes, POST /api/salveo/demandes). Le compte Google de Salvéo peut etre different de celui de l'agence : il a donc sa propre connexion
 (ConnexionSalveo, meme adresse de retour /search-console/callback que l'agence). Si elle n'existe pas, celle de l'agence est essayee.
 
 Les chiffres sont gardes en base et relus en arriere-plan au plus toutes les DUREE_CACHE ; une lecture ratee garde les anciens chiffres.
@@ -123,6 +124,19 @@ class StatsSalveoFiche(Base):
     erreur = Column(Text, default="")
     maj_le = Column(DateTime, nullable=True)
     essai_le = Column(DateTime, nullable=True)
+
+
+class StatsSalveoDemandes(Base):
+    """Nombre de demandes par jour et par type, envoye par le script du Google Sheet « Demandes Salvéo » (une seule ligne).
+    Jamais de nom, de telephone ni d'e-mail : le script ne lit que les colonnes de la date et du type."""
+
+    __tablename__ = "stats_salveo_demandes"
+
+    id = Column(Integer, primary_key=True)
+    donnees_json = Column(Text, default="")
+    erreur = Column(Text, default="")
+    maj_le = Column(DateTime, nullable=True)                   # dernier envoi accepte
+    essai_le = Column(DateTime, nullable=True)                 # dernier envoi recu
 
 
 class PeriodeSalveo(Base):
@@ -1148,6 +1162,200 @@ def vue_fiche(donnees: dict, du: str = "", au: str = "", comparer: str = "an") -
             "mois": mois, "mots": mots, "mots_periode": mots_periode}
 
 
+# ---------- demandes (Google Sheet « Demandes Salvéo », demande de Jonathan du 09/12/2026)
+# Le Sheet garde les demandes (formulaires du site et autres) avec nom, telephone et e-mail. Un script Apps Script installe dans le Sheet
+# lit seulement les colonnes de la date et du type et envoie ici le nombre de demandes par jour et par type (pas de connexion Google
+# a donner : l'acces Google Sheets est une autorisation « sensible » que Google a deja bloquee pour Analytics le 02/12/2026).
+
+MAX_TYPES_DEMANDES = 40
+MAX_CORPS_DEMANDES = 2_000_000
+COLONNES_DEMANDES = 6                             # types montres dans le tableau mois par mois, le reste dans « Autres »
+SCRIPT_DEMANDES = """// Envoie à la page de statistiques de Salvéo le nombre de demandes par jour et par type.
+// Seules les colonnes de la date et du type sont lues : aucun nom, téléphone ni e-mail ne quitte ce Google Sheet.
+var ONGLET = "";          // nom de l'onglet des demandes ; vide = le premier onglet
+var COLONNE_DATE = "B";   // lettre de la colonne de la date de la demande
+var COLONNE_TYPE = "I";   // lettre de la colonne du type (Tarifs, Essai, DEMANDE SDF...)
+var ADRESSE = "__ADRESSE__";
+var CLE = "__CLE__";
+
+// À lancer une seule fois : envoie les chiffres maintenant, puis toutes les heures.
+function installer() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "envoyer") ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger("envoyer").timeBased().everyHours(1).create();
+  envoyer();
+}
+
+function envoyer() {
+  var classeur = SpreadsheetApp.getActive();
+  var feuille = ONGLET ? classeur.getSheetByName(ONGLET) : classeur.getSheets()[0];
+  var n = feuille.getLastRow(), fuseau = classeur.getSpreadsheetTimeZone();
+  var dates = feuille.getRange(COLONNE_DATE + "1:" + COLONNE_DATE + n).getValues();
+  var types = feuille.getRange(COLONNE_TYPE + "1:" + COLONNE_TYPE + n).getDisplayValues();
+  var jours = {}, lignes = 0, sansDate = 0;
+  for (var i = 0; i < n; i++) {
+    var t = String(types[i][0] || "").trim(), jour = lireDate(dates[i][0], fuseau);
+    if (dates[i][0] === "" && t === "") continue;
+    if (!jour) { if (i > 0) sansDate++; continue; }
+    lignes++;
+    jours[jour] = jours[jour] || {};
+    jours[jour][t] = (jours[jour][t] || 0) + 1;
+  }
+  var reponse = UrlFetchApp.fetch(ADRESSE, {method: "post", contentType: "application/json", headers: {"X-Cle-Demandes": CLE}, muteHttpExceptions: true,
+    payload: JSON.stringify({jours: jours, lignes: lignes, sans_date: sansDate, onglet: feuille.getName()})});
+  if (reponse.getResponseCode() !== 200) throw new Error("Page de statistiques : " + reponse.getContentText());
+  Logger.log(reponse.getContentText());
+}
+
+function lireDate(v, fuseau) {
+  if (Object.prototype.toString.call(v) === "[object Date]") return isNaN(v) ? "" : Utilities.formatDate(v, fuseau, "yyyy-MM-dd");
+  var m = String(v).trim().match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})/);
+  if (m) return m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2);
+  m = String(v).trim().match(/^\\d{4}-\\d{2}-\\d{2}/);
+  return m ? m[0] : "";
+}
+"""
+
+
+def cle_demandes() -> str:
+    """Cle du script du Sheet, derivee de SECRET_KEY (rien dans le depot ; montree a Jonathan connecte seulement)."""
+    return hmac.new(os.getenv("SECRET_KEY", "").encode(), b"salveo-demandes", hashlib.sha256).hexdigest()[:40]
+
+
+def script_demandes(adresse: str) -> str:
+    return SCRIPT_DEMANDES.replace("__ADRESSE__", adresse).replace("__CLE__", cle_demandes())
+
+
+def _cle_type(texte: str) -> str:
+    return re.sub(r"\s+", " ", _sans_accents(texte).lower()).strip()
+
+
+def nettoyer_demandes(corps: dict, maintenant: datetime = None) -> dict:
+    """Controle l'envoi du script : seulement des nombres par jour et par type. Leve ValueError avec une phrase claire sinon
+    (dont une colonne de type qui contiendrait des adresses e-mail ou des numeros : on ne garde jamais de donnee personnelle)."""
+    maintenant = maintenant or datetime.utcnow()
+    if not isinstance(corps, dict) or not isinstance(corps.get("jours"), dict):
+        raise ValueError("Envoi illisible : il manque le nombre de demandes par jour.")
+    limite = (maintenant + timedelta(days=1)).date()
+    comptes, ecritures, hors = {}, {}, 0
+    for cle_jour, types in corps["jours"].items():
+        try:
+            jour = date.fromisoformat(str(cle_jour))
+        except ValueError:
+            jour = None
+        if not jour or not (date(2015, 1, 1) <= jour <= limite) or not isinstance(types, dict):
+            hors += 1
+            continue
+        for libelle, n in types.items():
+            libelle = re.sub(r"\s+", " ", str(libelle or "")).strip()[:60] or "Sans type"
+            if "@" in libelle or re.search(r"\d{6}", re.sub(r"[\s.\-]", "", libelle)):
+                raise ValueError("La colonne du type contient des adresses e-mail ou des numéros : vérifie COLONNE_TYPE dans le script du Sheet. Rien n'a été gardé.")
+            if not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= 10000:
+                raise ValueError("Envoi illisible : un nombre de demandes n'est pas un nombre entier.")
+            cle = _cle_type(libelle)
+            ecritures.setdefault(cle, {}).setdefault(libelle, 0)
+            ecritures[cle][libelle] += n
+            comptes.setdefault(jour.isoformat(), {}).setdefault(cle, 0)
+            comptes[jour.isoformat()][cle] += n
+    if len(ecritures) > MAX_TYPES_DEMANDES:
+        raise ValueError(f"Plus de {MAX_TYPES_DEMANDES} types de demande différents : la colonne choisie n'est sans doute pas celle du type "
+                         "(vérifie COLONNE_TYPE dans le script du Sheet). Rien n'a été gardé.")
+    noms = {cle: max(e.items(), key=lambda x: (x[1], x[0]))[0] for cle, e in ecritures.items()}            # l'ecriture la plus courante
+    jours = {j: {noms[c]: n for c, n in sorted(t.items())} for j, t in sorted(comptes.items())}
+    entier = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+    return {"recu_le": maintenant.isoformat(timespec="seconds"), "jours": jours, "lignes": entier(corps.get("lignes")),
+            "sans_date": entier(corps.get("sans_date")) + hors, "onglet": str(corps.get("onglet") or "")[:100]}
+
+
+def vue_demandes(donnees: dict, du: str = "", au: str = "", comparer: str = "an") -> dict:
+    """Section « Demandes reçues » : meme periode que le haut de la page, comparee comme lui ; mois par mois sur 13 mois."""
+    jours = (donnees or {}).get("jours") or {}
+    if not jours:
+        return {}
+    cles = sorted(jours)
+    premiere, derniere = date.fromisoformat(cles[0]), date.fromisoformat(cles[-1])
+    recu = date.fromisoformat(donnees["recu_le"][:10]) if donnees.get("recu_le") else derniere
+    try:
+        debut, fin = date.fromisoformat(du), date.fromisoformat(au)
+    except (TypeError, ValueError):
+        fin = recu
+        debut = fin - timedelta(days=NB_JOURS - 1)
+    nb = (fin - debut).days + 1
+
+    def somme(d0, d1):
+        t = {}
+        for cle in cles:
+            if d0.isoformat() <= cle <= d1.isoformat():
+                for libelle, n in jours[cle].items():
+                    t[libelle] = t.get(libelle, 0) + n
+        return t
+
+    t = somme(debut, fin)
+    comparer, repli = choisir_comparaison(premiere, debut, comparer)
+    debut_ref, fin_ref = periode_reference(debut, fin, comparer)
+    compare = debut_ref >= premiere
+    p = somme(debut_ref, fin_ref) if compare else {}
+    textes = _textes_comparaison(comparer, nb, debut_ref, fin_ref)
+    total, total_p = sum(t.values()), sum(p.values())
+    if not compare:
+        compare_txt = "sans comparaison : le tableau des demandes ne remonte pas assez loin"
+    else:
+        compare_txt = textes["phrase"] + (" (le tableau des demandes ne remonte pas à l'an dernier)" if repli else "")
+    tuiles = [{"valeur": nombre(total), "titre": "demandes reçues", "aide": "Toutes les demandes notées dans le tableau, quel que soit leur type.",
+               "evo": evolution(total, total_p) if compare else None, "vs": textes["vs"] + nombre(total_p)}]
+    for libelle, n in sorted(t.items(), key=lambda x: (-x[1], x[0]))[:3]:
+        tuiles.append({"valeur": nombre(n), "titre": libelle, "aide": f"Demandes « {libelle} » sur la période.",
+                       "evo": evolution(n, p.get(libelle, 0)) if compare else None, "vs": textes["vs"] + nombre(p.get(libelle, 0))})
+    annees = debut.year != fin.year
+    du_txt, au_txt = _jour(debut.isoformat()) + (f" {debut.year}" if annees else ""), _jour(fin.isoformat()) + (f" {fin.year}" if annees else "")
+    clair = ""
+    if total:
+        detail = ", ".join(f"{nombre(n)} « {l} »" for l, n in sorted(t.items(), key=lambda x: (-x[1], x[0]))[:4])
+        clair = f"Du {du_txt} au {au_txt}, Salvéo a reçu {_s(total, 'demande')} : {detail}" + (" et d'autres." if len(t) > 4 else ".")
+        ecart = _compare(total, total_p) if compare else ""
+        if ecart:
+            clair += f" C'est {ecart} {textes['ref']} ({nombre(total_p)})."
+    elif debut <= derniere:
+        clair = f"Aucune demande notée dans le tableau du {du_txt} au {au_txt}."
+
+    par_mois = {}
+    for cle in cles:
+        par_mois.setdefault(cle[:7], {})
+        for libelle, n in jours[cle].items():
+            par_mois[cle[:7]][libelle] = par_mois[cle[:7]].get(libelle, 0) + n
+    recents = sorted(par_mois, reverse=True)[:13]
+    poids = {}
+    for m in recents:
+        for libelle, n in par_mois[m].items():
+            poids[libelle] = poids.get(libelle, 0) + n
+    ordre = [l for l, _ in sorted(poids.items(), key=lambda x: (-x[1], x[0]))]
+    colonnes, autres = ordre[:COLONNES_DEMANDES], ordre[COLONNES_DEMANDES:]
+    if len(autres) == 1:
+        colonnes, autres = ordre, []
+    mois = []
+    for m in recents:
+        annee, numero = int(m[:4]), int(m[5:])
+        valeurs = par_mois[m]
+        tot = sum(valeurs.values())
+        fin_mois = (date(annee + numero // 12, numero % 12 + 1, 1) - timedelta(days=1))
+        partiel = recu < fin_mois and recu.strftime("%Y-%m") == m
+        debut_an = date(annee - 1, numero, 1)
+        base = 0
+        if debut_an >= premiere:
+            borne = _an_dernier(recu) if partiel else _an_dernier(fin_mois)
+            base = sum(n for cle in cles if debut_an.isoformat() <= cle <= borne.isoformat() for n in jours[cle].values())
+        cellules = [nombre(valeurs[c]) if valeurs.get(c) else "—" for c in colonnes]
+        if autres:
+            reste = sum(valeurs.get(c, 0) for c in autres)
+            cellules.append(nombre(reste) if reste else "—")
+        mois.append({"nom": f"{MOIS[numero - 1].capitalize()} {annee}", "total": tot, "cellules": cellules,
+                     "note": f"jusqu'au {_jour(recu.isoformat())}" if partiel else "", "evo": evolution(tot, base) if base else None})
+    maxi = max((m["total"] for m in mois), default=0) or 1
+    mois = [dict(m, largeur=round(100 * m["total"] / maxi, 1), total_txt=nombre(m["total"])) for m in mois]
+    return {"tuiles": tuiles, "clair": clair, "du_txt": du_txt, "au_txt": au_txt, "nb_txt": nombre(nb), "compare": compare, "compare_txt": compare_txt,
+            "colonnes": colonnes + (["Autres"] if autres else []), "autres": autres, "mois": mois,
+            "depuis": f"{_jour(premiere.isoformat())} {premiere.year}"}
+
+
 # ---------- pages
 
 _mails_lus = {}                                   # id de campagne -> (lu le, html) : apercus des newsletters, relus au plus toutes les DUREE_CACHE
@@ -1193,6 +1401,13 @@ def donnees_periode(db: Session, donnees: dict, debut: date, fin: date, comparer
     return dict(donnees, **dict(lue, comparer=comparer), periode_fin=fin.isoformat(), periode_nb=nb)
 
 
+def _date_heure(moment) -> str:
+    if not moment:
+        return ""
+    local = moment.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Paris"))
+    return f"{_jour(local.date().isoformat())} à {local.hour}h{local.minute:02d}"
+
+
 def _page(request: Request, db: Session, admin: bool, message: str = ""):
     en_lecture = relancer_si_perime(db)
     ligne = db.query(StatsSalveo).first()
@@ -1219,12 +1434,19 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
     brevo_d = json.loads(brevo.donnees_json) if brevo and brevo.donnees_json else {}
     sms_d = json.loads(sms.donnees_json) if sms and sms.donnees_json else {}
     fiche_d = json.loads(fiche.donnees_json) if fiche and fiche.donnees_json else {}
+    demandes = db.query(StatsSalveoDemandes).first()
+    demandes_d = json.loads(demandes.donnees_json) if demandes and demandes.donnees_json else {}
     envois = envois_salveo(brevo_d, sms_d)
     v = vue(donnees, envois)
     client_fiche = client_salveo(db) if admin else None
     return _templates.TemplateResponse(request, "stats_salveo.html", {
         "v": v, "cartes": {e["cle"]: e for e in envois}, "f": vue_fiche(fiche_d, v.get("du", ""), v.get("au", ""), comparer_choisi), "choix": choix,
         "comparaisons": COMPARAISONS, "comparer_choisi": comparer_choisi,
+        "dm": vue_demandes(demandes_d, v.get("du", ""), v.get("au", ""), comparer_choisi),
+        "demandes_etat": ({"recu_le": _date_heure(demandes.maj_le), "lignes": demandes_d.get("lignes", 0), "sans_date": demandes_d.get("sans_date", 0),
+                           "onglet": demandes_d.get("onglet", ""), "erreur": demandes.erreur, "ancien": bool(demandes.maj_le and datetime.utcnow() - demandes.maj_le > timedelta(days=2))}
+                          if demandes else None) if admin else None,
+        "script_demandes": script_demandes(str(request.url_for("recevoir_demandes_salveo"))) if admin else "",
         "fiche_reliee": client_fiche.nom if client_fiche else "", "erreur_fiche": (fiche.erreur if fiche else "") if admin else "",
         "erreur_mots": fiche_d.get("erreur_mots", "") if admin else "", "periodes": PERIODES, "alerte_periode": alerte_periode, "b": vue_brevo(brevo_d), "s": vue_sms(sms_d), "sms_cle": bool(identifiants_sms()),
         "erreur_sms": (sms.erreur if sms else "") if admin else "",
@@ -1276,6 +1498,30 @@ def actualiser(valeur: str, request: Request, db: Session = Depends(obtenir_sess
         _en_cours.set()                                        # lecture en arriere-plan : la page se recharge toute seule a la fin
         threading.Thread(target=_rafraichir_silencieux, daemon=True).start()
     return RedirectResponse("/stats-salveo" if request.session.get("user_id") else f"/salveo/{valeur}", status_code=303, headers=ENTETES)
+
+
+@routeur.post("/api/salveo/demandes", name="recevoir_demandes_salveo")
+async def recevoir_demandes(request: Request, db: Session = Depends(obtenir_session)):
+    """Appelee toutes les heures par le script du Google Sheet des demandes (en-tete X-Cle-Demandes). Ne garde que des nombres."""
+    if not os.getenv("SECRET_KEY") or not hmac.compare_digest(request.headers.get("X-Cle-Demandes", "").encode(), cle_demandes().encode()):
+        return JSONResponse({"erreur": "Clé absente ou fausse : recopie le script depuis /stats-salveo."}, status_code=403)
+    corps = await request.body()
+    if len(corps) > MAX_CORPS_DEMANDES:
+        return JSONResponse({"erreur": "Envoi trop gros."}, status_code=413)
+    ligne = db.query(StatsSalveoDemandes).first() or StatsSalveoDemandes()
+    ligne.essai_le = datetime.utcnow()
+    try:
+        donnees = nettoyer_demandes(json.loads(corps or b"{}"))
+    except (ValueError, UnicodeDecodeError) as erreur:
+        ligne.erreur = str(erreur)[:500]
+        db.add(ligne)
+        db.commit()
+        return JSONResponse({"erreur": ligne.erreur}, status_code=400)
+    ligne.donnees_json, ligne.maj_le, ligne.erreur = json.dumps(donnees, ensure_ascii=False), datetime.utcnow(), ""
+    db.add(ligne)
+    db.commit()
+    return JSONResponse({"ok": True, "jours": len(donnees["jours"]), "demandes": sum(sum(t.values()) for t in donnees["jours"].values()),
+                         "types": len({l for t in donnees["jours"].values() for l in t})})
 
 
 @routeur.get("/stats-salveo", response_class=HTMLResponse)
