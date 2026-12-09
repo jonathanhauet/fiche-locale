@@ -130,6 +130,7 @@
       <div class="sp-actions">
         {% if c.etat in ("BROUILLON", "EN_PAUSE", "ECHEC") %}<button type="button" class="bouton bouton-mini" data-action="programmer">{{ "Programmer" if c.etat == "BROUILLON" else "✅ Valider " ~ c.a_valider_noms if c.a_valider else "Reprogrammer" }}</button>{% endif %}
         {% if c.etat == "PROGRAMMEE" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="pause">Mettre en pause</button>{% endif %}
+        {% if c.rubrique_a_ton and c.rubrique_ton and c.etat == "BROUILLON" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="fond" data-fond="{{ 'plein' if c.rubrique_ton == 'clair' else 'clair' }}">🎨 {{ "Fond couleur" if c.rubrique_ton == "clair" else "Fond clair" }}</button>{% endif %}
         {% if c.rubrique == "carrousel" and c.etat == "BROUILLON" %}<button type="button" class="bouton-secondaire bouton-mini" data-action="carrousel">🎠 {{ "Refaire le carrousel" if c.nb_diapos else "Créer le carrousel" }}</button>{% endif %}
         <button type="button" class="bouton-secondaire bouton-mini" data-action="affiche">🪧 Affiche de marque</button>
         <button type="button" class="bouton-secondaire bouton-mini" data-action="photos">🖼️ Changer la photo</button>
@@ -543,7 +544,7 @@
           }
         } else {
           if (enCours[id]) await enCours[id];
-          const r = await envoyer("/studio-posts/post/" + id + "/" + action);
+          const r = await envoyer("/studio-posts/post/" + id + "/" + action, action === "fond" ? { fond: bouton.dataset.fond } : undefined);
           if (r.avertissement) garder({ [id]: r.avertissement });
         }
         recharger(action === "supprimer" ? "publications" : "pub-" + id);

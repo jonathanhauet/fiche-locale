@@ -939,6 +939,8 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
                 "affiche": affiche, "rubrique": sa_rubrique["rubrique"] if sa_rubrique else "", "rubrique_titre": rot.titre(sa_rubrique["rubrique"]) if sa_rubrique else "",
                 "nb_diapos": len(rot.urls_carrousel(db, pub.id)),
                 "rubrique_fond": rot.NOMS_TONS.get((affiche or {}).get("fond") or rot.ton_de(db, pub.id), "") if sa_rubrique else "",
+                "rubrique_ton": ((affiche or {}).get("fond") or rot.ton_de(db, pub.id)) if sa_rubrique else "",
+                "rubrique_a_ton": bool(sa_rubrique and rot.a_un_ton(sa_rubrique["rubrique"])),
                 "erreur": " ".join(f"{NOMS[r]} : {l.erreur}" for r, l in lignes.items() if l.etat == "ECHEC" and l.erreur),
                 "format": format_de(db, pub.id),
                 "version": hashlib.md5(f"{pub.image_url or pub.photo_url or ''}{format_de(db, pub.id)}{affiche}".encode()).hexdigest()[:10],
@@ -1084,6 +1086,53 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return {"nombre": 0, "raison": "Les avis n'ont pas pu être lus pour le moment."}
         return {"nombre": len(libres)}
 
+    @routeur.post("/post/{pub_id:int}/fond")
+    def route_fond(pub_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
+        """Change le fond (clair ou couleur de la marque) d'un visuel dessine de la rotation : affiche, avis ou carrousel. Le texte ne change pas."""
+        pub, client, erreur = pub_ou_erreur(request, db, pub_id)
+        if erreur:
+            return erreur
+        fond = corps.get("fond")
+        if fond not in rot.TONS:
+            return refus("Fond inconnu.")
+        if pub.etat != BROUILLON:
+            return refus("Le fond se change sur une publication à relire, pas sur une publication déjà programmée.")
+        sa_rubrique = rot.rubrique_de(db, pub.id)
+        if not sa_rubrique or not rot.a_un_ton(sa_rubrique["rubrique"]):
+            return refus("Cette publication est une photo : elle n'a pas de fond.")
+        cle, donnees = sa_rubrique["rubrique"], dict(sa_rubrique["donnees"])
+        affiche = affiche_de(db, pub.id)
+        anciennes = []
+        try:
+            if affiche:
+                reponse = lancer(db, lambda: modifier(db, client, pub, {"affiche": {"contenu": affiche["contenu"], "fond": fond}}))
+                if not isinstance(reponse, dict):
+                    return reponse
+            elif cle == "avis" and outils_rotation is not None and "/serie-avis-" in (pub.photo_url or ""):
+                octets = outils_rotation.dessiner_avis(client, {"review_id": donnees.get("review_id"), "auteur": donnees.get("auteur") or "", "note": donnees.get("note") or 5,
+                                                              "texte": donnees.get("texte") or ""}, fond)
+                anciennes = [pub.photo_url]
+                pub.photo_url = ovh_upload.envoyer_octets(octets, f"serie-avis-{client.id}-{secrets.token_hex(5)}.jpg")
+            elif cle == "avis" and pub.photo_url:
+                return refus("Tu as choisi une autre image pour cet avis : change-la avec « Changer la photo ».")
+            elif cle == "carrousel" and rot.urls_carrousel(db, pub.id):
+                if outils_rotation is None or not isinstance(donnees.get("slides"), dict):
+                    return refus("Les diapositives de ce carrousel n'ont pas été gardées : utilise « Refaire le carrousel ».")
+                images = outils_rotation.dessiner_carrousel(client, donnees["slides"], fond)
+                lot = secrets.token_hex(4)
+                urls = [ovh_upload.envoyer_octets(octets, f"serie-carrousel-{client.id}-{pub.id}-{lot}-{k}.jpg") for k, octets in enumerate(images[:10], 1)]
+                anciennes = rot.urls_carrousel(db, pub.id)
+                pub.photo_url, donnees["urls"] = urls[0], urls
+        except Exception as e:
+            journal.warning("Fond de la publication %s : %s", pub.id, e)
+            return refus(f"Le fond n'a pas pu être changé : {str(e)[:200]}", 502)
+        donnees["ton"] = fond
+        rot.noter_rubrique(db, pub.id, cle, donnees)
+        db.commit()
+        for adresse in anciennes:
+            stories._supprimer_en_ligne(adresse)
+        return {"ok": True, "fond": fond}
+
     @routeur.post("/post/{pub_id:int}/carrousel")
     def route_carrousel(pub_id: int, request: Request, db: Session = Depends(obtenir_session)):
         """Cree (ou refait) le carrousel d'une publication a relire : l'IA ecrit les diapositives d'apres son texte, elles sont dessinees aux couleurs de la charte."""
@@ -1109,7 +1158,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             return refus(f"Le carrousel n'a pas pu être créé : {str(e)[:200]}", 502)
         anciennes = rot.urls_carrousel(db, pub.id)
         pub.photo_url = urls[0]
-        rot.noter_rubrique(db, pub.id, "carrousel", {"urls": urls, "ton": ton})
+        rot.noter_rubrique(db, pub.id, "carrousel", {"urls": urls, "ton": ton, "slides": slides})          # les diapositives sont gardees : changer le fond ne repasse pas par l'IA
         db.commit()
         for adresse in anciennes:
             stories._supprimer_en_ligne(adresse)
