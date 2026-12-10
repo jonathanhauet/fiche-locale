@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% set page_actuelle = "faq" %}
+{% block titre %}FAQ — {{ client.nom }}{% endblock %}
+{% block contenu %}
+<p><a href="/faq">‹ Tous les clients</a></p>
+<h1>FAQ de {{ client.nom }}</h1>
+<p class="texte-discret">Les questions viennent de vraies recherches, chacune avec sa provenance. L'IA répond seulement avec ce que le client a confirmé (site, documents, précisions) : sinon elle laisse la réponse vide et te dit ce qu'il manque. Rien n'est publié par la plateforme : tu copies le texte sur le site.</p>
+{% if base_vide %}<p class="fq-alerte">Ce client n'a ni site lu ni documents : écris au moins quelques précisions à l'étape 2.</p>{% endif %}
+
+<section class="fq-etape">
+  <h2><span class="fq-num">1</span> Chercher les vraies questions</h2>
+  <label class="fq-champ">Sujets de recherche (un par ligne, 3 au plus)
+    <textarea id="fq-graines" rows="3" placeholder="serrurier royan">{{ graines|join("\n") }}</textarea></label>
+  <label class="fq-champ">Questions que ses clients lui posent (facultatif, une par ligne : téléphone, formulaire, WhatsApp, avis)
+    <textarea id="fq-demandes" rows="3" placeholder="Vous intervenez le dimanche ?"></textarea></label>
+  <p><button type="button" class="bouton" id="fq-chercher">🔎 Chercher les questions</button></p>
+  <p class="texte-discret" id="fq-etat-recherche"></p>
+  <ul class="fq-notes" id="fq-notes"></ul>
+  <div id="fq-resultats" hidden>
+    <p class="fq-barre"><label class="fq-case"><input type="checkbox" id="fq-tout"> Tout cocher</label><span class="texte-discret" id="fq-compte"></span></p>
+    <ul class="fq-questions" id="fq-questions"></ul>
+  </div>
+</section>
+
+<section class="fq-etape">
+  <h2><span class="fq-num">2</span> Faire écrire les réponses</h2>
+  <label class="fq-champ">Précisions sur l'activité (facultatif : tarifs, zone, délais, horaires… ce que le client t'a confirmé)
+    <textarea id="fq-precisions" rows="3" maxlength="3000"></textarea></label>
+  <p><button type="button" class="bouton" id="fq-rediger" disabled>✍️ Rédiger les réponses des questions cochées</button>
+    <button type="button" class="bouton-secondaire" id="fq-reecrire">↻ Réécrire les questions sans réponse avec ces précisions</button></p>
+  <p class="texte-discret" id="fq-etat-redaction"></p>
+</section>
+
+<section class="fq-etape" id="fq-liste-section">
+  <h2><span class="fq-num">3</span> Relire et valider</h2>
+  <p class="texte-discret">Tout s'enregistre quand tu quittes un champ. Une réponse validée peut être copiée ; elle ne contient jamais de mot à risque (« garanti », « meilleur »…).</p>
+  <div id="fq-cartes"></div>
+  <p class="texte-vide" id="fq-vide" hidden>Aucune question gardée pour l'instant.</p>
+</section>
+
+<section class="fq-etape">
+  <h2><span class="fq-num">4</span> Copier sur le site</h2>
+  <p><button type="button" class="bouton-secondaire" id="fq-exporter">Préparer le texte à copier</button></p>
+  <div id="fq-export" hidden>
+    <label class="fq-champ">Texte simple <textarea id="fq-ex-texte" rows="5" readonly></textarea></label>
+    <p><button type="button" class="bouton-secondaire bouton-mini" data-copier="fq-ex-texte">Copier</button></p>
+    <label class="fq-champ">HTML (à coller dans la page du site) <textarea id="fq-ex-html" rows="5" readonly></textarea></label>
+    <p><button type="button" class="bouton-secondaire bouton-mini" data-copier="fq-ex-html">Copier</button></p>
+    <label class="fq-champ">Données structurées JSON-LD (facultatif, à coller dans la même page) <textarea id="fq-ex-json" rows="5" readonly></textarea></label>
+    <p><button type="button" class="bouton-secondaire bouton-mini" data-copier="fq-ex-json">Copier</button>
+      <span class="texte-discret">Google n'affiche plus les FAQ en résultats enrichis pour la plupart des sites : l'intérêt est surtout d'avoir des réponses claires, lisibles par les moteurs et les IA.</span></p>
+    <p class="fq-publier"><label class="fq-champ">Adresse de la page où elles sont parues
+      <input type="url" id="fq-url" placeholder="https://www.exemple.fr/faq"></label>
+      <button type="button" class="bouton" id="fq-publiee">✅ Les réponses validées sont publiées sur cette page</button></p>
+  </div>
+  <p class="texte-discret" id="fq-etat-export"></p>
+</section>
+
+<section class="fq-etape">
+  <h2><span class="fq-num">5</span> Mesurer l'effet</h2>
+  <p class="texte-discret">Search Console : impressions et clics de la page par jour, les 28 jours d'avant contre les jours d'après la publication (7 jours minimum, Google publie ses chiffres avec quelques jours de retard). Une hausse n'est pas la preuve que la FAQ en est la cause : d'autres choses bougent en même temps.</p>
+  <p><button type="button" class="bouton-secondaire" id="fq-mesurer">📈 Mesurer</button></p>
+  <div id="fq-mesures"></div>
+</section>
+
+<style>
+  .fq-etape{margin:1.4rem 0;padding-top:.4rem}
+  .fq-num{display:inline-flex;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--accent,#2f826f);color:#fff;align-items:center;justify-content:center;font-size:.95rem;margin-right:.4rem}
+  .fq-champ{display:flex;flex-direction:column;gap:.25rem;margin:.6rem 0;max-width:46rem}
+  .fq-champ textarea,.fq-champ input{width:100%}
+  .fq-alerte{padding:.6rem .8rem;border:1px solid #d97706;background:#fef3c7;color:#713f12;border-radius:8px;max-width:46rem}
+  .fq-notes{list-style:none;padding:0;margin:.4rem 0;color:var(--texte-discret,#4b5568);font-size:.9rem}
+  .fq-notes li{margin:.15rem 0}
+  .fq-barre{display:flex;gap:1rem;align-items:center}
+  .fq-case{display:flex;gap:.4rem;align-items:center;cursor:pointer}
+  .fq-case input{width:auto}
+  .fq-questions{list-style:none;padding:0;margin:0;max-width:56rem}
+  .fq-questions li{display:flex;gap:.6rem;align-items:flex-start;padding:.5rem .6rem;border:1px solid var(--carte-bordure);border-radius:8px;margin:.3rem 0;background:var(--carte)}
+  .fq-questions input{width:auto;margin-top:.25rem}
+  .fq-questions .fq-q{flex:1}
+  .fq-puce{display:inline-block;padding:.05rem .5rem;border-radius:99px;font-size:.76rem;font-weight:700;background:#e0e7ff;color:#312e81;margin:.15rem .25rem 0 0}
+  .fq-chiffre{font-size:.8rem;color:var(--texte-discret,#4b5568)}
+  .fq-carte{border:1px solid var(--carte-bordure);border-radius:10px;padding:.7rem;margin:.6rem 0;background:var(--carte);max-width:56rem}
+  .fq-carte textarea{width:100%}
+  .fq-carte h3{margin:.1rem 0 .4rem;font-size:1rem}
+  .fq-manque{padding:.45rem .6rem;border-radius:8px;background:#fef3c7;color:#713f12;margin:.4rem 0;font-size:.9rem}
+  .fq-etat{display:inline-block;padding:.1rem .55rem;border-radius:99px;font-size:.78rem;font-weight:700;background:#e5e7eb;color:#1f2937}
+  .fq-etat.validee{background:#d1fae5;color:#065f46}
+  .fq-etat.publiee{background:#dbeafe;color:#1e3a8a}
+  .fq-msg{color:#991b1b;font-size:.9rem}
+  .fq-table{border-collapse:collapse;margin:.5rem 0}
+  .fq-table th,.fq-table td{border:1px solid var(--carte-bordure);padding:.35rem .6rem;text-align:left}
+</style>
+
+<script type="application/json" id="fq-donnees">{{ lignes|tojson }}</script>
+<script>
+(function () {
+  const base = "/faq/{{ client.id }}";
+  const MAX = {{ max_par_redaction }};
+  const el = (id) => document.getElementById(id);
+  let lignes = JSON.parse(el("fq-donnees").textContent);
+  let candidates = [];
+
+  async function appeler(chemin, corps, methode) {
+    const options = { method: methode || (corps === undefined ? "GET" : "POST"), headers: { "Content-Type": "application/json" } };
+    if (corps !== undefined && options.method !== "GET") options.body = JSON.stringify(corps);
+    const reponse = await fetch(chemin, options);
+    let donnees = {};
+    try { donnees = await reponse.json(); } catch (e) { /* reponse illisible */ }
+    if (!reponse.ok) throw new Error(donnees.erreur || "Action impossible (erreur " + reponse.status + ").");
+    return donnees;
+  }
+  const texteDe = (valeur) => document.createTextNode(valeur);
+  function creer(balise, classe, texte) { const e = document.createElement(balise); if (classe) e.className = classe; if (texte !== undefined) e.textContent = texte; return e; }
+
+  // ---------- 1. chercher
+  function compter() {
+    const cochees = document.querySelectorAll("#fq-questions input:checked").length;
+    el("fq-compte").textContent = cochees + " question" + (cochees > 1 ? "s" : "") + " cochée" + (cochees > 1 ? "s" : "") + (cochees > MAX ? " (" + MAX + " au plus à la fois)" : "");
+    el("fq-rediger").disabled = cochees === 0 || cochees > MAX;
+  }
+  function afficherCandidates() {
+    const liste = el("fq-questions");
+    liste.textContent = "";
+    candidates.forEach((q, i) => {
+      const li = creer("li");
+      const case_ = creer("input"); case_.type = "checkbox"; case_.dataset.i = i; case_.addEventListener("change", compter);
+      const bloc = creer("div", "fq-q");
+      bloc.append(creer("strong", "", q.question), creer("br"));
+      q.sources.forEach((s) => bloc.append(creer("span", "fq-puce", s)));
+      const chiffres = [];
+      if (q.volume) chiffres.push("≈ " + q.volume + " recherches / mois");
+      if (q.impressions) chiffres.push(q.impressions + " impressions");
+      if (chiffres.length) bloc.append(creer("span", "fq-chiffre", chiffres.join(" · ")));
+      li.append(case_, bloc);
+      liste.append(li);
+    });
+    el("fq-resultats").hidden = !candidates.length;
+    compter();
+  }
+  el("fq-tout").addEventListener("change", (e) => {
+    document.querySelectorAll("#fq-questions input").forEach((c, i) => { c.checked = e.target.checked && i < MAX; });
+    compter();
+  });
+  el("fq-chercher").addEventListener("click", async (e) => {
+    const bouton = e.currentTarget;
+    bouton.disabled = true; el("fq-etat-recherche").textContent = "Recherche en cours (une vingtaine de secondes)…"; el("fq-notes").textContent = "";
+    try {
+      const r = await appeler(base + "/chercher", { graines: el("fq-graines").value.split("\n"), demandes: el("fq-demandes").value });
+      candidates = r.questions;
+      const sources = Object.entries(r.sources || {}).map(([nom, n]) => nom + " : " + n).join(" · ");
+      el("fq-etat-recherche").textContent = candidates.length + " question" + (candidates.length > 1 ? "s" : "") + " trouvée" + (candidates.length > 1 ? "s" : "") + (sources ? " (" + sources + ")" : "") + ".";
+      (r.notes || []).forEach((n) => el("fq-notes").append(creer("li", "", "ℹ️ " + n)));
+      afficherCandidates();
+    } catch (err) { el("fq-etat-recherche").textContent = err.message; }
+    bouton.disabled = false;
+  });
+
+  // ---------- 2. rediger
+  async function rediger(corps, bouton) {
+    bouton.disabled = true; el("fq-etat-redaction").textContent = "L'IA écrit les réponses…";
+    try {
+      const r = await appeler(base + "/rediger", { ...corps, precisions: el("fq-precisions").value });
+      r.lignes.forEach((l) => { const i = lignes.findIndex((x) => x.id === l.id); if (i >= 0) lignes[i] = l; else lignes.push(l); });
+      const faites = new Set(r.lignes.map((l) => l.question.toLowerCase()));
+      candidates = candidates.filter((q) => !faites.has(q.question.toLowerCase()));
+      afficherCandidates(); afficherCartes();
+      const sansReponse = r.lignes.filter((l) => !l.reponse).length;
+      el("fq-etat-redaction").textContent = r.lignes.length + " question(s) traitée(s)" + (sansReponse ? " dont " + sansReponse + " sans réponse : il manque une information (voir plus bas)." : ".");
+    } catch (err) { el("fq-etat-redaction").textContent = err.message; }
+    bouton.disabled = false; compter();
+  }
+  el("fq-rediger").addEventListener("click", (e) => {
+    const choisies = Array.from(document.querySelectorAll("#fq-questions input:checked")).map((c) => candidates[+c.dataset.i]);
+    rediger({ questions: choisies }, e.currentTarget);
+  });
+  el("fq-reecrire").addEventListener("click", (e) => {
+    const ids = lignes.filter((l) => !l.reponse && l.etat !== "PUBLIEE").map((l) => l.id).slice(0, MAX);
+    if (!ids.length) { el("fq-etat-redaction").textContent = "Aucune question sans réponse."; return; }
+    rediger({ ids }, e.currentTarget);
+  });
+
+  // ---------- 3. relire
+  async function enregistrer(ligne, corps, message) {
+    message.textContent = "";
+    try {
+      const r = await appeler(base + "/" + ligne.id, corps);
+      Object.assign(ligne, r.ligne);
+      return true;
+    } catch (err) { message.textContent = err.message; return false; }
+  }
+  function carte(ligne) {
+    const c = creer("article", "fq-carte");
+    c.append(creer("h3", "", ligne.question));
+    const sources = creer("p");
+    ligne.sources.forEach((s) => sources.append(creer("span", "fq-puce", s)));
+    const chiffres = [];
+    if (ligne.volume) chiffres.push("≈ " + ligne.volume + " recherches / mois");
+    if (ligne.impressions) chiffres.push(ligne.impressions + " impressions");
+    if (chiffres.length) sources.append(creer("span", "fq-chiffre", chiffres.join(" · ")));
+    c.append(sources);
+    if (ligne.manque) c.append(creer("p", "fq-manque", "Il manque : " + ligne.manque + " — écris-le dans « Précisions » (étape 2) puis « Réécrire », ou écris la réponse toi-même."));
+    const zone = creer("textarea"); zone.rows = 4; zone.maxLength = 900; zone.value = ligne.reponse; zone.disabled = ligne.etat === "PUBLIEE";
+    const message = creer("p", "fq-msg");
+    zone.addEventListener("change", async () => { if (await enregistrer(ligne, { reponse: zone.value }, message)) afficherCartes(); });
+    c.append(zone);
+    const barre = creer("p");
+    barre.append(creer("span", "fq-etat " + ligne.etat.toLowerCase(), ligne.etat === "PUBLIEE" ? "Publiée" + (ligne.publiee_le ? " le " + ligne.publiee_le : "") : ligne.etat === "VALIDEE" ? "Validée" : "À relire"), texteDe(" "));
+    if (ligne.etat !== "PUBLIEE") {
+      const valider = creer("button", "bouton-secondaire bouton-mini", ligne.etat === "VALIDEE" ? "Remettre à relire" : "✅ Valider"); valider.type = "button";
+      valider.addEventListener("click", async () => {
+        if (ligne.etat === "PROPOSEE" && zone.value !== ligne.reponse && !(await enregistrer(ligne, { reponse: zone.value }, message))) return;
+        if (await enregistrer(ligne, { etat: ligne.etat === "VALIDEE" ? "PROPOSEE" : "VALIDEE" }, message)) afficherCartes();
+      });
+      const supprimer = creer("button", "bouton-secondaire bouton-mini", "Supprimer"); supprimer.type = "button";
+      supprimer.addEventListener("click", async () => {
+        if (!confirm("Supprimer cette question ?")) return;
+        try { await appeler(base + "/" + ligne.id + "/supprimer", {}); lignes = lignes.filter((x) => x.id !== ligne.id); afficherCartes(); }
+        catch (err) { message.textContent = err.message; }
+      });
+      barre.append(valider, texteDe(" "), supprimer);
+    }
+    c.append(barre, message);
+    return c;
+  }
+  function afficherCartes() {
+    const zone = el("fq-cartes");
+    zone.textContent = "";
+    lignes.forEach((l) => zone.append(carte(l)));
+    el("fq-vide").hidden = lignes.length > 0;
+  }
+
+  // ---------- 4. copier
+  document.querySelectorAll("[data-copier]").forEach((b) => b.addEventListener("click", async () => {
+    const champ = el(b.dataset.copier);
+    try { await navigator.clipboard.writeText(champ.value); b.textContent = "Copié ✓"; }
+    catch (e) { champ.select(); b.textContent = "Sélectionné : fais Ctrl+C"; }
+    setTimeout(() => { b.textContent = "Copier"; }, 2500);
+  }));
+  el("fq-exporter").addEventListener("click", async () => {
+    el("fq-etat-export").textContent = "";
+    try {
+      const r = await appeler(base + "/export");
+      el("fq-ex-texte").value = r.texte; el("fq-ex-html").value = r.html; el("fq-ex-json").value = r.jsonld;
+      el("fq-export").hidden = false;
+      el("fq-etat-export").textContent = r.nombre + " réponse" + (r.nombre > 1 ? "s" : "") + " validée" + (r.nombre > 1 ? "s" : "") + " ou publiée" + (r.nombre > 1 ? "s" : "") + ".";
+    } catch (err) { el("fq-etat-export").textContent = err.message; }
+  });
+  el("fq-publiee").addEventListener("click", async () => {
+    if (!confirm("Marquer toutes les réponses validées comme publiées sur cette page ?")) return;
+    try {
+      const r = await appeler(base + "/publier", { url: el("fq-url").value });
+      el("fq-etat-export").textContent = r.nombre + " réponse(s) notée(s) comme publiée(s). Reviens la mesurer dans une à deux semaines.";
+      location.reload();
+    } catch (err) { el("fq-etat-export").textContent = err.message; }
+  });
+
+  // ---------- 5. mesurer
+  el("fq-mesurer").addEventListener("click", async (e) => {
+    const bouton = e.currentTarget, zone = el("fq-mesures");
+    bouton.disabled = true; zone.textContent = "Lecture de la Search Console…";
+    try {
+      const r = await appeler(base + "/mesure");
+      zone.textContent = "";
+      r.pages.forEach((p) => {
+        const bloc = creer("div");
+        bloc.append(creer("p", "", "Page " + p.url + " — publiée le " + p.depuis + " (" + p.questions + " question" + (p.questions > 1 ? "s" : "") + ")"));
+        if (p.message) { bloc.append(creer("p", "texte-discret", p.message)); zone.append(bloc); return; }
+        const tableau = creer("table", "fq-table");
+        const tete = creer("tr"); ["", "Jours", "Impressions", "Par jour", "Clics"].forEach((t) => tete.append(creer("th", "", t))); tableau.append(tete);
+        [["28 jours avant", 28, p.avant], ["Depuis la publication", p.jours_apres, p.apres]].forEach(([nom, jours, d]) => {
+          const ligne = creer("tr"); [nom, jours, d.impressions, d.par_jour, d.clics].forEach((v) => ligne.append(creer("td", "", String(v)))); tableau.append(ligne);
+        });
+        bloc.append(tableau); zone.append(bloc);
+      });
+    } catch (err) { zone.textContent = err.message; }
+    bouton.disabled = false;
+  });
+
+  afficherCartes();
+})();
+</script>
+{% endblock %}

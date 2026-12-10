@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% set page_actuelle = "faq" %}
+{% block titre %}FAQ des clients — Fiche Locale{% endblock %}
+{% block contenu %}
+<h1>FAQ d'après les vraies questions</h1>
+<p class="texte-discret">Pour chaque client : les questions que les internautes posent vraiment (Search Console, recherches de la fiche, saisie automatique de Google, questions de ses propres clients), des réponses rédigées par l'IA uniquement d'après ce que le client a confirmé, à copier sur son site. Rien n'est publié par la plateforme.</p>
+
+<div class="fq-outils">
+  {% if espaces %}
+  <label>Groupe
+    <select onchange="location.href = '/faq' + (this.value ? '?etiquette_id=' + this.value : '')">
+      <option value="">Tous mes clients</option>
+      {% for e in espaces %}<option value="{{ e.id }}" {% if espace and espace.id == e.id %}selected{% endif %}>{{ e.nom }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label>Rechercher <input type="search" id="fq-recherche" placeholder="Nom du client"></label>
+</div>
+
+<ul class="fq-liste" id="fq-liste">
+  {% for c in clients %}
+  {% set n = comptes.get(c.id) %}
+  <li data-nom="{{ c.nom|lower }}">
+    <div class="fq-nom"><strong>{{ c.nom }}</strong>
+      <span class="texte-discret">{% if n %}{{ n.total }} question{{ "s" if n.total > 1 }}{% if n.publiees %} · {{ n.publiees }} publiée{{ "s" if n.publiees > 1 }}{% endif %}{% else %}Pas encore de FAQ{% endif %}</span></div>
+    <a class="bouton-secondaire" href="/faq/{{ c.id }}">Ouvrir</a>
+  </li>
+  {% else %}
+  <li><span class="texte-vide">Aucun client dans ce groupe.</span></li>
+  {% endfor %}
+</ul>
+
+<style>
+  .fq-outils{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:flex-end;margin:.8rem 0}
+  .fq-outils label{display:flex;flex-direction:column;gap:.2rem}
+  .fq-liste{list-style:none;padding:0;margin:0}
+  .fq-liste li{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.7rem 0;border-bottom:1px solid var(--carte-bordure)}
+  .fq-nom{flex:1 1 16rem;display:flex;flex-direction:column}
+</style>
+<script>
+  document.getElementById("fq-recherche").addEventListener("input", (e) => {
+    const mot = e.target.value.trim().toLowerCase();
+    document.querySelectorAll("#fq-liste li[data-nom]").forEach((li) => { li.hidden = !!mot && !li.dataset.nom.includes(mot); });
+  });
+</script>
+{% endblock %}
