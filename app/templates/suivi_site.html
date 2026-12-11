@@ -249,7 +249,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
         <button class="btn" type="submit">Afficher</button>
       </span>
     </form>
-    <p class="petit">Du {{ v.debut }} au {{ v.fin }} ({{ v.nb_txt }} jours), {{ v.compare_txt }}. Toute la page suit cette période.</p>{% endif %}
+    <p class="petit">Du {{ v.debut }} au {{ v.fin }} ({{ v.nb_txt }} jours), {{ v.compare_txt }}. Toute la page suit cette période.</p>{% elif a %}<p class="petit">{{ seule_ga4 }}</p>{% endif %}
 
     {% if a %}
     <h2 id="visites"><span class="pictos visites">{{ ico("barres") }}</span>Visites et demandes</h2>

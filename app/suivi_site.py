@@ -161,10 +161,15 @@ def acces_search_console(db: Session, cle: str) -> tuple:
     identifiants = google_oauth.obtenir_identifiants_search_console(db)
     if not identifiants:
         raise RuntimeError("Aucun compte Google connecté à la Search Console sur la plateforme (ou connexion expirée) : reconnecte-le depuis une fiche client.")
-    site = search_console.suggerer_site(search_console.lister_sites(identifiants), SITES[cle]["url"])
+    sites = search_console.lister_sites(identifiants)
+    site = search_console.suggerer_site(sites, SITES[cle]["url"])
     if not site:
-        raise RuntimeError(f"Le compte Google connecté à la plateforme ne voit pas {SITES[cle]['url']} dans la Search Console : "
-                           "ajoute ce compte comme utilisateur de la propriété, ou connecte le compte qui y a accès.")
+        parametre = google_oauth.obtenir_parametre_search_console(db)
+        compte = f" ({parametre.libelle})" if parametre and parametre.libelle else ""
+        vus = ", ".join(s["site"].replace("sc-domain:", "") for s in sites[:12]) or "aucun site"
+        raise RuntimeError(f"Le compte Google connecté à la plateforme{compte} ne voit pas {SITES[cle]['url']} dans la Search Console "
+                           f"(il voit : {vus}{' …' if len(sites) > 12 else ''}). Ajoute ce compte comme utilisateur de la propriété "
+                           "(Search Console › Paramètres › Utilisateurs et autorisations), ou connecte le compte qui y a accès.")
     return identifiants, site
 
 
@@ -317,6 +322,12 @@ def _periode_defaut(donnees: dict) -> tuple:
     return debut, fin, moteur.choisir_comparaison(premier, debut, "an")[0]
 
 
+def _periode_sans_search_console(aujourd_hui: date = None) -> tuple:
+    """Sans chiffres de la Search Console : les 28 jours jusqu'a hier, compares a l'an dernier."""
+    fin = (aujourd_hui or date.today()) - timedelta(days=1)
+    return fin - timedelta(days=moteur.NB_JOURS - 1), fin, "an"
+
+
 def _cle_ga4(debut: date, fin: date, comparer: str) -> str:
     return f"ga4:{debut.isoformat()}_{fin.isoformat()}_{comparer}"
 
@@ -343,9 +354,8 @@ def rafraichir(db: Session, cle: str, aujourd_hui: date = None) -> str:
             if client:
                 _garder(db, cle, "fiche", lambda: moteur.lire_fiche(db, aujourd_hui, client, SITES[cle]["nom"]))
             donnees = _donnees(_ligne(db, cle, "google"))
-            if donnees:
-                debut, fin, comparer = _periode_defaut(donnees)
-                _garder(db, cle, _cle_ga4(debut, fin, comparer), lambda: _lire_ga4_periode(db, cle, debut, fin, comparer))
+            debut, fin, comparer = _periode_defaut(donnees) if donnees else _periode_sans_search_console(aujourd_hui)
+            _garder(db, cle, _cle_ga4(debut, fin, comparer), lambda: _lire_ga4_periode(db, cle, debut, fin, comparer))
             return erreur
         finally:
             _en_cours[cle].clear()
@@ -412,29 +422,33 @@ def _page(request: Request, db: Session, cle: str, admin: bool, message: str = "
                 choix, debut, fin, comparer = "28", *_periode_defaut(donnees)
                 alerte = "Google n'a pas pu lire cette période pour l'instant : voici les 28 derniers jours." + (f" ({str(erreur)[:200]})" if admin else "")
         donnees = dict(donnees, repli=repli)
-        source = _cle_ga4(debut, fin, comparer)
-        gardee = _ligne(db, cle, source)
-        if gardee and gardee.donnees_json:
-            a = _donnees(gardee)
-            erreur_ga4 = gardee.erreur
-        elif gardee and gardee.erreur:
-            erreur_ga4 = gardee.erreur
-        elif not en_lecture:
-            try:
-                a = _periode_gardee(db, cle, source, lambda: _lire_ga4_periode(db, cle, debut, fin, comparer))
-            except Exception as erreur:                        # noqa: BLE001 - la partie Analytics ne s'affiche pas, le reste oui
-                db.rollback()
-                erreur_ga4 = str(erreur)[:400]
+    else:
+        debut, fin, comparer = _periode_sans_search_console()
+    source = _cle_ga4(debut, fin, comparer)
+    gardee = _ligne(db, cle, source)
+    if gardee and gardee.donnees_json:
+        a = _donnees(gardee)
+        erreur_ga4 = gardee.erreur
+    elif gardee and gardee.erreur:
+        erreur_ga4 = gardee.erreur
+    elif not en_lecture:
+        try:
+            a = _periode_gardee(db, cle, source, lambda: _lire_ga4_periode(db, cle, debut, fin, comparer))
+        except Exception as erreur:                        # noqa: BLE001 - la partie Analytics ne s'affiche pas, le reste oui
+            db.rollback()
+            erreur_ga4 = str(erreur)[:400]
     v = moteur.vue(donnees, None, site["nom"], est_marque(cle))
-    textes = moteur._textes_comparaison(v.get("comparer", "an"), v.get("nb", moteur.NB_JOURS), *moteur.periode_reference(
-        date.fromisoformat(v["du"]), date.fromisoformat(v["au"]), v.get("comparer", "an"))) if v else {}
+    if v:
+        debut, fin, comparer = date.fromisoformat(v["du"]), date.fromisoformat(v["au"]), v.get("comparer", "an")
+    textes = moteur._textes_comparaison(comparer, (fin - debut).days + 1, *moteur.periode_reference(debut, fin, comparer))
+    seule_ga4 = "" if v else f"Du {moteur._jour(debut.isoformat())} au {moteur._jour(fin.isoformat())} ({(fin - debut).days + 1} jours), comparé à {textes['ref']}."
     fiche = _ligne(db, cle, "fiche")
     client = client_fiche(db, cle) if admin else None
     lien = str(request.url_for("suivi_site_public", cle=cle, valeur=jeton(cle))) if admin else ""
     base = f"/suivi/{cle}/{jeton(cle)}"
     return _templates.TemplateResponse(request, "suivi_site.html", {
         "s": site, "cle": cle, "v": v, "f": moteur.vue_fiche(_donnees(fiche), v.get("du", ""), v.get("au", ""), comparer_choisi, site["nom"]),
-        "a": vue_ga4(a, site, v.get("comparer", "an"), textes) if v else {}, "choix": choix, "comparaisons": moteur.COMPARAISONS,
+        "a": vue_ga4(a, site, comparer, textes), "seule_ga4": seule_ga4, "choix": choix, "comparaisons": moteur.COMPARAISONS,
         "comparer_choisi": comparer_choisi, "periodes": moteur.PERIODES, "alerte_periode": alerte, "en_lecture": en_lecture,
         "maj": _date_heure(ligne.maj_le) if ligne else "", "admin": admin, "base": base, "cartes": {},
         "erreur": (ligne.erreur if ligne else "") if admin else "", "erreur_ga4": erreur_ga4 if admin else "",
