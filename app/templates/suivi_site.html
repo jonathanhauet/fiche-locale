@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Statistiques · {{ s.nom_long }}</title>
+<style>
+:root{--nuit:#0f2f2c;--vert:#00534f;--barre:#2a8a7c;--menthe:#167a6b;--or:#d4a84a;--fond:#f2f5f4;--ligne:#e2e8e6;--encre:#14211f;--gris:#5a6966;--jauge:#e9f2ef;
+  --bon:#1d5a3c;--bon-f:#e2f0e8;--mal:#7f1420;--mal-f:#f8dde0;--bleu:#3563c9;--violet:#6a4fd0}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;font-family:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--fond);color:var(--encre);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:var(--menthe)}
+h1{font-size:27px;color:var(--encre);margin:0;line-height:1.2;letter-spacing:-.02em}
+h2{font-size:21px;color:var(--encre);margin:38px 0 4px;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+h2::before{content:"";width:6px;height:22px;border-radius:3px;background:var(--menthe)}
+h3{font-size:15px;color:var(--encre);margin:0 0 6px;letter-spacing:-.005em}
+.cadre{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+.cote{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--nuit);color:#e3efec;padding:22px 16px;display:flex;flex-direction:column;gap:18px}
+.marque{display:flex;align-items:center;gap:10px;font-weight:700;color:#fff}
+.marque img{height:38px;width:auto;background:#fff;border-radius:10px;padding:4px 8px}
+.marque span{font-size:15px;line-height:1.2}
+.marque small{display:block;font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#9fc7bf}
+.menu{display:flex;flex-direction:column;gap:2px}
+.menu .groupe{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#8fb9b1;font-weight:700;margin:12px 12px 4px}
+.menu a{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:10px;color:#dbe9e6;font-weight:500;font-size:14px;text-decoration:none}
+.ico{width:17px;height:17px;flex:0 0 auto}
+.menu a .ico{opacity:.8}.menu a:hover .ico,.menu a.actif .ico{opacity:1}
+.menu a.newsletter .ico{color:#f0c76a;opacity:1}.menu a.demande .ico{color:#8fd9c4;opacity:1}.menu a.sms .ico{color:#9db8f5;opacity:1}
+.menu a.actif.newsletter .ico,.menu a.actif.sms .ico{color:#fff}
+.pictos{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;flex:0 0 auto}
+.pictos .ico{width:18px;height:18px}
+.pictos.fiche{background:#e3f1ee;color:var(--menthe)}.pictos.newsletter{background:#fbefd2;color:#7d5a10}.pictos.sms{background:#e3eafa;color:#2c55ad}.pictos.demande{background:#e2f3ec;color:#1d6b52}
+.script{width:100%;font:12px/1.45 ui-monospace,Consolas,monospace;color:#1f2a28;background:#f6f8f7;border:1px solid #d5dedb;border-radius:8px;padding:10px;margin:8px 0;resize:vertical}
+.etapes{padding-left:20px;margin:8px 0}.etapes li{margin:3px 0}
+h2:has(.pictos)::before{display:none}
+.menu a:hover{background:rgba(255,255,255,.08);color:#fff}
+.menu a.actif{background:var(--menthe);color:#fff;font-weight:600}
+.bas{margin-top:auto;display:grid;gap:8px}
+.maj{font-size:12px;color:#a9cdc6}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.actions form{margin:0}
+.btn{display:inline-block;border:0;border-radius:10px;padding:9px 14px;font:600 14px/1.2 inherit;font-family:inherit;cursor:pointer;background:var(--or);color:#1f2b1c;text-decoration:none;white-space:nowrap}
+.btn:hover{filter:brightness(1.07)}
+.btn.clair{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25)}
+.btn[disabled]{opacity:.7;cursor:wait}
+.btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+main{padding:28px 36px 70px;max-width:1180px;width:100%;min-width:0}
+.entete{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:6px}
+.entete .sous-titre{color:var(--gris);font-size:14px;margin:4px 0 0}
+.etat{display:inline-flex;align-items:center;gap:7px;background:#e3f3ee;color:#11523f;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.etat::before{content:"";width:8px;height:8px;border-radius:50%;background:#1f9d6e}
+.etat.lecture{background:#fff4d9;color:#5a420a}.etat.lecture::before{background:var(--or)}
+.carte,.chiffre{background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:16px;box-shadow:0 1px 2px rgba(15,47,44,.04),0 6px 18px rgba(15,47,44,.04)}
+.carte{padding:18px 20px;margin-bottom:16px;min-width:0}
+.petit{color:var(--gris);font-size:13px;margin:0 0 12px}
+.deux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.deux .carte{margin-bottom:0}
+.chiffres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:14px 0 18px}
+.chiffre{padding:15px 16px 14px;border-left:4px solid var(--c,var(--menthe));display:flex;flex-direction:column}
+.chiffre:nth-child(4n+1){--c:var(--menthe);--t:#0f6b5d}.chiffre:nth-child(4n+2){--c:var(--bleu);--t:#2c55ad}
+.chiffre:nth-child(4n+3){--c:var(--violet);--t:#5640b0}.chiffre:nth-child(4n+4){--c:var(--or);--t:#7d5a10}
+.chiffre strong{display:block;font-size:30px;line-height:1.1;color:var(--encre);font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:4px}
+.chiffre span{display:block;color:var(--gris);font-size:13px}
+.chiffre .titre{order:-1;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--gris)}
+.chiffre .evo{display:inline-block;align-self:flex-start;margin-top:8px}
+.chiffre .vs{font-size:12px;margin-top:3px;color:var(--t,var(--gris));font-weight:600}
+.chiffre .expl{margin-top:8px;font-size:12.5px;line-height:1.4}
+.chiffres.quatre{grid-template-columns:repeat(4,minmax(0,1fr))}
+.evo{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:#eef1f0;color:#3c4a47;white-space:nowrap}
+.chiffre .evo.bon,.evo.bon{background:var(--bon-f);color:var(--bon)}
+.chiffre .evo.mauvais,.evo.mauvais{background:var(--mal-f);color:var(--mal)}
+.barres{display:flex;align-items:flex-end;gap:3px;height:210px;border-bottom:1px solid var(--ligne);background:repeating-linear-gradient(to top,transparent 0,transparent 51.5px,#eef2f1 51.5px,#eef2f1 52.5px)}
+.barre{flex:1;height:100%;display:flex;align-items:flex-end;min-width:0;position:relative;cursor:default}
+.barre i{display:block;width:100%;background:var(--barre);border-radius:4px 4px 0 0;min-height:2px}
+.barre:hover i,.barre:focus-visible i{background:var(--vert)}
+.barre:focus-visible{outline:2px solid var(--or)}
+.envois{display:flex;gap:3px;margin-top:5px;min-height:16px}
+.envois span{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px}
+.pastille{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;font-size:9px;font-weight:800;line-height:1;font-style:normal}
+.pastille .ico{width:10px;height:10px;stroke-width:2.4}
+.pastille.newsletter{background:var(--or);color:#2d2205}.pastille.sms{background:var(--bleu);color:#fff}.pastille.plus{background:#dfe6e4;color:var(--encre)}
+a.pastille{text-decoration:none;transition:transform .12s}a.pastille:hover,a.pastille:focus-visible{transform:scale(1.25)}
+#carte{position:fixed;z-index:10;width:300px;background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:14px;box-shadow:0 14px 36px rgba(15,47,44,.2);padding:12px;pointer-events:none}
+#carte[hidden],#carte [hidden]{display:none}
+.carte-tete{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gris)}
+.carte-titre{display:block;font-size:14px;margin:3px 0 4px;line-height:1.3}
+.carte-chiffres{margin:0 0 9px;font-size:12.5px;color:var(--gris)}
+.carte-mail{height:230px;overflow:hidden;border:1px solid var(--ligne);border-radius:10px;background:#fff}
+.carte-mail iframe{width:640px;height:1100px;border:0;transform:scale(.43125);transform-origin:0 0;pointer-events:none;background:#fff}
+.carte-texte{margin:0;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere;max-height:60vh;overflow:hidden;background:#e8eefb;color:#1d2f55;border-radius:12px 12px 12px 3px;padding:9px 11px;white-space:pre-line}
+.sms-nom{display:block;font-size:14px}
+.sms-texte{display:block;max-width:62ch;margin:5px 0 2px;font-size:13.5px;line-height:1.45;background:#e8eefb;color:#1d2f55;border-radius:12px 12px 12px 3px;padding:8px 11px;white-space:pre-line;overflow-wrap:anywhere}
+.carte-action{margin:8px 0 0;font-size:12px;color:var(--menthe);font-weight:600}
+.carte-action:empty{display:none}
+.legende-envois{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--gris);margin:10px 0 0;align-items:center}
+.legende-envois span{display:inline-flex;align-items:center;gap:6px}
+.jours{display:flex;gap:3px;margin-top:4px}
+.jours small{flex:1;min-width:0;font-size:10px;line-height:1.15;text-align:center;color:var(--gris)}
+#bulle{position:fixed;z-index:9;pointer-events:none;background:#10211f;color:#fff;border-radius:10px;padding:8px 11px;font-size:13px;line-height:1.4;max-width:260px;display:none;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.tab{width:100%;border-collapse:collapse;font-size:14px}
+.tab th{text-align:left;color:var(--gris);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:6px 6px;vertical-align:bottom}
+.tab td{padding:8px 6px;border-top:1px solid var(--ligne);overflow-wrap:anywhere;color:var(--encre)}
+.tab .n{text-align:right;white-space:nowrap;width:1%;padding-left:10px;font-variant-numeric:tabular-nums}
+.jauge{position:relative}
+.jauge i{position:absolute;left:0;top:5px;bottom:5px;background:var(--jauge);border-radius:6px}
+.jauge span,.jauge a{position:relative}
+.sous{display:block;font-size:12px;color:var(--gris)}
+.tab td.plus{color:var(--bon);font-weight:700}.tab td.moins{color:var(--mal);font-weight:700}
+.semaine{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.semaine li{display:grid;grid-template-columns:82px 1fr 46px;gap:10px;align-items:center;font-size:14px}
+.semaine li>span:nth-child(2){background:#f1f5f4;border-radius:999px}
+.semaine b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.semaine i{display:block;height:12px;background:var(--barre);border-radius:999px;min-width:4px}
+.rond{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin:6px 0 4px}
+.donut{--p:50;width:132px;height:132px;flex:0 0 auto;border-radius:50%;background:conic-gradient(var(--vert) calc(var(--p) * 1%),#fff 0 calc(var(--p) * 1% + .6%),var(--or) 0 99.4%,#fff 0);display:grid;place-items:center}
+.donut::after{content:"";grid-area:1/1;width:88px;height:88px;border-radius:50%;background:#fff}
+.donut b{grid-area:1/1;z-index:1;font-size:24px;line-height:1;text-align:center;letter-spacing:-.02em}
+.donut b small{display:block;font-size:10.5px;font-weight:600;color:var(--gris);letter-spacing:0;margin-top:3px}
+.legende{display:grid;gap:8px;font-size:14px;margin:0;padding:0;list-style:none;flex:1;min-width:200px}
+.legende li{display:flex;gap:8px;align-items:baseline}
+.legende li::before{content:"";flex:0 0 auto;width:11px;height:11px;border-radius:3px;background:var(--vert);transform:translateY(1px)}
+.legende li:last-child::before{background:var(--or)}
+.note{background:#fff7e0;color:#4d3a08;border:1px solid #ead396;border-radius:12px;padding:12px 16px;margin:0 0 14px}
+.note.mal{background:var(--mal-f);color:var(--mal);border-color:#e5b3b9}
+.note .btn{margin-top:8px}
+.admin{margin-bottom:8px}
+.lien{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.lien input{flex:1;min-width:200px;border:1px solid var(--ligne);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;background:#fff;color:var(--encre)}
+details summary{cursor:pointer;color:var(--menthe);font-weight:600;margin-top:12px}
+dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
+.defile{overflow-x:auto}
+.aide{display:grid;gap:4px;margin:0 0 12px;font-size:13.5px;color:#34413e}
+.aide p{margin:0}.aide b{color:var(--menthe)}
+.phrase{background:#e9f4f1;color:#0f3f39;border-left:4px solid var(--menthe);border-radius:0 12px 12px 0;padding:10px 14px;margin:0 0 12px;font-size:15px}
+.mots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;margin:8px 0 0}
+.mots dt{color:var(--menthe)}.mots dd{margin:0;color:var(--encre);font-size:14px}
+.periode{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;background:#fff;color:var(--encre);border:1px solid var(--ligne);border-radius:16px;padding:12px 16px;margin:14px 0 10px}
+.periode label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gris)}
+.periode select,.periode input{font:inherit;font-size:15px;letter-spacing:0;text-transform:none;color:var(--encre);background:#fff;border:1px solid var(--ligne);border-radius:10px;padding:7px 10px}
+.periode .dates{display:flex;gap:10px;flex-wrap:wrap}
+.periode .dates[hidden]{display:none}
+@media (max-width:1100px){.chiffres.quatre{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){
+  .cadre{grid-template-columns:minmax(0,1fr)}
+  .cote{position:sticky;top:0;z-index:5;height:auto;padding:10px 12px;gap:8px;flex-direction:column}
+  .haut-mobile{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .marque img{height:32px}.marque small{display:none}
+  .menu{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:2px;scrollbar-width:none}.menu::-webkit-scrollbar{display:none}
+  .menu .groupe{display:none}
+  .menu a{flex:0 0 auto;background:rgba(255,255,255,.08);padding:7px 11px;font-size:13px}
+  .bas{margin:0}.bas .maj,.bas .voir{display:none}
+  main{padding:16px 12px 50px}
+  .entete{flex-direction:column;gap:8px}
+  .deux,.mots{grid-template-columns:minmax(0,1fr)}
+  .chiffres,.chiffres.quatre{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .chiffre{padding:12px}.chiffre strong{font-size:24px}
+  .barres{gap:2px;height:160px}.jours small{font-size:8px}.jours small:nth-child(even){visibility:hidden}.jours,.envois{gap:2px}
+  .pastille{width:7px;height:7px;font-size:0}.envois .pastille .ico{display:none}
+  html{scroll-padding-top:120px}
+}
+@media (min-width:901px){.haut-mobile{display:contents}.menu{order:2}.bas{order:3}}
+@media (max-width:480px){.facultatif{display:none}.donut{width:110px;height:110px}.donut::after{width:72px;height:72px}}
+@media print{.cote,.admin,.periode{display:none}.cadre{display:block}main{padding:0}}
+.marque img.clair{background:none;padding:0;height:34px}
+.pictos.visites{background:#e6ecf5;color:#2E5590}
+.note-cookies{font-size:12.5px;color:var(--gris);margin:-4px 0 12px}
+</style>
+<style>:root{ {% for k, c in s.couleurs.items() %}--{{ k }}:{{ c }};{% endfor %} }</style>
+</head>
+<body>
+{% macro aide(montre, lire, faire, clair) %}
+<div class="aide"><p><b>Ce que ça montre :</b> {{ montre }}</p>{% if lire %}<p><b>Comment lire :</b> {{ lire }}</p>{% endif %}{% if faire %}<p><b>À quoi ça sert :</b> {{ faire }}</p>{% endif %}</div>
+{% if clair %}<p class="phrase"><strong>En clair :</strong> {{ clair }}</p>{% endif %}
+{% endmacro %}
+{% macro ico(nom) %}<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ {
+  "livre": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  "resume": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  "barres": '<path d="M3 21h18"/><path d="M6 17v-5M12 17V5M18 17V9"/>',
+  "loupe": '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  "cible": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  "page": '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+  "tendance": '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  "question": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5h.01"/>',
+  "calendrier": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  "epingle": '<path d="M12 22s7-6.1 7-12a7 7 0 0 0-14 0c0 5.9 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+  "mail": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  "demande": '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  "sms": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>',
+}[nom]|safe }}</svg>{% endmacro %}
+{% macro evo(e) %}{% if e %}<span class="evo {{ e.lecture }}">{{ e.texte }}</span>{% endif %}{% endmacro %}
+{% macro mouvements(liste, titre, colonne, sens) %}
+<div class="carte"><h3>{{ titre }}</h3>
+  {% if not v.compare %}<p class="petit">La comparaison s'affichera quand Google aura deux périodes complètes.</p>
+  {% elif not liste %}<p class="petit">Rien de marquant (moins de 3 clics d'écart).</p>
+  {% else %}<table class="tab"><tr><th>{{ colonne }}</th><th class="n">Avant → après</th><th class="n">Écart</th></tr>
+  {% for m in liste %}<tr><td>{{ m.cle }}</td><td class="n">{{ m.avant }} → {{ m.apres }}</td><td class="n {{ sens }}">{{ m.ecart_txt }}</td></tr>{% endfor %}</table>{% endif %}
+</div>
+{% endmacro %}
+<div class="cadre">
+  <aside class="cote">
+    <div class="haut-mobile">
+      <div class="marque"><img src="{{ s.logo }}" alt="{{ s.nom }}"{% if s.logo_clair %} class="clair"{% endif %}><span><small>Tableau de bord</small>Statistiques</span></div>
+      <div class="bas">
+        {% if en_lecture and maj %}<span class="maj">Lecture en cours…</span>{% elif maj %}<span class="maj">Chiffres lus le {{ maj }}</span>{% endif %}
+        <div class="actions">
+          <form method="post" action="{{ base }}/actualiser" onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Lecture…'"><button class="btn">↻ Actualiser</button></form>
+          <a class="btn clair voir" href="{{ s.url }}" target="_blank" rel="noopener">Voir le site ↗</a>
+        </div>
+      </div>
+    </div>
+    <nav class="menu" aria-label="Sections">
+      {% if a %}<span class="groupe">Visites du site</span><a href="#visites">{{ ico("barres") }}Visites et demandes</a><a href="#provenance">{{ ico("cible") }}D'où viennent les visites</a>{% endif %}
+      <span class="groupe">Le site dans Google</span>
+      <a href="#mots">{{ ico("livre") }}Mots à connaître</a><a href="#resume">{{ ico("resume") }}Résumé</a><a href="#jours">{{ ico("barres") }}{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] if v else "Jour par jour" }}</a><a href="#recherches">{{ ico("loupe") }}Recherches</a><a href="#progresser">{{ ico("cible") }}Où progresser</a><a href="#pages">{{ ico("page") }}Pages</a>
+      <a href="#tendances">{{ ico("tendance") }}Hausses et baisses</a><a href="#questions">{{ ico("question") }}Questions</a><a href="#mois">{{ ico("calendrier") }}Mois par mois</a>
+      {% if f %}<span class="groupe">Google Maps</span><a href="#fiche">{{ ico("epingle") }}Fiche Google</a>{% endif %}
+    </nav>
+  </aside>
+  <main>
+    {% if admin %}<div class="admin">
+      {% if message %}<p class="note" role="status">{{ message }}</p>{% endif %}
+      {% if erreur %}<div class="note mal"><strong>Search Console : lecture impossible.</strong> {{ erreur }}</div>{% endif %}
+      {% if erreur_ga4 %}<div class="note mal"><strong>Google Analytics : lecture impossible.</strong> {{ erreur_ga4 }}</div>{% endif %}
+      {% if not fiche_reliee %}<p class="note">Fiche Google : aucun client « {{ s.nom }} » avec sa fiche Google reliée sur la plateforme. Relie la fiche à ce client pour afficher la partie Fiche Google.</p>{% endif %}
+      {% if erreur_fiche %}<div class="note mal"><strong>Fiche Google : lecture impossible.</strong> {{ erreur_fiche }}</div>{% endif %}
+      {% if erreur_mots %}<p class="petit">Fiche Google : les recherches qui font voir la fiche n'ont pas pu être lues ({{ erreur_mots }}).</p>{% endif %}
+      <div class="carte"><h3>Réglages (visibles par toi seul)</h3>
+        <p class="petit">Sources lues avec les connexions de la plateforme : Search Console et Google Analytics (propriété {{ s.ga4 }}){% if fiche_reliee %}, fiche Google du client « {{ fiche_reliee }} »{% endif %}.</p>
+        <span class="petit">Lien à donner au client : il ouvre la page sans mot de passe.</span>
+        <div class="lien"><input id="lien" readonly value="{{ lien }}" aria-label="Lien à partager"><button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('lien').value);this.textContent='Copié'">Copier</button></div>
+      </div></div>{% endif %}
+
+    <div class="entete">
+      <div><h1>Statistiques de {{ s.nom }}</h1><p class="sous-titre">{{ s.nom_long }} · {% if a %}les visites et les demandes, {% endif %}le site dans Google{% if f %}, la fiche Google{% endif %}</p></div>
+      {% if en_lecture %}<span class="etat lecture">Lecture en cours</span>{% elif maj %}<span class="etat">À jour · {{ maj }}</span>{% endif %}
+    </div>
+    <p class="petit">Cette page rassemble {% if a %}les <a href="#visites">visites du site et les demandes envoyées</a> (Google Analytics), puis {% endif %}ce qui se passe quand quelqu'un <a href="#resume">cherche sur Google</a> et voit, ou visite, le site{% if f %}, et la <a href="#fiche">fiche Google</a> (Google Maps){% endif %}.</p>
+    {% if v %}{% if alerte_periode %}<p class="note" role="status">{{ alerte_periode }}</p>{% endif %}
+    <form class="periode" method="get" id="periode">
+      <label>Période affichée
+        <select name="periode" id="choix-periode">{% for c, nom, n in periodes %}<option value="{{ c }}"{% if choix == c %} selected{% endif %}>{{ nom }}</option>{% endfor %}<option value="choix"{% if choix == "choix" %} selected{% endif %}>Dates au choix…</option></select></label>
+      <label>Comparer avec
+        <select name="comparer" id="choix-comparer">{% for c, nom in comparaisons %}<option value="{{ c }}"{% if comparer_choisi == c %} selected{% endif %}>{{ nom }}</option>{% endfor %}</select></label>
+      <span class="dates" id="dates"{% if choix != "choix" %} hidden{% endif %}>
+        <label>Du <input type="date" name="du" value="{{ v.du }}" min="{{ v.premier_jour }}" max="{{ v.dernier_jour }}"></label>
+        <label>Au <input type="date" name="au" value="{{ v.au }}" min="{{ v.premier_jour }}" max="{{ v.dernier_jour }}"></label>
+        <button class="btn" type="submit">Afficher</button>
+      </span>
+    </form>
+    <p class="petit">Du {{ v.debut }} au {{ v.fin }} ({{ v.nb_txt }} jours), {{ v.compare_txt }}. Toute la page suit cette période.</p>{% endif %}
+
+    {% if a %}
+    <h2 id="visites"><span class="pictos visites">{{ ico("barres") }}</span>Visites et demandes</h2>
+    <p class="petit">Toutes les visites du site, d'où qu'elles viennent : Google, publicité, réseaux sociaux, e-mails, adresse tapée.</p>
+    <p class="note-cookies">Google Analytics ne compte que les visiteurs qui acceptent les cookies : les vrais chiffres sont un peu plus hauts. Les comparaisons restent justes.</p>
+    {% if a.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ a.clair.resume }}</p>{% endif %}
+    <div class="chiffres quatre">{% for t in a.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
+    <div class="carte"><h3>Les demandes envoyées par le site</h3>
+      {{ aide("les formulaires envoyés, par type. Chaque formulaire mène à sa page de remerciement : on compte les visites de ces pages.", "« Avant » = " ~ v.ref_de ~ ". Une personne qui envoie deux fois le même formulaire compte deux fois.", "voir quels formulaires marchent, et si une campagne (portes ouvertes, publicité, newsletter) fait monter les demandes.", a.clair.demandes) }}
+      <table class="tab"><tr><th>Demande</th><th class="n">Nombre</th><th class="n">Avant</th><th class="n">Évolution</th></tr>
+      {% for d in a.types %}<tr><td class="jauge"><i style="width:{{ d.largeur }}%"></i><span>{{ d.nom }}</span></td><td class="n"><strong>{{ d.txt }}</strong></td><td class="n">{{ d.ref_txt }}</td><td class="n">{% if d.evo %}{{ evo(d.evo) }}{% else %}—{% endif %}</td></tr>{% endfor %}</table></div>
+    {% if a.barres %}<div class="carte"><h3>Visites jour par jour</h3>
+      {{ aide("le nombre de visites du site chaque jour, toutes provenances confondues.", "passez sur une barre (ou touchez-la) pour voir le chiffre.", "repérer l'effet d'une publication, d'un e-mail ou d'une publicité.", "") }}
+      <div class="barres">{% for b in a.barres %}<div class="barre" tabindex="0" data-bulle="{{ b.bulle }}" aria-label="{{ b.bulle }}"><i style="height:{{ b.hauteur }}%"></i></div>{% endfor %}</div>
+      <div class="jours" aria-hidden="true">{% for b in a.barres %}<small>{{ b.initiale }}<br>{{ b.numero }}</small>{% endfor %}</div></div>{% endif %}
+    <h2 id="provenance">D'où viennent les visites</h2>
+    <div class="deux">
+      <div class="carte"><h3>Par grande famille</h3>{{ aide("d'où arrivent les visiteurs : recherche Google, publicité, réseaux sociaux, e-mails, accès direct.", "« Part » = sur 100 visites. L'évolution compare à " ~ v.ref_de|replace("de ", "", 1) ~ ".", "voir ce qui amène du monde, et ce qui progresse.", "") }}
+        <table class="tab"><tr><th>Provenance</th><th class="n">Visites</th><th class="n">Part</th><th class="n facultatif">Évolution</th></tr>
+        {% for c in a.canaux %}<tr><td class="jauge"><i style="width:{{ c.part }}%"></i><span>{{ c.nom }}</span></td><td class="n">{{ c.txt }}</td><td class="n">{{ c.part }} %</td><td class="n facultatif">{% if c.evo %}{{ evo(c.evo) }}{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan="4">Pas encore de visite sur cette période.</td></tr>{% endfor %}</table></div>
+      <div class="carte"><h3>Dans le détail</h3>{{ aide("le site ou l'outil exact d'où vient la visite (google, facebook, brevo pour les e-mails…).", "« publicité » = une annonce payante, « recherche » = un résultat gratuit, « lien » = un lien sur un autre site.", "vérifier qu'une newsletter ou une campagne a bien amené des visites.", "") }}
+        <table class="tab"><tr><th>Source</th><th class="n">Visites</th></tr>{% for x in a.sources %}<tr><td class="jauge"><i style="width:{{ x.largeur }}%"></i><span>{{ x.nom }}</span></td><td class="n">{{ x.txt }}</td></tr>{% else %}<tr><td colspan="2">Pas encore de visite.</td></tr>{% endfor %}</table></div>
+    </div>
+    <div class="deux">
+      <div class="carte"><h3>Les pages les plus vues</h3>{{ aide("les pages du site que les visiteurs ont ouvertes le plus souvent (pages de remerciement à part).", "« Vues » = nombre de fois où la page a été ouverte.", "savoir ce qui intéresse les visiteurs.", "") }}
+        <table class="tab"><tr><th>Page</th><th class="n">Vues</th></tr>{% for p in a.pages %}<tr><td class="jauge"><i style="width:{{ p.largeur }}%"></i><a href="{{ a.pages_url[loop.index0] }}" target="_blank" rel="noopener">{{ p.nom }}</a></td><td class="n">{{ p.txt }}</td></tr>{% else %}<tr><td colspan="2">Pas encore de page vue.</td></tr>{% endfor %}</table></div>
+      <div class="carte"><h3>Appareils et villes</h3>{{ aide("avec quoi et d'où les visiteurs ouvrent le site (ville estimée par Google).", "", "si le téléphone est devant, c'est d'abord sur téléphone que le site doit être facile à utiliser.", "") }}
+        <table class="tab"><tr><th>Appareil</th><th class="n">Personnes</th><th class="n">Part</th></tr>{% for x in a.appareils %}<tr><td class="jauge"><i style="width:{{ x.part }}%"></i><span>{{ x.nom }}</span></td><td class="n">{{ x.txt }}</td><td class="n">{{ x.part }} %</td></tr>{% endfor %}</table>
+        <table class="tab" style="margin-top:12px"><tr><th>Ville</th><th class="n">Personnes</th></tr>{% for x in a.villes %}<tr><td class="jauge"><i style="width:{{ x.largeur }}%"></i><span>{{ x.nom }}</span></td><td class="n">{{ x.txt }}</td></tr>{% endfor %}</table></div>
+    </div>
+    {% endif %}
+
+    <h2 id="google">Le site dans Google</h2>
+    <p class="petit">À partir d'ici : seulement ce qui se passe dans les résultats de recherche Google (Search Console), y compris quand personne ne clique.</p>
+    <div class="carte" id="mots"><h3>4 mots à connaître</h3><dl class="mots">
+      <div><dt>Affichage</dt><dd>Le site apparaît dans les résultats de Google. La personne n'a pas forcément cliqué.</dd></div>
+      <div><dt>Clic</dt><dd>La personne a cliqué sur le site de {{ s.nom }}.</dd></div>
+      <div><dt>Taux de clic</dt><dd>Sur 100 affichages, le nombre de clics. Exemple : 8&nbsp;% = 8 clics pour 100 affichages.</dd></div>
+      <div><dt>Position</dt><dd>La place dans les résultats. 1 = tout en haut. Au-delà de 10, on est souvent en page 2, et peu de gens y vont.</dd></div>
+    </dl></div>
+    <h2 id="resume">Résumé Google</h2>
+    {% if not v %}
+    <p class="note">{% if en_lecture %}Les chiffres sont en cours de lecture. La page va se mettre à jour toute seule.{% else %}Les chiffres ne sont pas encore disponibles.{% endif %}</p>
+    {% else %}
+    <p class="petit">Du {{ v.debut }} au {{ v.fin }} ({{ v.nb_txt }} jours), {{ v.compare_txt }}. Google publie ses chiffres avec 2 à 3 jours de retard et garde 16 mois. Les parties « Les jours où l'on cherche le plus » et « Mois par mois » ne changent pas avec la période.</p>
+    {% if v.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ v.clair.resume }}</p>{% endif %}
+    <p class="petit">Vert ▲ = mieux qu'avant. Rouge ▼ = moins bien qu'avant.</p>
+    {% if v.vide %}<p class="note">Google n'a encore enregistré aucun affichage sur cette période.</p>{% endif %}
+    <div class="chiffres">{% for t in v.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
+
+    <h2 id="jours">{{ {"jour": "Jour par jour", "semaine": "Semaine par semaine", "mois": "Mois après mois"}[v.unite] }}</h2>
+    <div class="carte"><h3>Clics par {{ v.unite }} depuis Google ({{ v.nb_txt }} jours)</h3>
+      {{ aide("combien de clics Google a amenés sur le site, " ~ {"jour": "chaque jour", "semaine": "chaque semaine", "mois": "chaque mois"}[v.unite] ~ ".", "une barre = " ~ {"jour": "un jour", "semaine": "une semaine (du lundi au dimanche)", "mois": "un mois"}[v.unite] ~ ". Plus elle est haute, plus il y a eu de clics. Passez sur une barre (ou touchez-la) pour voir le chiffre. La barre la plus haute a fait " ~ v.barres_max ~ " clics.", "voir si un e-mail, une publication ou un événement a fait monter les recherches ce jour-là." ~ (" Les pastilles sous les barres marquent les envois (enveloppe = newsletter, bulle = SMS). Un clic dans le mail ou le SMS lui-même ne passe pas par Google et n'est pas compté ici : on voit les gens qui cherchent " ~ s.nom ~ " sur Google après l'envoi." if v.avec_envois else ""), v.clair.envois) }}
+      <div class="barres">{% for b in v.barres %}<div class="barre" tabindex="0" data-bulle="{{ b.bulle }}" aria-label="{{ b.bulle }}"><i style="height:{{ b.hauteur }}%"></i></div>{% endfor %}</div>
+      {% if v.avec_envois %}<div class="envois">{% for b in v.barres %}<span>{% for e in b.envois[:2] %}<a class="pastille {{ e.type }}" data-envoi="{{ e.cle }}" aria-label="{{ e.nature }} « {{ e.titre }} »" {% if e.type == "newsletter" %}href="{{ base }}/newsletter/{{ e.id }}" target="_blank" rel="noopener"{% else %}href="#sms"{% endif %}>{{ ico("mail" if e.type == "newsletter" else "sms") }}</a>{% endfor %}{% if b.envois|length > 2 %}<i class="pastille plus">+</i>{% endif %}</span>{% endfor %}</div>{% endif %}
+      <div class="jours" aria-hidden="true">{% for b in v.barres %}<small>{{ b.initiale }}<br>{{ b.numero }}</small>{% endfor %}</div>
+      <details><summary>Voir les chiffres {{ {"jour": "jour par jour", "semaine": "semaine par semaine", "mois": "mois par mois"}[v.unite] }}</summary><table class="tab"><tr><th>{{ v.unite|capitalize }}</th><th class="n">Clics</th><th class="n">Affichages</th>{% if v.avec_envois %}<th>Envois</th>{% endif %}</tr>{% for b in v.barres|reverse %}<tr><td>{{ b.jour|capitalize }}</td><td class="n">{{ b.clics }}</td><td class="n">{{ b.affichages }}</td>{% if v.avec_envois %}<td>{% for e in b.envois %}{{ e.nature }} « {{ e.titre }} »{% if not loop.last %}<br>{% endif %}{% endfor %}</td>{% endif %}</tr>{% endfor %}</table></details>
+      {% if v.avec_envois %}<p class="legende-envois">{% if v.avec_newsletter %}<span><i class="pastille newsletter">{{ ico("mail") }}</i>Newsletter</span>{% endif %}{% if v.avec_sms %}<span><i class="pastille sms">{{ ico("sms") }}</i>SMS</span>{% endif %}<span>Passez sur une pastille pour voir l'envoi{% if v.avec_newsletter %}, cliquez dessus pour ouvrir la newsletter en entier{% endif %}.</span></p>{% endif %}
+    </div>
+    <div class="deux">
+      <div class="carte"><h3>Les jours où l'on cherche le plus {{ s.nom }}</h3>{{ aide("le nombre moyen de clics pour chaque jour de la semaine, sur les 12 dernières semaines.", "", "savoir quand les gens cherchent " ~ s.nom ~ ", par exemple pour choisir le jour d'une publication.", v.clair.semaine) }}
+        <ul class="semaine">{% for s in v.semaine %}<li><span>{{ s.nom }}</span><span><i style="width:{{ s.largeur }}%"></i></span><b>{{ s.txt }}</b></li>{% endfor %}</ul></div>
+      <div class="carte"><h3>Sur quel appareil</h3>{{ aide("avec quoi les gens ouvrent le site, sur la période choisie (" ~ v.nb_txt ~ " jours).", "", "si le téléphone est devant, c'est d'abord sur téléphone que le site doit être facile à utiliser.", v.clair.appareils) }}
+        <table class="tab"><tr><th>Appareil</th><th class="n">Clics</th><th class="n">Part</th></tr>{% for a in v.appareils %}<tr><td class="jauge"><i style="width:{{ a.part }}%"></i><span>{{ a.nom }}</span></td><td class="n">{{ a.clics_txt }}</td><td class="n">{{ a.part }} %</td></tr>{% else %}<tr><td colspan="3">Pas encore de données.</td></tr>{% endfor %}</table></div>
+    </div>
+
+    <h2 id="recherches">Ce que les gens tapent dans Google</h2>
+    {% if v.part_marque is not none %}<div class="carte"><h3>Connaissent-ils déjà {{ s.nom }} ?</h3>
+      {{ aide("si les gens ont tapé le nom « " ~ s.nom ~ " », ou autre chose comme « " ~ s.exemple ~ " ».", "la partie verte du cercle, ce sont les gens qui connaissent déjà le nom. La partie dorée, ce sont ceux qui cherchaient une activité et sont tombés sur " ~ s.nom ~ ".", "la partie dorée amène de nouvelles personnes. C'est elle qu'on cherche à faire grandir.", v.clair.marque) }}
+      <div class="rond"><div class="donut" style="--p:{{ v.part_marque }}" role="img" aria-label="{{ v.part_marque }} % des clics avec le nom {{ s.nom }}, {{ 100 - v.part_marque }} % sans"><b>{{ 100 - v.part_marque }} %<small>nouvelles<br>personnes</small></b></div>
+      <ul class="legende"><li><span><strong>{{ v.part_marque }} %</strong> des clics : ils ont tapé le nom {{ s.nom }} ({{ v.clics_marque }})</span></li><li><span><strong>{{ 100 - v.part_marque }} %</strong> : ils cherchaient une activité et ont trouvé {{ s.nom }} ({{ v.clics_decouverte }})</span></li></ul></div>
+      {% if v.clair.detail_marque %}<p class="petit" style="margin:6px 0 0">{{ v.clair.detail_marque }}</p>{% endif %}</div>{% endif %}
+    {% macro recherches(liste, vide) %}<div class="defile"><table class="tab"><tr><th>Recherche</th><th class="n">Clics</th><th class="n">Affich.</th><th class="n facultatif">Position</th></tr>
+      {% for r in liste %}<tr><td class="jauge"><i style="width:{{ r.largeur }}%"></i><span>{{ r.cle }}</span></td><td class="n">{{ r.clics_txt }}</td><td class="n">{{ r.affichages_txt }}</td><td class="n facultatif">{{ r.position_txt }}</td></tr>{% else %}<tr><td colspan="4">{{ vide }}</td></tr>{% endfor %}</table></div>{% endmacro %}
+    <div class="deux">
+      <div class="carte"><h3>Sans le nom {{ s.nom }}</h3>{{ aide("les mots tapés par des gens qui n'ont pas écrit le nom du club. Certains n'ont rien à voir avec " ~ s.nom ~ " : Google l'affiche quand même.", "« Affich. » = nombre d'affichages. Beaucoup d'affichages et peu de clics : " ~ s.nom ~ " est trop bas dans la page, ou la recherche ne correspond pas.", "repérer les activités que les gens cherchent.", "") }}{{ recherches(v.decouverte, "Aucune recherche de ce type pour l'instant.") }}</div>
+      <div class="carte"><h3>Avec le nom {{ s.nom }}</h3>{{ aide("les mots tapés par des gens qui connaissent déjà le nom.", "une position proche de 1 est normale pour son propre nom. Plus bas, c'est que d'autres sites ou entreprises portent le même nom.", "voir ce que veulent les gens qui connaissent le club : les tarifs, l'adresse, les suites…", "") }}{{ recherches(v.marque, "Aucune recherche de ce type pour l'instant.") }}</div>
+    </div>
+
+    <h2 id="progresser">Où progresser</h2>
+    <div class="carte"><h3>Recherches à portée de main</h3>{{ aide("les recherches où " ~ s.nom ~ " apparaît déjà, mais entre la 4e et la 20e place. La plupart des gens cliquent plus haut.", "sous chaque recherche, la page du site que Google affiche. En haut du tableau, les recherches les plus vues.", "ce sont les pages à améliorer en premier : un titre plus clair, plus de détails. Laissez de côté les recherches sans rapport avec le club.", v.clair.portee) }}
+      <div class="defile"><table class="tab"><tr><th>Recherche et page affichée</th><th class="n">Affich.</th><th class="n">Clics</th><th class="n">Position</th></tr>
+      {% for r in v.portee %}<tr><td>{{ r.cle }}{% if r.page %}<a class="sous" href="{{ r.url }}" target="_blank" rel="noopener">{{ r.page }}</a>{% endif %}</td><td class="n">{{ r.affichages_txt }}</td><td class="n">{{ r.clics_txt }}</td><td class="n">{{ r.position_txt }}</td></tr>{% else %}<tr><td colspan="4">Aucune recherche dans ce cas pour l'instant.</td></tr>{% endfor %}</table></div></div>
+
+    <h2 id="pages">Les pages du site</h2>
+    <div class="carte"><h3>Pages qui reçoivent le plus de clics ({{ v.nb_txt }} jours)</h3>
+      {{ aide("les pages du site sur lesquelles les gens arrivent depuis Google.", "« Taux de clic » = clics pour 100 affichages. Le total des pages dépasse le total du résumé, car Google peut montrer plusieurs pages du site en même temps.", "une page très affichée mais peu cliquée a peut-être un titre à revoir. Pour une page comme les horaires, c'est souvent normal : Google donne déjà la réponse.", v.clair.pages) }}
+      <div class="defile"><table class="tab"><tr><th>Page</th><th class="n">Clics</th><th class="n">Affich.</th><th class="n">Taux de clic</th><th class="n facultatif">Position</th></tr>
+      {% for p in v.pages %}<tr><td class="jauge"><i style="width:{{ p.largeur }}%"></i><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.cle }}</a></td><td class="n">{{ p.clics_txt }}</td><td class="n">{{ p.affichages_txt }}</td><td class="n">{{ p.taux_txt }}</td><td class="n facultatif">{{ p.position_txt }}</td></tr>{% else %}<tr><td colspan="5">Pas encore de données.</td></tr>{% endfor %}</table></div></div>
+
+    <h2 id="tendances">Hausses et baisses</h2>
+    <div class="carte">{{ aide("les pages et les recherches qui ont gagné ou perdu le plus de clics.", "« Avant → après » : les clics " ~ v.ref_de ~ ", puis ceux de la période choisie (" ~ v.nb_txt ~ " jours). « Écart » est la différence.", "repérer vite ce qui change. Les petits écarts (3 ou 4 clics) sont souvent le hasard. Une page qui tombe à 0 a parfois juste changé d'adresse.", v.clair.mouvements) }}</div>
+    <div class="deux">{{ mouvements(v.pages_hausse, "Pages en hausse 📈", "Page", "plus") }}{{ mouvements(v.pages_baisse, "Pages en baisse 📉", "Page", "moins") }}</div>
+    <div class="deux">{{ mouvements(v.requetes_hausse, "Recherches en hausse 📈", "Recherche", "plus") }}{{ mouvements(v.requetes_baisse, "Recherches en baisse 📉", "Recherche", "moins") }}</div>
+
+    <h2 id="questions">Questions posées à Google</h2>
+    <div class="carte">{{ aide("les questions tapées dans Google pour lesquelles " ~ s.nom ~ " est apparu, " ~ ("sur les 3 mois qui finissent avec la période (les questions sont rares : moins de 3 mois en montrerait trop peu)." if v.questions_3_mois else "sur la période choisie."), "la barre montre les questions les plus vues.", "trouver des idées : répondre à ces questions sur une page du site, ou dans une publication.", v.clair.questions) }}
+      <div class="defile"><table class="tab"><tr><th>Question</th><th class="n">Affich.</th><th class="n">Clics</th><th class="n">Position</th></tr>
+      {% for q in v.questions %}<tr><td class="jauge"><i style="width:{{ q.largeur }}%"></i><span>{{ q.cle }}</span></td><td class="n">{{ q.affichages_txt }}</td><td class="n">{{ q.clics_txt }}</td><td class="n">{{ q.position_txt }}</td></tr>{% else %}<tr><td colspan="4">Aucune question pour l'instant.</td></tr>{% endfor %}</table></div></div>
+
+    <h2 id="mois">Mois par mois</h2>
+    <div class="carte">{{ aide("le nombre de clics de chaque mois.", "« Sur un an » compare avec le même mois de l'année d'avant. Un tiret veut dire que Google n'a pas gardé de chiffres assez anciens. Pour le mois en cours, on compare le même nombre de jours.", "c'est la comparaison la plus juste : un club de sport a des saisons (rentrée, janvier). Comparer à l'an dernier évite de s'inquiéter d'une baisse normale.", v.clair.mois) }}
+      <div class="defile"><table class="tab"><tr><th>Mois</th><th class="n">Clics</th><th class="n">Sur un an</th><th class="n facultatif">Affich.</th><th class="n facultatif">Position</th></tr>
+      {% for m in v.mois %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.nom }}{% if m.note %}<span class="sous">{{ m.note }}</span>{% endif %}</span></td><td class="n">{{ m.clics_txt }}</td><td class="n">{% if m.evo %}{{ evo(m.evo) }}{% else %}—{% endif %}</td><td class="n facultatif">{{ m.affichages_txt }}</td><td class="n facultatif">{{ m.position_txt }}</td></tr>{% endfor %}</table></div></div>
+    {% endif %}
+
+    {% if f %}
+    <h2 id="fiche"><span class="pictos fiche">{{ ico("epingle") }}</span>La fiche Google (Maps)</h2>
+    <p class="petit">La fiche de {{ s.nom }} sur Google Maps et dans les résultats de Google : ce que les gens font directement depuis la fiche, souvent sans passer par le site. Du {{ f.du_txt }} au {{ f.au_txt }} ({{ f.nb_txt }} jours){% if f.compare %}, {{ f.compare_txt }}{% endif %}.{% if f.decalee %} Google publie les chiffres de la fiche avec quelques jours de retard : la période est décalée d'autant.{% else %} Même période que le haut de la page.{% endif %}</p>
+    {% if f.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ f.clair.resume }}</p>{% endif %}
+    <div class="chiffres quatre">{% for t in f.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
+    <div class="deux">
+      <div class="carte"><h3>Où la fiche a été vue</h3>{{ aide("si les gens ont vu la fiche sur Google Maps ou dans les résultats de recherche Google.", "partie verte : Google Maps. Partie dorée : la recherche Google (la fiche s'affiche à droite sur ordinateur, ou en haut sur téléphone).", "", f.clair.vues) }}
+        {% if f.part_maps is not none %}<div class="rond"><div class="donut" style="--p:{{ f.part_maps }}" role="img" aria-label="{{ f.part_maps }} % des vues sur Google Maps, {{ 100 - f.part_maps }} % dans la recherche Google"><b>{{ f.part_maps }} %<small>sur Maps</small></b></div>
+        <ul class="legende"><li><span><strong>{{ f.vues_maps }}</strong> vues sur Google Maps</span></li><li><span><strong>{{ f.vues_recherche }}</strong> vues dans la recherche Google</span></li></ul></div>{% else %}<p class="petit">Pas de vue sur cette période.</p>{% endif %}</div>
+      <div class="carte"><h3>Ce que les gens tapent pour trouver la fiche</h3>{{ aide("les recherches qui ont fait apparaître la fiche, " ~ (f.mots_periode or "sur les 3 derniers mois complets") ~ ".", "« moins de 15 » : Google ne donne pas le chiffre exact quand il est petit.", "vérifier que la fiche sort sur les activités du club, et pas seulement sur son nom.", "") }}
+        <div class="defile"><table class="tab"><tr><th>Recherche</th><th class="n">Vues</th></tr>{% for m in f.mots %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.cle }}</span></td><td class="n">{{ m.txt }}</td></tr>{% else %}<tr><td colspan="2">Google n'a pas encore donné ces recherches.</td></tr>{% endfor %}</table></div></div>
+    </div>
+    <div class="carte"><h3>La fiche mois par mois</h3>{{ aide("chaque mois, ce que les gens ont fait depuis la fiche : appeler, demander l'itinéraire, aller sur le site.", "« Actions » = appels + itinéraires + clics vers le site. « Sur un an » compare avec le même mois de l'année d'avant (un tiret : Google n'a pas gardé assez de chiffres).", "voir les saisons du club, et si la fiche amène plus de monde qu'il y a un an.", "") }}
+      <div class="defile"><table class="tab"><tr><th>Mois</th><th class="n">Actions</th><th class="n">Sur un an</th><th class="n">Appels</th><th class="n facultatif">Itinéraires</th><th class="n facultatif">Site</th><th class="n facultatif">Vues</th></tr>
+      {% for m in f.mois %}<tr><td class="jauge"><i style="width:{{ m.largeur }}%"></i><span>{{ m.nom }}{% if m.note %}<span class="sous">{{ m.note }}</span>{% endif %}</span></td><td class="n">{{ m.actions_txt }}</td><td class="n">{% if m.evo %}{{ evo(m.evo) }}{% else %}—{% endif %}</td><td class="n">{{ m.appels_txt }}</td><td class="n facultatif">{{ m.itineraires_txt }}</td><td class="n facultatif">{{ m.site_txt }}</td><td class="n facultatif">{{ m.vues_txt }}</td></tr>{% endfor %}</table></div></div>
+    {% endif %}
+
+
+    <p class="petit">Les visites viennent de Google Analytics, les chiffres Google de Google Search Console (l'outil gratuit de Google pour les sites){% if f %}, ceux de la fiche de Google Business Profile{% endif %}. Page préparée par Jonathan Hauët.</p>
+  </main>
+</div>
+<div id="bulle" role="status"></div>
+<div id="carte" role="tooltip" hidden><div class="carte-tete"></div><strong class="carte-titre"></strong><p class="carte-chiffres"></p>
+  <div class="carte-mail"><iframe sandbox="" tabindex="-1" title="Aperçu du mail"></iframe></div><p class="carte-texte"></p><p class="carte-action"></p></div>
+<script type="application/json" id="cartes-envois">{{ cartes|tojson }}</script>
+<script>
+(function(){
+  var bulle=document.getElementById('bulle');
+  function montrer(el){var r=el.getBoundingClientRect();bulle.textContent=el.dataset.bulle;bulle.style.display='block';
+    var l=Math.min(Math.max(8,r.left+r.width/2-bulle.offsetWidth/2),innerWidth-bulle.offsetWidth-8);
+    bulle.style.left=l+'px';bulle.style.top=Math.max(8,r.top-bulle.offsetHeight+6)+'px';}
+  function cacher(){bulle.style.display='none';}
+  document.querySelectorAll('[data-bulle]').forEach(function(el){el.addEventListener('mouseenter',function(){montrer(el)});el.addEventListener('focus',function(){montrer(el)});
+    el.addEventListener('mouseleave',cacher);el.addEventListener('blur',cacher);});
+  addEventListener('scroll',cacher,{passive:true});
+  var choix=document.getElementById('choix-periode');
+  if(choix){var dates=document.getElementById('dates'),form=document.getElementById('periode');
+    choix.addEventListener('change',function(){if(choix.value==='choix'){dates.hidden=false;return;}
+      dates.querySelectorAll('input').forEach(function(i){i.disabled=true});document.body.style.cursor='wait';form.submit();});
+    var cmp=document.getElementById('choix-comparer');
+    if(cmp)cmp.addEventListener('change',function(){if(choix.value!=='choix'){dates.querySelectorAll('input').forEach(function(i){i.disabled=true});}document.body.style.cursor='wait';form.submit();});
+    form.addEventListener('submit',function(){if(choix.value==='choix'){choix.disabled=true;}else{dates.querySelectorAll('input').forEach(function(i){i.disabled=true});}document.body.style.cursor='wait';});}
+  var liens=[].slice.call(document.querySelectorAll('.menu a'));
+  function actif(){var courant=null;liens.forEach(function(a){var c=document.getElementById(a.getAttribute('href').slice(1));if(c&&c.getBoundingClientRect().top<140)courant=a;});
+    liens.forEach(function(a){a.classList.toggle('actif',a===courant)});
+    if(courant&&innerWidth<=900){var m=courant.parentNode;if(courant.offsetLeft<m.scrollLeft||courant.offsetLeft+courant.offsetWidth>m.scrollLeft+m.clientWidth)m.scrollLeft=courant.offsetLeft-12;}}
+  addEventListener('scroll',actif,{passive:true});actif();
+  var cartes=JSON.parse(document.getElementById('cartes-envois').textContent||'{}'),carte=document.getElementById('carte'),cadre=carte.querySelector('iframe');
+  function sel(c){return carte.querySelector(c);}
+  function montrerCarte(el){var d=cartes[el.dataset.envoi];if(!d)return;cacher();var mail=d.type==='newsletter';
+    sel('.carte-tete').textContent=d.nature+' · '+d.date_txt;sel('.carte-titre').textContent=d.titre_long;sel('.carte-titre').hidden=!d.titre_long;sel('.carte-chiffres').textContent=d.chiffres;
+    sel('.carte-mail').hidden=!mail;sel('.carte-texte').hidden=mail;sel('.carte-texte').textContent=d.texte||'';
+    sel('.carte-action').textContent=mail?'Cliquez pour ouvrir le mail en entier.':'';
+    if(mail){var src='{{ base }}/newsletter/'+d.id;if(cadre.getAttribute('src')!==src)cadre.setAttribute('src',src);}
+    carte.hidden=false;var r=el.getBoundingClientRect(),w=carte.offsetWidth,h=carte.offsetHeight;
+    var gauche=r.right+14+w<=innerWidth-8?r.right+14:r.left-14-w;                     // a cote de la pastille : elle reste visible
+    if(gauche<8){gauche=Math.min(Math.max(8,r.left+r.width/2-w/2),innerWidth-w-8);carte.style.top=(r.top-h-10>=8?r.top-h-10:r.bottom+10)+'px';}
+    else{carte.style.top=Math.min(Math.max(8,r.top+r.height/2-h/2),innerHeight-h-8)+'px';}
+    carte.style.left=gauche+'px';}
+  function cacherCarte(){carte.hidden=true;}
+  document.querySelectorAll('[data-envoi]').forEach(function(el){el.addEventListener('mouseenter',function(){montrerCarte(el)});el.addEventListener('focus',function(){montrerCarte(el)});
+    el.addEventListener('mouseleave',cacherCarte);el.addEventListener('blur',cacherCarte);});
+  addEventListener('scroll',cacherCarte,{passive:true});
+  {% if en_lecture %}var essais=0,t=setInterval(function(){if(++essais>30){clearInterval(t);return;}
+    fetch('{{ base }}/etat').then(function(r){return r.json()}).then(function(d){if(!d.en_lecture){clearInterval(t);location.reload();}}).catch(function(){});},3000);{% endif %}
+})();
+</script>
+</body>
+</html>

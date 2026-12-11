@@ -159,6 +159,7 @@ from . import (
     recap_mensuel,
     search_console,
     stats_salveo,
+    suivi_site,
     soldes_api,
     veille_actualite,
     veo_video,
@@ -563,6 +564,7 @@ app.add_middleware(SessionMiddleware, secret_key=CLE_SESSION)
 app.mount("/static", StaticFiles(directory=os.path.join(DOSSIER_APP, "static")), name="static")
 app.include_router(suivi_assorh.routeur)          # journal de bord AssoRH pour Franck (page /assorh/<jeton>, API /api/assorh/...)
 app.include_router(stats_salveo.routeur)          # statistiques Search Console de Salvéo (/salveo/<jeton>, /stats-salveo)
+app.include_router(suivi_site.routeur)            # suivi du site d'un client, générique (Jaëvi : /suivi/jaevi/<jeton>, /suivi-site/jaevi)
 app.include_router(maquettes.routeur)             # maquettes de sites clients, aperçu public non indexé (/maquettes/<nom>/)
 templates = Jinja2Templates(directory=os.path.join(DOSSIER_APP, "templates"))
 

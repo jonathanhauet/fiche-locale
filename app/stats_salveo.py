@@ -472,14 +472,15 @@ def _mois_decale(jour: date, decalage: int) -> date:
     return date(rang // 12, rang % 12 + 1, 1)
 
 
-def lire_fiche(db: Session, aujourd_hui: date) -> dict:
-    """Chiffres jour par jour de la fiche Google (18 mois, le maximum garde par Google) et recherches qui l'ont fait voir (3 derniers mois complets)."""
-    client = client_salveo(db)
+def lire_fiche(db: Session, aujourd_hui: date, client=None, nom: str = "Salvéo") -> dict:
+    """Chiffres jour par jour de la fiche Google (18 mois, le maximum garde par Google) et recherches qui l'ont fait voir (3 derniers mois complets).
+    `client` : un autre client de la plateforme (page generique suivi_site.py) ; par defaut celui de Salvéo."""
+    client = client or client_salveo(db)
     if not client:
-        raise RuntimeError("Aucune fiche Google de Salvéo n'est reliée à la plateforme.")
+        raise RuntimeError(f"Aucune fiche Google de {nom} n'est reliée à la plateforme.")
     identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
     if not identifiants:
-        raise RuntimeError("La connexion Google qui gère la fiche de Salvéo a expiré : reconnecte ce compte dans la plateforme (Comptes Google).")
+        raise RuntimeError(f"La connexion Google qui gère la fiche de {nom} a expiré : reconnecte ce compte dans la plateforme (Comptes Google).")
     par_jour = google_performance.recuperer_statistiques_par_jour(identifiants, client.location_id, _mois_decale(aujourd_hui, 17), aujourd_hui)
     lib = google_performance.LIBELLES
     jours = []
@@ -727,11 +728,12 @@ def _place(position: float) -> str:
 
 
 def _en_clair(t28: dict, p28: dict, semaine: list, appareils: list, marque: list, decouverte: list, portee: list, pages: list, listes: dict,
-              questions: list, mois: list, nb: int = NB_JOURS, ref: str = "") -> dict:
-    """Une phrase simple par section, ecrite avec les chiffres du moment. Une section sans chiffre n'a pas de phrase."""
+              questions: list, mois: list, nb: int = NB_JOURS, ref: str = "", nom: str = "Salvéo") -> dict:
+    """Une phrase simple par section, ecrite avec les chiffres du moment. Une section sans chiffre n'a pas de phrase.
+    `nom` : le client nomme dans les phrases (la page generique suivi_site.py s'en sert pour d'autres clients)."""
     r = {}
     if t28["clics"]:
-        r["resume"] = (f"En {nombre(nb)} jours, Google a montré Salvéo {nombre(t28['affichages'])} fois et {nombre(t28['clics'])} "
+        r["resume"] = (f"En {nombre(nb)} jours, Google a montré {nom} {nombre(t28['affichages'])} fois et {nombre(t28['clics'])} "
                        f"clic{'s' if t28['clics'] > 1 else ''} ont amené quelqu'un sur le site : environ 1 clic pour "
                        f"{nombre(max(1, round(t28['affichages'] / t28['clics'])))} affichages.")
         ecart = _compare(t28["clics"], p28["clics"])
@@ -750,18 +752,18 @@ def _en_clair(t28: dict, p28: dict, semaine: list, appareils: list, marque: list
     if clics_m + clics_d:
         part = round(100 * clics_m / (clics_m + clics_d))
         if part >= 70:
-            r["marque"] = "La plupart des gens connaissaient déjà Salvéo avant de chercher. Google amène encore peu de nouvelles personnes."
+            r["marque"] = f"La plupart des gens connaissaient déjà {nom} avant de chercher. Google amène encore peu de nouvelles personnes."
         elif part >= 40:
-            r["marque"] = "Google amène à la fois des gens qui connaissent Salvéo et de nouvelles personnes."
+            r["marque"] = f"Google amène à la fois des gens qui connaissent {nom} et de nouvelles personnes."
         else:
-            r["marque"] = "La plupart des gens ne tapent pas le nom Salvéo : Google fait découvrir le club à de nouvelles personnes."
+            r["marque"] = f"La plupart des gens ne tapent pas le nom {nom} : Google fait découvrir le club à de nouvelles personnes."
         if t28["clics"] > clics_m + clics_d:
             r["detail_marque"] = (f"Google n'a détaillé que {nombre(clics_m + clics_d)} clics sur {nombre(t28['clics'])}. Il cache les recherches "
                                   "les plus rares pour protéger la vie privée : la vraie répartition peut donc être différente.")
     if portee:
         x = portee[0]
         clics = "personne n'a cliqué" if not x["clics"] else f"il y a eu {_s(x['clics'], 'clic')}"
-        r["portee"] = f"Pour « {x['cle']} », Google a montré Salvéo {nombre(x['affichages'])} fois, vers la {_place(x['position'])} place, et {clics}."
+        r["portee"] = f"Pour « {x['cle']} », Google a montré {nom} {nombre(x['affichages'])} fois, vers la {_place(x['position'])} place, et {clics}."
     vues = [p for p in pages if p["affichages"] >= 100 and p["clics"]]
     if len(vues) > 1:
         haut, bas = (f(vues, key=lambda p: p["clics"] / p["affichages"]) for f in (max, min))
@@ -837,8 +839,10 @@ def choisir_periode(donnees: dict, periode: str = "", du: str = "", au: str = ""
     return (borne(fin_donnees - timedelta(days=nb - 1)) if nb else premier), fin_donnees, periode
 
 
-def vue(donnees: dict, envois: list = None) -> dict:
-    """Tout ce que le gabarit affiche, deja calcule. `envois` : newsletters et SMS (envois_salveo) marques sous les barres."""
+def vue(donnees: dict, envois: list = None, nom: str = "Salvéo", est_marque=None) -> dict:
+    """Tout ce que le gabarit affiche, deja calcule. `envois` : newsletters et SMS (envois_salveo) marques sous les barres.
+    `nom` et `est_marque` (recherche avec le nom du client) servent a la page generique suivi_site.py."""
+    est_marque = est_marque or est_recherche_marque
     if not donnees:
         return {}
     fin_donnees, jours = date.fromisoformat(donnees["fin"]), donnees["jours"]
@@ -898,15 +902,15 @@ def vue(donnees: dict, envois: list = None) -> dict:
 
     recents = [j for j in tranche(0, 84, fin_donnees) if jours and j["cle"] >= jours[0]["cle"]]                  # 12 semaines
     semaine = []
-    for i, nom in enumerate(JOURS):
+    for i, jour_nom in enumerate(JOURS):
         valeurs = [j["clics"] for j in recents if date.fromisoformat(j["cle"]).weekday() == i]
-        semaine.append({"nom": nom.capitalize(), "moyenne": sum(valeurs) / len(valeurs) if valeurs else 0.0})
+        semaine.append({"nom": jour_nom.capitalize(), "moyenne": sum(valeurs) / len(valeurs) if valeurs else 0.0})
     maxi_s = max(s["moyenne"] for s in semaine)
     semaine = [dict(s, largeur=round(100 * s["moyenne"] / (maxi_s or 1), 1), txt=nombre(s["moyenne"], 1)) for s in semaine]
 
     requetes = sorted(donnees["requetes"], key=lambda r: (-r["clics"], -r["affichages"]))
-    marque = [r for r in requetes if est_recherche_marque(r["cle"])]
-    decouverte = [r for r in requetes if not est_recherche_marque(r["cle"])]
+    marque = [r for r in requetes if est_marque(r["cle"])]
+    decouverte = [r for r in requetes if not est_marque(r["cle"])]
     clics_m, clics_d = sum(r["clics"] for r in marque), sum(r["clics"] for r in decouverte)
     # a portee : vues souvent, mais juste sous les premieres places (4e a 20e)
     portee = sorted([r for r in decouverte if 4 <= r["position"] <= 20 and r["affichages"] >= 20], key=lambda r: -r["affichages"])[:15]
@@ -920,7 +924,7 @@ def vue(donnees: dict, envois: list = None) -> dict:
     mois = _mois(jours, fin_donnees)
     debut = date.fromisoformat(t28j[0]["cle"])
     annees = debut.year != fin.year
-    clair = _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois, nb, textes["ref"])
+    clair = _en_clair(t28, p28, semaine, appareils, marque, decouverte, portee, pages, listes, questions, mois, nb, textes["ref"], nom)
     effet = _effet_envois(t28j, envois)
     if effet:
         clair["envois"] = effet
@@ -1092,7 +1096,7 @@ def vue_sms(donnees: dict) -> dict:
 FICHE = ("appels", "itineraires", "site", "messages", "maps", "recherche", "mobile")
 
 
-def vue_fiche(donnees: dict, du: str = "", au: str = "", comparer: str = "an") -> dict:
+def vue_fiche(donnees: dict, du: str = "", au: str = "", comparer: str = "an", nom: str = "Salvéo") -> dict:
     """Section « Fiche Google » : meme periode que le haut de la page (decalee si Google n'a pas encore publie les derniers jours)."""
     jours = (donnees or {}).get("jours") or []
     if not jours:
@@ -1138,7 +1142,7 @@ def vue_fiche(donnees: dict, du: str = "", au: str = "", comparer: str = "an") -
     du_txt, au_txt = _jour(debut.isoformat()) + (f" {debut.year}" if annees else ""), _jour(fin.isoformat()) + (f" {fin.year}" if annees else "")
     clair = {}
     if t["vues"] or t["actions"]:
-        clair["resume"] = (f"Du {du_txt} au {au_txt}, la fiche Google de Salvéo a été vue {nombre(t['vues'])} fois. Elle a amené "
+        clair["resume"] = (f"Du {du_txt} au {au_txt}, la fiche Google de {nom} a été vue {nombre(t['vues'])} fois. Elle a amené "
                            f"{_s(t['appels'], 'appel')}, {_s(t['itineraires'], 'demande')} d'itinéraire et {_s(t['site'], 'clic')} vers le site.")
         ecart = _compare(t["actions"], p["actions"]) if compare else ""
         if ecart:
