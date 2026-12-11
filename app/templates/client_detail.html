@@ -11,6 +11,7 @@
     <a class="bouton bouton-fantome" href="/clients/{{ client.id }}/historique">Historique</a>
     <a class="bouton bouton-fantome" href="/clients/{{ client.id }}/stats">Statistiques</a>
     <a class="bouton bouton-fantome" href="/clients/{{ client.id }}/visibilite-ia">Visibilité IA</a>
+    {% if client.account_id and client.location_id %}<a class="bouton bouton-fantome" href="/avis/export/{{ client.id }}" download>⬇ Exporter les avis</a>{% endif %}
     <a class="bouton bouton-fantome" href="/clients/{{ client.id }}/opportunites-seo">🎯 Opportunités SEO</a>
     <a class="bouton bouton-fantome" href="/clients/{{ client.id }}/charte">🎨 Charte graphique</a>
     <a class="bouton bouton-fantome" href="/idees-vocales?client_id={{ client.id }}">🎙️ Idée vocale</a>

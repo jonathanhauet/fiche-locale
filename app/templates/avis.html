@@ -20,6 +20,16 @@
   </div>
 </div>
 
+{% if google_connecte and clients %}
+<div class="actions-avis" style="margin:0 0 1rem;">
+  <select id="select-export-avis">
+    {% for client in clients %}<option value="{{ client.id }}">{{ client.nom }}</option>{% endfor %}
+  </select>
+  <button type="button" id="bouton-export-avis" class="bouton-secondaire">⬇ Exporter tous les avis (Excel)</button>
+  <span id="texte-export-avis" class="texte-discret"></span>
+</div>
+{% endif %}
+
 {% if not google_connecte %}
 <div class="bandeau-avertissement">
   Google n'est pas connecté. <a href="/google/comptes">Connecter un compte Google</a>
@@ -724,6 +734,33 @@
   }));
   if (caseToutes) caseToutes.addEventListener("change", () => {
     if (blocAvisSupprimes.open) chargerAvisSupprimes(false);
+  });
+})();
+</script>
+<script>
+(function () {
+  const bouton = document.getElementById("bouton-export-avis"), choix = document.getElementById("select-export-avis"), texte = document.getElementById("texte-export-avis");
+  if (!bouton || !choix) return;
+  bouton.addEventListener("click", async () => {
+    bouton.disabled = true;
+    texte.textContent = "Lecture de tous les avis chez Google… (jusqu'à une minute pour une grosse fiche)";
+    try {
+      const reponse = await fetch(`/avis/export/${choix.value}`);
+      if (!reponse.ok) {
+        let message = `Export impossible (erreur ${reponse.status}).`;
+        try { message = (await reponse.json()).erreur || message; } catch (e) {}
+        throw new Error(message);
+      }
+      const nom = ((reponse.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "avis.xlsx";
+      const lien = document.createElement("a");
+      lien.href = URL.createObjectURL(await reponse.blob());
+      lien.download = nom;
+      document.body.appendChild(lien); lien.click(); lien.remove();
+      texte.textContent = `Fichier téléchargé : ${nom}`;
+    } catch (erreur) {
+      texte.textContent = erreur.message;
+    }
+    bouton.disabled = false;
   });
 })();
 </script>

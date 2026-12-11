@@ -63,6 +63,7 @@ from . import (
     deux_facteurs,
     documents,
     export_acces_excel,
+    export_avis,
     export_clients_excel,
     detourage,
     gemini_images,
@@ -2115,6 +2116,30 @@ def avis_donnees_client(client_id: int, request: Request, db: Session = Depends(
         return JSONResponse({"avis": avis, "erreur": None})
     except Exception as erreur:
         return JSONResponse({"avis": [], "erreur": f"{client.nom} : {erreur}"})
+
+
+@app.get("/avis/export/{client_id}")
+def avis_export_client(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """Fichier Excel de TOUS les avis de la fiche Google d'un client (lecture seule chez Google, rien n'est modifie)."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée : recharge la page."}, status_code=401)
+    client = db.get(models.Client, client_id)
+    if not client:
+        return JSONResponse({"erreur": "Client introuvable."}, status_code=404)
+    if not client.account_id or not client.location_id:
+        return JSONResponse({"erreur": f"{client.nom} n'a pas de fiche Google reliée."}, status_code=400)
+    identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+    if not identifiants:
+        return JSONResponse({"erreur": f"{client.nom} : compte Google non valide (à reconnecter depuis Comptes Google)."}, status_code=400)
+    try:
+        avis = google_reviews.lister_avis_complet_client(identifiants, client)
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Lecture des avis impossible : {str(erreur)[:300]}"}, status_code=502)
+    return Response(
+        content=export_avis.generer(client.nom, avis),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{export_avis.nom_fichier(client.nom)}"'},
+    )
 
 
 @app.get("/avis/supprimes/{client_id}")
