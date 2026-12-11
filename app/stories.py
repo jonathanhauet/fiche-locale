@@ -46,6 +46,21 @@ NB_AVIS_PROPOSES = 25
 MAX_PHOTOS_AJOUTEES = 60
 JOURS_PUBLIEES_AFFICHEES = 30
 MINUTES_PUBLICATION_BLOQUEE = 30
+# Instagram telecharge lui-meme l'image de la story et echoue parfois pendant plusieurs minutes (« Media download has failed », 2207052) alors que le fichier est
+# bien en ligne (incident Viviendo du 11/12/2026). La story reste alors programmee et repart quelques minutes plus tard, 3 fois au plus, avant d'etre notee en echec.
+MARQUE_NOUVEL_ESSAI = "Nouvel essai "
+MAX_NOUVEAUX_ESSAIS = 3
+MINUTES_ENTRE_ESSAIS = 10
+SIGNES_TELECHARGEMENT_RATE = ("2207052", "2207003", "mediadownloadhasfailed")
+
+
+def _essais_deja_faits(story) -> int:
+    m = re.match(rf"{MARQUE_NOUVEL_ESSAI}(\d+)/", story.erreur or "")
+    return int(m.group(1)) if m else 0
+
+
+def _telechargement_rate(erreur) -> bool:
+    return any(signe in str(erreur).replace(" ", "").lower() for signe in SIGNES_TELECHARGEMENT_RATE)
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
@@ -589,7 +604,9 @@ def publier_stories_dues(sessions) -> None:
         for story in db.query(Story).filter(Story.etat == EN_COURS, Story.maj_le < limite).all():
             story.etat, story.erreur = ECHEC, "Publication interrompue : vérifie sur Instagram avant de la reprogrammer."
         db.commit()
-        dues = [s.id for s in db.query(Story).filter(Story.etat == PROGRAMMEE, Story.publier_le <= maintenant_local()).order_by(Story.publier_le).all()]
+        attente = datetime.utcnow() - timedelta(minutes=MINUTES_ENTRE_ESSAIS)
+        dues = [s.id for s in db.query(Story).filter(Story.etat == PROGRAMMEE, Story.publier_le <= maintenant_local()).order_by(Story.publier_le).all()
+                if not (_essais_deja_faits(s) and (s.maj_le or datetime.min) > attente)]            # un nouvel essai attend quelques minutes
         for story_id in dues:
             # reservation : une story en pause entre-temps, ou deja prise, n'est pas publiee
             pris = db.query(Story).filter(Story.id == story_id, Story.etat == PROGRAMMEE).update({"etat": EN_COURS, "maj_le": datetime.utcnow()}, synchronize_session=False)
@@ -624,6 +641,14 @@ def publier_stories_dues(sessions) -> None:
                     note = "Publiée en image fixe : Instagram a refusé l'animation."
                 story.etat, story.publie_le, story.erreur = PUBLIEE, datetime.utcnow(), note
             except Exception as erreur:
+                faits = _essais_deja_faits(story)
+                if story is not None and _telechargement_rate(erreur) and faits < MAX_NOUVEAUX_ESSAIS:
+                    story.etat = PROGRAMMEE
+                    story.erreur = f"{MARQUE_NOUVEL_ESSAI}{faits + 1}/{MAX_NOUVEAUX_ESSAIS} : Instagram n'a pas pu télécharger l'image, la story repartira dans quelques minutes."
+                    journal.warning("Story %s : telechargement refuse par Instagram, nouvel essai %s/%s : %s", story_id, faits + 1, MAX_NOUVEAUX_ESSAIS, str(erreur)[:200])
+                    story.maj_le = datetime.utcnow()
+                    db.commit()
+                    continue
                 story.etat, story.erreur = ECHEC, str(erreur)[:1000]
                 notifications.notifier("Story non publiée", f"{client.nom if client else story.client_id} : {str(erreur)[:140]}",
                                        url=f"https://web-production-bf59a.up.railway.app/studio-stories/{story.client_id}")
