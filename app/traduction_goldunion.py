@@ -203,6 +203,7 @@ TRADUCTIONS_IT = {
     "Le détail n'a pas pu être chargé. Réessayez dans un instant.": "Impossibile caricare il dettaglio. Riprova tra un momento.",
     "Ouvrir la fiche Google de ce concurrent": "Apri la scheda Google di questo concorrente",
     "Fiche sans nom": "Scheda senza nome",
+    "(l'agence)": "(l'agenzia)",
     "au centre (adresse de l'agence)": "al centro (indirizzo dell'agenzia)",
     "à l'adresse de l'agence": "all'indirizzo dell'agenzia",
     "hors des premiers résultats": "fuori dai primi risultati",

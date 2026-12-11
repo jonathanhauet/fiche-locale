@@ -85,6 +85,7 @@
   .gu-cell.selectionnee { outline: 2px solid var(--accent); outline-offset: 1px; }
   .gu-concurrents { margin-top: 0.6rem; padding: 0.6rem 0.75rem; border: 1px solid var(--accent); border-radius: 10px; background: var(--fond); }
   .gu-concurrents[hidden] { display: none; }
+  .gu-conc-agence { background: var(--fond-carte, rgba(37, 99, 235, 0.08)); border-left: 3px solid var(--accent); padding-left: 0.4rem; color: var(--texte); }
   .gu-conc-entete { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; font-size: 0.85rem; }
   .gu-conc-fermer { background: none; border: 0; color: var(--texte-discret); font-size: 1.3rem; line-height: 1; cursor: pointer; padding: 0 0.3rem; }
   .gu-conc-bloc + .gu-conc-bloc { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--carte-bordure); }
@@ -366,7 +367,7 @@
           <div class="gu-doux">
             {% if pos.evolution is not none %}Depuis le mois dernier : {{ evolution(pos.evolution, " pts", -10) }}{% else %}Première mesure : l'évolution apparaîtra le mois prochain{% endif %}
           </div>
-          <details class="gu-details" data-client="{{ e.client.id }}" data-taille="{{ pos.taille }}" data-ville="{{ d.get('ville', '') }}"{% if pos.avec_concurrents %} data-conc="1"{% endif %}{% if pos.carte %} data-carte='{{ pos.carte|tojson }}'{% endif %}>
+          <details class="gu-details" data-client="{{ e.client.id }}" data-nom="{{ d.get('nom_google') or e.client.nom }}"{% if avis and avis.note is not none %} data-note="{{ avis.note }}" data-avis="{{ avis.total }}"{% endif %} data-taille="{{ pos.taille }}" data-ville="{{ d.get('ville', '') }}"{% if pos.avec_concurrents %} data-conc="1"{% endif %}{% if pos.carte %} data-carte='{{ pos.carte|tojson }}'{% endif %}>
             <summary>Voir les cartes</summary>
             <div class="gu-ligne-cartes">
             {% if pos.carte %}
@@ -485,21 +486,25 @@
       const bloc = el("div", "gu-conc-bloc");
       bloc.append(el("div", "gu-conc-titre", `« ${m} ${ville} » : l'agence est ` + (rang == null ? "hors des premiers résultats" : "n° " + rang)));
       if (!liste.length) bloc.append(el("div", "gu-doux", rang === 1 ? "Aucune fiche devant l'agence : elle est première à cet endroit. 🎉" : "Aucun concurrent relevé à ce point."));
-      else {
-        const ol = el("ol", "gu-conc-liste");
-        liste.forEach((c) => {
-          const li = el("li");
+      // l'agence a sa place dans la liste, avec sa note et son nombre d'avis, pour se comparer d'un coup d'oeil aux fiches devant elle
+      const agence = { p: rang, n: details.dataset.nom || "", r: details.dataset.note ? parseFloat(details.dataset.note) : null, v: details.dataset.avis ? parseInt(details.dataset.avis, 10) : null, agence: true };
+      const ol = el("ol", "gu-conc-liste");
+      liste.concat([agence]).forEach((c) => {
+        const li = el("li", c.agence ? "gu-conc-agence" : "");
+        li.append(el("span", "gu-conc-rang", c.p == null ? "—" : "#" + c.p));
+        if (c.agence) li.append(el("strong", "", c.n), el("span", "gu-doux", " (l'agence)"));
+        else {
           const lien = el("a", "", c.n || "Fiche sans nom"); lien.href = lienFiche(c); lien.target = "_blank"; lien.rel = "noopener noreferrer"; lien.title = "Ouvrir la fiche Google de ce concurrent";
-          li.append(el("span", "gu-conc-rang", "#" + c.p), lien);
-          const infos = [];
-          if (c.r != null) infos.push("★ " + String(c.r).replace(".", ",") + (c.v ? ` (${c.v} avis)` : ""));
-          if (c.a) infos.push(c.a);
-          if (c.s) infos.push(c.s);
-          if (infos.length) li.append(el("div", "gu-doux", infos.join(" · ")));
-          ol.append(li);
-        });
-        bloc.append(ol);
-      }
+          li.append(lien);
+        }
+        const infos = [];
+        if (c.r != null) infos.push("★ " + String(c.r).replace(".", ",") + (c.v ? ` (${c.v} avis)` : ""));
+        if (c.a) infos.push(c.a);
+        if (c.s) infos.push(c.s);
+        if (infos.length) li.append(el("div", "gu-doux", infos.join(" · ")));
+        ol.append(li);
+      });
+      bloc.append(ol);
       panneau.append(bloc);
     });
     panneau.scrollIntoView({ block: "nearest", behavior: "smooth" });

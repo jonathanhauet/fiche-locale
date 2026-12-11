@@ -195,6 +195,7 @@ TRADUCTIONS_ES = {
     "Le détail n'a pas pu être chargé. Réessayez dans un instant.": "No se pudo cargar el detalle. Vuelve a intentarlo en un momento.",
     "Ouvrir la fiche Google de ce concurrent": "Abrir la ficha de Google de este competidor",
     "Fiche sans nom": "Ficha sin nombre",
+    "(l'agence)": "(la agencia)",
     "au centre (adresse de l'agence)": "en el centro (dirección de la agencia)",
     "à l'adresse de l'agence": "en la dirección de la agencia",
     "hors des premiers résultats": "fuera de los primeros resultados",
