@@ -9,7 +9,7 @@
 </div>
 
 <p class="texte-discret">
-  Applique une même date (jour férié, fermeture ponctuelle ou horaires réduits) à plusieurs fiches d'un coup,
+  Applique une même date ou une plage de dates (jour férié, congés, fermeture ponctuelle ou horaires réduits) à plusieurs fiches d'un coup,
   sans toucher aux horaires habituels de chaque fiche. Si une date exceptionnelle existait déjà pour ce jour
   sur une fiche, elle est remplacée.
 </p>
@@ -69,10 +69,17 @@
     <p id="texte-compte-clients" class="texte-discret" hidden></p>
   </div>
 
-  <label>
-    Date
-    <input type="date" name="date" required>
-  </label>
+  <div class="formulaire-ligne">
+    <label>
+      Date (ou premier jour)
+      <input type="date" name="date" id="date-debut" required>
+    </label>
+    <label>
+      Jusqu'au <span class="texte-discret">(facultatif, inclus)</span>
+      <input type="date" name="date_fin" id="date-fin">
+    </label>
+  </div>
+  <p class="texte-discret">Pour une plage (vacances, fermeture de plusieurs jours), remplissez « Jusqu'au » : chaque jour reçoit le même horaire, 62 jours au plus.</p>
 
   <label class="filtre-case">
     <input type="checkbox" name="ferme" id="case-ferme" checked> Fermé toute la journée
@@ -109,6 +116,11 @@
 
 <script id="donnees-clients-horaires" type="application/json">{{ clients_json|safe }}</script>
 <script>
+(() => {
+  const debut = document.getElementById("date-debut"), fin = document.getElementById("date-fin");
+  if (!debut || !fin) return;
+  debut.addEventListener("change", () => { fin.min = debut.value; if (fin.value && fin.value < debut.value) fin.value = ""; });
+})();
 (function () {
   const clients = JSON.parse(document.getElementById("donnees-clients-horaires").textContent);
   const casesEtiquettes = Array.from(document.querySelectorAll(".case-filtre-etiquette"));

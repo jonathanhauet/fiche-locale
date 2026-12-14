@@ -249,6 +249,22 @@ def construire_periodes_exceptionnelles(date_iso: str, ferme: bool, creneaux: li
     return [construire_periode_exceptionnelle(date_iso, False, ouverture, fermeture) for ouverture, fermeture in creneaux]
 
 
+NB_JOURS_MAX_PLAGE = 62
+
+
+def jours_de_la_plage(date_debut: str, date_fin: str = "") -> list[str]:
+    """Dates "AAAA-MM-JJ" du debut a la fin incluse (la seule date de debut si pas de fin). ValueError si la plage est invalide."""
+    from datetime import date as _date, timedelta as _timedelta
+    debut = _date.fromisoformat(date_debut)
+    fin = _date.fromisoformat(date_fin) if date_fin else debut
+    if fin < debut:
+        raise ValueError("La date de fin doit être le même jour ou après la date de début.")
+    nb = (fin - debut).days + 1
+    if nb > NB_JOURS_MAX_PLAGE:
+        raise ValueError(f"Plage trop longue ({nb} jours) : {NB_JOURS_MAX_PLAGE} jours au plus.")
+    return [(debut + _timedelta(days=i)).isoformat() for i in range(nb)]
+
+
 def fusionner_horaires_exceptionnels(special_hours_actuelles: dict, nouvelle_periode) -> list[dict]:
     """
     L'API Google remplace l'integralite de specialHours.specialHourPeriods a
@@ -258,10 +274,10 @@ def fusionner_horaires_exceptionnels(special_hours_actuelles: dict, nouvelle_per
     jour ferie deja programme) et on garde toutes les autres dates telles quelles.
     """
     nouvelles = nouvelle_periode if isinstance(nouvelle_periode, list) else [nouvelle_periode]     # un creneau (dict) ou plusieurs (liste)
-    date_cible = nouvelles[0]["startDate"]
+    dates_cibles = [p["startDate"] for p in nouvelles]                                          # une ou plusieurs dates (plage de jours)
     conservees = [
         p for p in (special_hours_actuelles or {}).get("specialHourPeriods", [])
-        if p.get("startDate") != date_cible
+        if p.get("startDate") not in dates_cibles
     ]
     conservees.extend(nouvelles)
     return conservees

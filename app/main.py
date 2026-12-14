@@ -6744,6 +6744,7 @@ async def appliquer_horaires_exceptionnelles(request: Request, db: Session = Dep
 
     client_ids = [int(v) for v in formulaire.getlist("client_ids") if v.strip()]
     date_iso = formulaire.get("date", "").strip()
+    date_fin_iso = formulaire.get("date_fin", "").strip()
     ferme = bool(formulaire.get("ferme"))
     ouverture = formulaire.get("ouverture", "").strip()
     fermeture = formulaire.get("fermeture", "").strip()
@@ -6762,6 +6763,15 @@ async def appliquer_horaires_exceptionnelles(request: Request, db: Session = Dep
             request, "horaires_exceptionnelles.html",
             {"etiquettes": etiquettes, "clients_json": clients_json, "resultats": None,
              "erreur": "Choisissez une date."},
+            status_code=400,
+        )
+    try:
+        jours = google_location.jours_de_la_plage(date_iso, date_fin_iso)
+    except ValueError as erreur_plage:
+        message_plage = str(erreur_plage) if "jour" in str(erreur_plage) else "Date invalide."
+        return templates.TemplateResponse(
+            request, "horaires_exceptionnelles.html",
+            {"etiquettes": etiquettes, "clients_json": clients_json, "resultats": None, "erreur": message_plage},
             status_code=400,
         )
     if not ferme and not (ouverture and fermeture):
@@ -6788,7 +6798,7 @@ async def appliquer_horaires_exceptionnelles(request: Request, db: Session = Dep
             )
         creneaux.append((ouverture2, fermeture2))
 
-    nouvelle_periode = google_location.construire_periodes_exceptionnelles(date_iso, ferme, creneaux)
+    nouvelle_periode = [p for jour in jours for p in google_location.construire_periodes_exceptionnelles(jour, ferme, creneaux)]
 
     resultats = []
     for client_id in client_ids:
@@ -6826,7 +6836,7 @@ async def appliquer_horaires_exceptionnelles(request: Request, db: Session = Dep
             "etiquettes": etiquettes,
             "clients_json": clients_json,
             "resultats": resultats,
-            "date_appliquee": date_iso,
+            "date_appliquee": date_iso if len(jours) == 1 else f"{jours[0]} au {jours[-1]} ({len(jours)} jours)",
             "erreur": None,
         },
     )
