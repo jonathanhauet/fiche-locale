@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 from dotenv import load_dotenv
 
-from . import charte_montage, montage_video, motion_design, sons
+from . import charte_montage, montage_video, motion_design, relecture_montage, sons, traits_main
 from .montage_video import FFMPEG, FFPROBE
 
 DOSSIER_APP = os.path.dirname(os.path.abspath(__file__))
@@ -1453,6 +1453,19 @@ def appliquer_actions(sortie: dict, actions: list) -> tuple:
                 continue
             effets["mots_gros"] = sorted(set(effets["mots_gros"]) | set(mots))
             resume.append("Mis en valeur : " + ", ".join(texte.split()))
+        elif genre in ("trait_entoure", "trait_souligne", "trait_fleche"):
+            mot = traits_main.nettoyer_mot(texte)
+            if not mot:
+                refus.append(f"Trait sans mot à écrire à {_mmss(debut_m)}.")
+                continue
+            effets.setdefault("traits_manuels", []).append((debut_s, mot, genre[len("trait_"):]))
+            effets["sans_trait"] = [(a, b) for a, b in effets.get("sans_trait", []) if not a - traits_main.DUREE_TRAIT < debut_s < b]
+            resume.append(f"{traits_main.NOMS_GENRES[genre[len('trait_'):]]} : « {mot} » à {_mmss(debut_m)}")
+        elif genre == "sans_trait":
+            fin_s = max(fin_s, debut_s + 1.0)
+            effets.setdefault("sans_trait", []).append((debut_s, fin_s))
+            effets["traits_manuels"] = [(d, t, g) for d, t, g in effets.get("traits_manuels", []) if not (d < fin_s and d + traits_main.DUREE_TRAIT > debut_s)]
+            resume.append(f"Trait retiré à {_mmss(debut_m)}")
         elif genre == "corriger_texte":
             ancien = " ".join(str(action.get("ancien") or "").split())
             if not ancien or not texte:
@@ -1604,10 +1617,17 @@ def plan_effets(sortie: dict) -> dict:
                                  effets.get("sons_zoom", "discret") if effets.get("sons_zoom") in SONS_ZOOM else "discret") if effets.get("bruitages") else []
     charte = charte_montage.nettoyer(effets.get("charte"))
     pastille = charte_montage.rgb(charte["principale"]) if pop and effets.get("pastille") else None
+    traits = []
+    if effets.get("traits") or effets.get("traits_manuels"):
+        manuels = [(a, t, g) for a, t, g in ((_remapper(d, segments, True), t, g) for d, t, g in effets.get("traits_manuels", [])) if a is not None]
+        retires = [(a, b) for a, b in ((_remapper(d, segments, True), _remapper(f, segments, False)) for d, f in effets.get("sans_trait", [])) if a is not None and b is not None]
+        occupes = [(a, b) for a, b, _ in titres] + [(i["debut"], i["fin"]) for i in illustrations]
+        traits = traits_main.planifier([m for p in phrases_montage for m in mots_chronometres(p)],
+                                       {_normaliser(m) for m in list(effets["mots_cles"]) + list(effets["mots_gros"])}, manuels, retires, occupes, duree, bool(effets.get("traits")))
     fond, texte = charte_montage.rgb(charte["fond"]), charte_montage.rgb(charte["texte"])
     panneau = tuple(int(round(f + (t - f) * 0.06)) for f, t in zip(fond, texte))      # fond de la charte, tres legerement teinte : les cartes blanches ressortent
     return {"duree": duree, "phrases": phrases_montage, "zooms": zooms, "titres": titres, "pop": pop, "gros": gros, "barre": barre, "titre": titre, "pastille": pastille,
-            "fenetres": fenetres, "illustrations": illustrations, "bruitages": bruitages, "panneau": panneau, "editorial": bool(pop and effets.get("editorial")), "classique": bool(effets.get("classique")),
+            "fenetres": fenetres, "illustrations": illustrations, "traits": traits, "bruitages": bruitages, "panneau": panneau, "editorial": bool(pop and effets.get("editorial")), "classique": bool(effets.get("classique")),
             "degrade": bool(pop and not effets.get("classique") and effets.get("st_position") != "milieu"),
             "st_position": effets.get("st_position") if effets.get("st_position") in POSITIONS_SOUS_TITRES else "bas",
             "st_taille": effets.get("st_taille") if effets.get("st_taille") in TAILLES_SOUS_TITRES else "normal",
@@ -1650,8 +1670,16 @@ def _rendre_sortie(montage: dict, sortie: dict, suivi, limite: float = None) -> 
         ecrire_ass(phrases_montage if sortie["sous_titres"] else [], fichier_ass, largeur, hauteur, sortie["accent"], titre if sortie["sous_titres"] else "",
                    pop=plan["pop"], titres=plan["titres"], mots_gros=plan["gros"], barre=barre, pastille=plan["pastille"], editorial=plan["editorial"], classique=plan["classique"],
                    balayages=plan["fenetres"].get("balayage"), position=plan["st_position"], corps=plan["st_taille"])
+    illustrations = list(plan["illustrations"])
+    for trait in plan["traits"]:
+        try:
+            image, liste = traits_main.sequence(montage["dossier"], trait, largeur, hauteur, sortie["accent"])
+        except Exception:
+            montage["avertissement"] = "Les traits dessinés n'ont pas pu être ajoutés à cette vidéo."
+            break
+        illustrations.append({"id": None, "debut": trait["debut"], "fin": trait["fin"], "chemin": image, "sequence": liste, "mode": "plein", "video": False, "partage": False})
     chemin = os.path.join(montage["dossier"], f"{'apercu-rendu' if limite else 'montage'}-{uuid.uuid4().hex[:6]}-{sortie['numero']}.mp4")
-    options = dict(rapide=bool(limite), zooms=plan["zooms"], visage_x=sortie.get("visage_x"), illustrations=plan["illustrations"], transitions=plan["fenetres"], bruitages=plan["bruitages"], panneau=plan["panneau"],
+    options = dict(rapide=bool(limite), zooms=plan["zooms"], visage_x=sortie.get("visage_x"), illustrations=illustrations, transitions=plan["fenetres"], bruitages=plan["bruitages"], panneau=plan["panneau"],
                    degrade=plan["degrade"] and bool(fichier_ass) and bool(phrases_montage) and bool(sortie["sous_titres"]),
                    nettoyage=filtre_nettoyage(montage["audio"]) if plan["nettoyage"] and montage.get("audio") else "")
     try:
@@ -1663,6 +1691,17 @@ def _rendre_sortie(montage: dict, sortie: dict, suivi, limite: float = None) -> 
         rendre(montage["source"], infos, segments, chemin, sortie["format"], None, sortie["musique"], suivi, **options)
         montage["avertissement"] = "Les sous-titres n'ont pas pu être incrustés sur ce serveur : montage livré sans sous-titres."
     return chemin, duree
+
+
+def relire_sortie(montage: dict, sortie: dict) -> None:
+    """Fait regarder le rendu par l'IA (montage["relire"], fourni par main.py) ; ne modifie rien et n'interrompt jamais un montage."""
+    if not montage.get("relire"):
+        return
+    try:
+        resultat = relecture_montage.relire(montage["relire"], sortie["chemin"], sortie["duree"], plan_effets(sortie), montage["dossier"], FFMPEG)
+    except Exception as erreur:
+        resultat = {"erreur": str(erreur)[:200]}
+    sortie["relecture"] = {**resultat, "version": sortie["version"]}
 
 
 def _figer_etat_rendu(sortie: dict) -> None:
@@ -1718,6 +1757,8 @@ def lancer_revision(identifiant: str, numero: int, notes: list, interpreter) -> 
             sortie.update(segments=nouvel["segments"], effets=nouvel["effets"], phrases=nouvel["phrases"], chemin=chemin, duree=round(duree, 1),
                           version=sortie["version"] + 1, resume=resume + motifs, annulations=[])
             _figer_etat_rendu(sortie)
+            montage.update(etape="Relecture par l'IA", progression=0.99)
+            relire_sortie(montage, sortie)
             montage.update(etat="termine", etape="Terminé", progression=1.0)
         except Exception as erreur:  # la version precedente reste intacte et affichee
             montage.update(etat="erreur", erreur=str(erreur) or erreur.__class__.__name__)
@@ -1757,7 +1798,8 @@ def etat_montage(identifiant: str):
     if not montage:
         return None
     etat = {k: montage[k] for k in ("etat", "etape", "progression", "erreur", "avertissement")}
-    etat["sorties"] = [{"titre": o["titre"], "duree": o["duree"], "version": o["version"], "resume": o["resume"], "peut_annuler": bool(o["historique"])}
+    etat["sorties"] = [{"titre": o["titre"], "duree": o["duree"], "version": o["version"], "resume": o["resume"], "peut_annuler": bool(o["historique"]),
+                        "relecture": o["relecture"] if (o.get("relecture") or {}).get("version") == o["version"] else None}
                        for o in montage["sorties"]]
     return etat
 
@@ -1771,7 +1813,7 @@ def fichier_sortie(identifiant: str, numero: int):
 
 
 def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, choisir_retouches, choisir_extraits, choisir_tendance=None,
-                   aligner_script=None, preparer_sortie=None, prises: list = None) -> None:
+                   aligner_script=None, preparer_sortie=None, prises: list = None, relire=None) -> None:
     """
     Demarre (ou relance) un montage en tache de fond. options : silences, hesitations, sous_titres, format ("vertical" /
     "horizontal"), musique (chemin ou None), mode ("montage" / "shorts"), nb_shorts, duree_max_short, consignes, accent, style
@@ -1785,7 +1827,7 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
     """
     montage = MONTAGES.setdefault(identifiant, {"cree": time.time(), "source": source, "dossier": dossier, "transcription": None,
                                                 "silences": None, "infos": None, "audio": None, "visage_x": "inconnu", "verrou": threading.RLock()})
-    montage.update(etat="en_cours", etape="Analyse de la vidéo", progression=0.0, erreur="", sorties=[], avertissement="")
+    montage.update(etat="en_cours", etape="Analyse de la vidéo", progression=0.0, erreur="", sorties=[], avertissement="", relire=relire)
     if options.get("libelle"):
         montage["libelle"] = str(options["libelle"])[:120]
 
@@ -1945,6 +1987,7 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
                                "alterne": bool(options.get("alterne", False)), "bruitages": bool(options.get("bruitages", style == "tendance")),
                                "pastille": bool(options.get("pastille", style == "tendance")), "charte": charte_montage.nettoyer(options.get("charte")),
                                "editorial": bool(options.get("editorial", False)), "partage": bool(options.get("partage", False)),
+                               "traits": bool(options.get("traits")),
                                "nettoyage": nettoyer, "st_position": options.get("st_position") or "bas", "st_taille": options.get("st_taille") or "normal",
                                "transition": options.get("transition") if options.get("transition") in TRANSITIONS else ("melange" if style == "tendance" else "aucune")},
                 }
@@ -1958,6 +2001,9 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
                 chemin, duree = _rendre_sortie(montage, sortie, suivi)
                 sortie.update(chemin=chemin, duree=round(duree, 1), annulations=[])
                 _figer_etat_rendu(sortie)
+                if relire:
+                    fixer("Relecture par l'IA")
+                    relire_sortie(montage, sortie)
                 sorties.append(sortie)
                 montage["sorties"] = list(sorties)
             montage.update(etat="termine", etape="Terminé", progression=1.0)

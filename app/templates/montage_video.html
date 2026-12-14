@@ -90,6 +90,7 @@
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-alterne"> Cadrage alterné à chaque coupe</label>
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-editorial"> Sous-titres « magazine » (minuscules, mots-clés en serif italique)</label>
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-partage"> Écran coupé : illustrations et cartes en haut, moi en bas</label>
+    <label class="etiquette-chip-case"><input type="checkbox" id="montage-traits"> Traits dessinés à la main sur des mots-clés (entouré, souligné, flèche)</label>
     <label class="etiquette-chip-case">Transitions sur les coupes
       <select id="montage-transition" style="width:auto;">
         <option value="melange">Variées</option><option value="flash">Flash blanc</option><option value="zoom">Zoom-punch</option>
@@ -156,6 +157,10 @@
   .montage-revision { border-top: 1px solid rgba(128,128,140,.3); padding-top: .6rem; display: flex; flex-direction: column; gap: .5rem; }
   .montage-notes, .montage-resume { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; font-size: .9rem; }
   .montage-notes li { display: flex; gap: .5rem; align-items: baseline; }
+  .montage-relecture-ia { display: flex; flex-direction: column; gap: .35rem; font-size: .9rem; }
+  .montage-relecture-ia:empty { display: none; }
+  .montage-remarque { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
+  .montage-remarque .note-temps { font-variant-numeric: tabular-nums; background: rgba(91,124,255,.18); border: 0; border-radius: 6px; padding: .1rem .45rem; cursor: pointer; color: inherit; }
   .montage-notes .note-temps { font-variant-numeric: tabular-nums; background: rgba(91,124,255,.18); border: 0; border-radius: 6px; padding: .1rem .45rem; cursor: pointer; color: inherit; }
   .montage-notes .note-retirer { margin-left: auto; background: none; border: 0; cursor: pointer; color: inherit; opacity: .6; }
   .montage-saisie-note { display: flex; gap: .4rem; }
@@ -189,7 +194,7 @@
         script: SCRIPT && $("montage-script-actif") && $("montage-script-actif").checked ? SCRIPT.texte : "",
         cartes_auto: !!($("montage-cartes-auto") && $("montage-cartes-auto").checked),
         effets: Object.fromEntries(Array.from(document.querySelectorAll("#montage-effets input[data-effet]")).map((c) => [c.dataset.effet, c.checked])),
-        bruitages: $("montage-bruitages").checked, pastille: $("montage-pastille").checked, alterne: $("montage-alterne").checked, editorial: $("montage-editorial").checked, partage: $("montage-partage").checked, transition: $("montage-transition").value,
+        bruitages: $("montage-bruitages").checked, pastille: $("montage-pastille").checked, alterne: $("montage-alterne").checked, editorial: $("montage-editorial").checked, partage: $("montage-partage").checked, traits: $("montage-traits").checked, transition: $("montage-transition").value,
       };
     }
 
@@ -367,7 +372,33 @@
         const etat = await (await fetch("/montage-video/" + identifiant + "/etat")).json();
         message("Version précédente rétablie."); afficherResultats(etat);
       });
-      [intro, ajouter, saisie, liste, appliquer, annuler, resume].forEach((element) => bloc.appendChild(element));
+      const avisIA = document.createElement("div");
+      avisIA.className = "montage-relecture-ia";
+      const relecture = sortie.relecture;
+      if (relecture) {
+        const entete = document.createElement("strong");
+        entete.textContent = relecture.erreur ? "Relecture par l'IA : elle n'a pas pu se faire cette fois."
+          : relecture.remarques.length ? "Relecture par l'IA : " + relecture.remarques.length + " point" + (relecture.remarques.length > 1 ? "s" : "") + " à vérifier"
+          : "✓ Relecture par l'IA : " + relecture.images + " images regardées, rien à signaler";
+        avisIA.appendChild(entete);
+        (relecture.remarques || []).forEach((remarque) => {
+          const ligne = document.createElement("div");
+          ligne.className = "montage-remarque";
+          const temps = document.createElement("button");
+          temps.type = "button"; temps.className = "note-temps"; temps.textContent = minutes(remarque.t);
+          temps.addEventListener("click", () => { video.currentTime = remarque.t; video.pause(); });
+          const texte = document.createElement("span"); texte.textContent = remarque.probleme;
+          ligne.appendChild(temps); ligne.appendChild(texte);
+          if (remarque.correction) {
+            const corriger = document.createElement("button");
+            corriger.type = "button"; corriger.className = "bouton-secondaire"; corriger.textContent = "Ajouter à mes notes : " + remarque.correction;
+            corriger.addEventListener("click", () => { notes.push({ t: remarque.t, texte: remarque.correction }); corriger.disabled = true; dessiner(); });
+            ligne.appendChild(corriger);
+          }
+          avisIA.appendChild(ligne);
+        });
+      }
+      [avisIA, intro, ajouter, saisie, liste, appliquer, annuler, resume].forEach((element) => bloc.appendChild(element));
       return bloc;
     }
 

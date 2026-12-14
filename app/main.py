@@ -5826,7 +5826,7 @@ async def _montage_depuis_enregistrement(db: Session, identifiant: int, request:
         brut.update({"silences": False, "hesitations": False, "style": "tendance", "bruitages": False, "pastille": False, "transition": "aucune",
                      "effets": {cle: False for cle in montage_parole.EFFETS_DEFAUT}})
     opts = await run_in_threadpool(_options_montage, brut, dossier, db)
-    montage_parole.lancer_montage(montage_id, dossier, source, opts, _choisir_retouches, _choisir_extraits, _choisir_tendance, _aligner_script, _preparer_sortie_auto)
+    montage_parole.lancer_montage(montage_id, dossier, source, opts, _choisir_retouches, _choisir_extraits, _choisir_tendance, _aligner_script, _preparer_sortie_auto, relire=_relire_montage)
     return JSONResponse({"id": montage_id, "adresse": f"/montage-video?id={montage_id}"})
 
 
@@ -12469,6 +12469,7 @@ def _options_montage(brut, dossier: str, db: Session) -> dict:
         "cartes_auto": bool(brut.get("cartes_auto", False)),
         "editorial": bool(brut.get("editorial", False)),
         "partage": bool(brut.get("partage", False)),
+        "traits": bool(brut.get("traits", False)),
         "transition": brut.get("transition") if brut.get("transition") in styles_montage.TRANSITIONS_VALIDES else ("aucune" if brut.get("style") == "sobre" else "melange"),
         "nettoyage": bool(brut.get("nettoyage", False)),
         "st_position": brut.get("st_position") if brut.get("st_position") in montage_parole.POSITIONS_SOUS_TITRES else "bas",
@@ -12513,6 +12514,10 @@ def _choisir_extraits(phrases, nombre, duree_min, duree_max):
 
 def _choisir_tendance(phrases):
     return claude_generation.tendance_depuis_transcription(phrases)
+
+
+def _relire_montage(images, duree):
+    return claude_generation.relire_montage(images, duree)
 
 
 def _interpreter_annotations(notes, phrases, duree):
@@ -12606,7 +12611,7 @@ async def montage_video_lancer(
     # Plusieurs prises : la video unique est assemblee dans la tache de fond (source.mp4 n'existe pas encore).
     source = os.path.join(dossier, "source.mp4") if plusieurs else chemins[0]
     montage_parole.lancer_montage(identifiant, dossier, source, opts, _choisir_retouches, _choisir_extraits, _choisir_tendance, _aligner_script, _preparer_sortie_auto,
-                                  prises=chemins if plusieurs else None)
+                                  prises=chemins if plusieurs else None, relire=_relire_montage)
     return JSONResponse({"id": identifiant})
 
 
@@ -12625,7 +12630,7 @@ async def montage_video_relancer(identifiant: str, request: Request, db: Session
     except ValueError:
         brut = {}
     opts = await run_in_threadpool(_options_montage, brut, montage["dossier"], db)
-    montage_parole.lancer_montage(identifiant, montage["dossier"], montage["source"], opts, _choisir_retouches, _choisir_extraits, _choisir_tendance, _aligner_script, _preparer_sortie_auto)
+    montage_parole.lancer_montage(identifiant, montage["dossier"], montage["source"], opts, _choisir_retouches, _choisir_extraits, _choisir_tendance, _aligner_script, _preparer_sortie_auto, relire=_relire_montage)
     return JSONResponse({"id": identifiant})
 
 

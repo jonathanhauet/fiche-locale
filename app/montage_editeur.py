@@ -95,7 +95,7 @@ def etat_editeur(identifiant: str, montage: dict, sortie: dict) -> dict:
                   for p in sorted(montage.get("plans", {}).values(), key=lambda x: x["cree"])[-8:]],
         "mots_gros": sorted(set(effets["mots_gros"]) | {mp._normaliser(m) for m in effets["mots_cles"]}),
         "reglages": {**effets["actif"], "alterne": bool(effets.get("alterne")), "bruitages": bool(effets.get("bruitages")), "pastille": bool(effets.get("pastille")),
-                     "editorial": bool(effets.get("editorial")), "partage": bool(effets.get("partage")), "classique": bool(effets.get("classique")),
+                     "editorial": bool(effets.get("editorial")), "partage": bool(effets.get("partage")), "classique": bool(effets.get("classique")), "traits": bool(effets.get("traits")),
                      "sons_zoom": effets.get("sons_zoom") if effets.get("sons_zoom") in mp.SONS_ZOOM else "discret",
                      "panneau": "#%02x%02x%02x" % plan["panneau"],
                      "transition": effets.get("transition", "aucune"), "sous_titres": bool(sortie["sous_titres"]), "style": effets["style"],
@@ -264,7 +264,7 @@ def _appliquer_operations(montage: dict, sortie: dict, operations: list) -> tupl
                 effets["bruitages"] = valeur
             elif cle == "pastille":
                 effets["pastille"] = valeur
-            elif cle in ("editorial", "partage", "classique", "nettoyage"):
+            elif cle in ("editorial", "partage", "classique", "nettoyage", "traits"):
                 effets[cle] = valeur
             elif cle == "sous_titres":
                 sortie["sous_titres"] = valeur
@@ -627,6 +627,8 @@ def lancer_rendu(identifiant: str, numero: int) -> None:
             sortie["historique"] = (sortie["historique"] + [mp._version_rendue(sortie)])[-5:]
             sortie.update(chemin=chemin, duree=round(duree, 1), version=sortie["version"] + 1, resume=["Rendu depuis l'éditeur"], annulations=[])
             mp._figer_etat_rendu(sortie)
+            montage.update(etape="Relecture par l'IA", progression=0.99)
+            mp.relire_sortie(montage, sortie)
             montage.update(etat="termine", etape="Terminé", progression=1.0)
         except Exception as erreur:
             montage.update(etat="erreur", erreur=str(erreur) or erreur.__class__.__name__)

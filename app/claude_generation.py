@@ -3872,7 +3872,7 @@ def aligner_sur_script(phrases: list, script: str) -> dict:
     return {"textes": textes, "retirer": sorted(retirer), "avertissement": avertissement}
 
 
-ACTIONS_REVISION = ("couper", "zoom", "sans_zoom", "titre", "mot_en_gros", "corriger_texte")
+ACTIONS_REVISION = ("couper", "zoom", "sans_zoom", "titre", "mot_en_gros", "corriger_texte", "trait_entoure", "trait_souligne", "trait_fleche", "sans_trait")
 SCHEMA_REVISION = {
     "type": "object",
     "properties": {
@@ -3923,6 +3923,9 @@ def actions_depuis_annotations(notes: list, phrases: list, duree: float) -> tupl
         "- mot_en_gros : mettre un ou plusieurs mots en valeur dans les sous-titres (texte = les mots, tels que dits).\n"
         "- corriger_texte : corriger un mot ou une expression mal transcrite dans les sous-titres (ancien = le texte erroné tel qu'écrit "
         "dans la transcription, texte = la version correcte, debut = l'instant approximatif).\n"
+        "- trait_entoure, trait_souligne, trait_fleche : écrire un mot à la main à l'écran et l'entourer, le souligner ou le désigner d'une flèche "
+        "(texte = 1 à 4 mots, debut = l'instant).\n"
+        "- sans_trait : retirer le mot entouré, souligné ou fléché autour d'un moment.\n"
         "Pour chaque action, mets 0 dans debut et fin si inutilisés, '' dans texte et ancien si inutilisés, et force = 'aucune' "
         "sauf pour zoom. Une note qui ne correspond à aucune de ces actions (musique, style général, couleur...) va dans 'ignorees' avec "
         "une raison courte. N'invente aucune action qui n'est pas demandée."
@@ -4231,6 +4234,47 @@ def decrire_style_reference(images: list, rythme: dict) -> dict:
         return json.loads(bloc)
     except json.JSONDecodeError as erreur:
         raise RuntimeError(f"Reponse de l'IA incomplete (arret : {reponse.stop_reason}).") from erreur
+
+
+SCHEMA_RELECTURE_MONTAGE = {"type": "object", "properties": {"remarques": {"type": "array", "items": {
+    "type": "object", "properties": {"image": {"type": "integer"}, "probleme": {"type": "string"}, "correction": {"type": "string"}},
+    "required": ["image", "probleme", "correction"], "additionalProperties": False}}}, "required": ["remarques"], "additionalProperties": False}
+
+
+def relire_montage(images: list, duree: float) -> list:
+    """
+    L'IA regarde des images du montage rendu ([(instant, octets JPEG)]) et signale les seuls défauts visibles.
+    Renvoie [{"t", "probleme", "correction"}] ; correction : note applicable au montage, ou "" si elle se règle dans l'éditeur.
+    """
+    if not CLE_API:
+        raise RuntimeError("ANTHROPIC_API_KEY manquant dans plateforme_web/.env.")
+    import base64
+    contenu = []
+    for rang, (t, octets) in enumerate(images, 1):
+        contenu += [{"type": "text", "text": f"Image {rang} (à {t:.1f} s) :"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(octets).decode()}}]
+    contenu.append({"type": "text", "text": (
+        f"Ces images viennent d'une vidéo face caméra de {duree:.0f} s, déjà montée (sous-titres, titres, cartes, mots écrits à la main). Tu la relis avant publication. "
+        "Signale UNIQUEMENT les défauts que tu vois nettement : un texte, une carte ou un trait qui couvre le visage (surtout les yeux ou la bouche), un texte "
+        "rogné ou qui sort du cadre, un texte illisible sur le fond, deux éléments superposés, un visage coupé par le cadrage, une image noire ou vide. "
+        "Un sous-titre posé sur le buste ou un zoom ne sont pas des défauts. N'invente rien et ne donne aucun conseil de goût : s'il n'y a pas de défaut, "
+        "renvoie une liste vide. Au plus 5 remarques. Pour chacune : image (numéro), probleme (une phrase simple en français), correction : une note courte "
+        "et applicable parmi « retire le trait », « retire le zoom », « coupe ce passage », « corrige X en Y » ; sinon '' (par exemple s'il faut changer "
+        "la place des sous-titres ou d'une carte, dis-le dans probleme).")})
+    client = Anthropic(api_key=CLE_API)
+    reponse = client.messages.create(
+        model=MODELE_CLAUDE, max_tokens=900, thinking={"type": "disabled"},
+        output_config={"format": {"type": "json_schema", "schema": SCHEMA_RELECTURE_MONTAGE}}, messages=[{"role": "user", "content": contenu}],
+    )
+    bloc = next((b.text for b in reponse.content if b.type == "text"), None)
+    if not bloc:
+        raise RuntimeError("L'IA n'a renvoye aucun texte exploitable.")
+    remarques = []
+    for r in json.loads(bloc)["remarques"]:
+        rang = int(r.get("image") or 0)
+        if 1 <= rang <= len(images):
+            remarques.append({"t": images[rang - 1][0], "probleme": r.get("probleme", ""), "correction": r.get("correction", "")})
+    return remarques
 
 
 CHAMPS_ELEMENT_MODELE_VISUEL = ("mythe", "realite", "avant", "apres", "titre", "texte", "valeur", "libelle", "auteur", "soustexte",
