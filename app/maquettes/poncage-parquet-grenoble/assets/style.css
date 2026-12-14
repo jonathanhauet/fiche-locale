@@ -309,6 +309,17 @@ section{padding:clamp(64px,9vw,110px) 0}
 .message-envoi{display:none;margin-top:18px;padding:16px 18px;border-radius:12px;background:#e7f1e4;color:#1f3a1a;font-weight:600}
 .message-envoi.visible{display:block}
 
+
+/* Schémas de pose, motif de lames, encart formation */
+.bloc.motif{margin:0}
+.schema-pose{width:100%;height:auto;display:block;border-radius:14px;margin-bottom:20px}
+.etapes.e3{grid-template-columns:repeat(3,1fr)}
+.motif-lames{background:
+  linear-gradient(180deg,rgba(255,255,255,.10),rgba(27,23,19,.22)),
+  repeating-linear-gradient(90deg,#b98a55 0 52px,#5b3a1a 52px 55px,#cfa06a 55px 107px,#5b3a1a 107px 110px,#a87843 110px 162px,#5b3a1a 162px 165px)}
+.tete-page .photo.motif-lames{box-shadow:var(--ombre)}
+.encart.formation{border-left-color:var(--chene)}
+
 /* Pied de page */
 .pied{background:#14110e;color:#d9cfc1;padding:72px 0 0;margin-top:clamp(64px,9vw,110px)}
 .pied .colonnes{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:36px}
@@ -352,6 +363,7 @@ section{padding:clamp(64px,9vw,110px) 0}
   .carte,.carte:nth-child(1),.carte:nth-child(2){grid-column:auto}
   .mosaique{grid-template-columns:1fr 1fr;grid-auto-rows:160px}
   .trois,.trois.deux{grid-template-columns:1fr}
+  .etapes.e3{grid-template-columns:1fr}
   .appel .boutons{justify-content:flex-start}
   .tete-page .photo{aspect-ratio:4/3}
   .apropos .photo{aspect-ratio:4/3}
@@ -372,4 +384,7 @@ section{padding:clamp(64px,9vw,110px) 0}
   .barre-mobile .btn{padding:14px 10px}
   .tableau-prix th,.tableau-prix td{padding:12px}
   .tableau-prix td:last-child{white-space:normal}
+  .tableau-prix.libre td:first-child{white-space:normal}
+  .tableau-prix{font-size:.86rem;hyphens:auto;-webkit-hyphens:auto}
+  .tableau-prix th,.tableau-prix td{padding:10px 8px}
 }
