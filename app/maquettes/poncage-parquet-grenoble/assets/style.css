@@ -318,7 +318,10 @@ section{padding:clamp(64px,9vw,110px) 0}
   linear-gradient(180deg,rgba(255,255,255,.10),rgba(27,23,19,.22)),
   repeating-linear-gradient(90deg,#b98a55 0 52px,#5b3a1a 52px 55px,#cfa06a 55px 107px,#5b3a1a 107px 110px,#a87843 110px 162px,#5b3a1a 162px 165px)}
 .tete-page .photo.motif-lames{box-shadow:var(--ombre)}
-.encart.formation{border-left-color:var(--chene)}
+.encart.formation{position:relative;overflow:hidden;border-left:1px solid var(--ligne);padding-top:28px}
+.encart.formation::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:linear-gradient(90deg,#002395 0 33.34%,#fff 33.34% 66.67%,#ed2939 66.67%);box-shadow:inset 0 -1px 0 rgba(27,23,19,.2)}
+.drapeau{display:inline-block;flex:none;width:22px;height:15px;border-radius:2px;vertical-align:-2px;margin-right:9px;background:linear-gradient(90deg,#002395 0 33.34%,#fff 33.34% 66.67%,#ed2939 66.67%);box-shadow:0 0 0 1px rgba(27,23,19,.22)}
+.confiance .drapeau{margin-right:0}
 
 /* Pied de page */
 .pied{background:#14110e;color:#d9cfc1;padding:72px 0 0;margin-top:clamp(64px,9vw,110px)}
