@@ -2,6 +2,16 @@
 {% set page_actuelle = "horaires_exceptionnelles" %}
 {% block titre %}Horaires exceptionnels — Fiche Locale{% endblock %}
 {% block contenu %}
+<style>
+  .he-recherche { display: flex; gap: 0.5rem; align-items: center; margin: 0.75rem 0 0.5rem; flex-wrap: wrap; }
+  .he-recherche input[type="search"] { flex: 1 1 18rem; max-width: 32rem; }
+  .he-resume { margin-top: 0.9rem; padding: 0.75rem 0.9rem; border: 1px solid var(--carte-bordure); border-left: 3px solid var(--accent); border-radius: var(--rayon-petit); background: var(--accent-clair); color: var(--texte); }
+  .he-resume-tete { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
+  .he-selection { display: flex; flex-wrap: wrap; gap: 0.35rem; max-height: 11rem; overflow-y: auto; }
+  .he-puce { display: inline-flex; align-items: center; gap: 0.3rem; background: var(--carte); color: var(--texte); border: 1px solid var(--carte-bordure); border-radius: 999px; padding: 0.2rem 0.3rem 0.2rem 0.7rem; font-size: 0.85rem; }
+  .he-puce button { border: 0; background: transparent; color: var(--texte-discret); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0.3rem; width: auto; margin: 0; }
+  .he-puce button:hover { color: var(--danger); }
+</style>
 <p class="fil-retour"><a href="/">&larr; Retour à la liste des clients</a></p>
 
 <div class="barre-titre">
@@ -64,9 +74,21 @@
     </div>
     {% endif %}
 
+    <div class="he-recherche">
+      <input type="search" id="recherche-fiches" placeholder="🔎 Rechercher une fiche (nom, ville…)" autocomplete="off" aria-label="Rechercher une fiche">
+      <button type="button" class="bouton-secondaire" id="cocher-affichees" hidden>Cocher les fiches affichées</button>
+    </div>
     <div id="liste-clients-cibles" class="liste-clients-cibles"></div>
     <p id="texte-aucun-client" class="texte-vide" hidden>Aucune fiche Google associée pour l'instant.</p>
-    <p id="texte-compte-clients" class="texte-discret" hidden></p>
+    <p id="texte-aucun-resultat" class="texte-vide" hidden>Aucune fiche ne correspond à cette recherche.</p>
+
+    <div id="resume-selection" class="he-resume" hidden>
+      <div class="he-resume-tete">
+        <strong id="texte-compte-clients"></strong>
+        <button type="button" class="bouton-secondaire" id="tout-decocher">Tout décocher</button>
+      </div>
+      <div id="liste-selection" class="he-selection"></div>
+    </div>
   </div>
 
   <div class="formulaire-ligne">
@@ -137,12 +159,62 @@
     return div.innerHTML;
   }
 
-  function actualiserEtatBouton() {
-    const coches = conteneurClients.querySelectorAll('input[name="client_ids"]:checked').length;
-    boutonAppliquer.disabled = coches === 0;
-    texteCompteClients.hidden = coches === 0;
-    if (coches > 0) texteCompteClients.textContent = `${coches} fiche(s) sélectionnée(s).`;
+  const champRecherche = document.getElementById("recherche-fiches");
+  const boutonCocherAffichees = document.getElementById("cocher-affichees");
+  const texteAucunResultat = document.getElementById("texte-aucun-resultat");
+  const resume = document.getElementById("resume-selection");
+  const listeSelection = document.getElementById("liste-selection");
+  const nomsParId = new Map(clients.map((c) => [String(c.id), c.nom]));
+
+  // Recherche sans tenir compte des accents ni des majuscules ; une fiche cochee puis masquee par la recherche reste cochee (et envoyee).
+  function normaliser(texte) {
+    return String(texte || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
   }
+
+  function filtrer() {
+    const mots = normaliser(champRecherche.value).split(/\s+/).filter(Boolean);
+    let visibles = 0;
+    conteneurClients.querySelectorAll(".etiquette-chip-case").forEach((label) => {
+      const nom = normaliser(label.dataset.nom);
+      const visible = mots.every((m) => nom.includes(m));
+      label.hidden = !visible;
+      if (visible) visibles += 1;
+    });
+    texteAucunResultat.hidden = !(mots.length && visibles === 0);
+    boutonCocherAffichees.hidden = !(mots.length && visibles > 0);
+    boutonCocherAffichees.textContent = `Cocher les ${visibles} fiche(s) affichée(s)`;
+  }
+
+  function actualiserEtatBouton() {
+    const coches = Array.from(conteneurClients.querySelectorAll('input[name="client_ids"]:checked'));
+    boutonAppliquer.disabled = coches.length === 0;
+    resume.hidden = coches.length === 0;
+    texteCompteClients.textContent = `${coches.length} fiche(s) sélectionnée(s)`;
+    listeSelection.innerHTML = coches
+      .map((c) => ({ id: c.value, nom: nomsParId.get(c.value) || "" }))
+      .sort((a, b) => a.nom.localeCompare(b.nom, "fr"))
+      .map((c) => `<span class="he-puce">${echapper(c.nom)}<button type="button" data-retirer="${c.id}" title="Retirer cette fiche" aria-label="Retirer ${echapper(c.nom).replace(/"/g, "&quot;")}">×</button></span>`)
+      .join("");
+  }
+
+  listeSelection.addEventListener("click", (e) => {
+    const bouton = e.target.closest("[data-retirer]");
+    if (!bouton) return;
+    const champ = conteneurClients.querySelector(`input[name="client_ids"][value="${bouton.dataset.retirer}"]`);
+    if (champ) champ.checked = false;
+    actualiserEtatBouton();
+  });
+  document.getElementById("tout-decocher").addEventListener("click", () => {
+    conteneurClients.querySelectorAll('input[name="client_ids"]').forEach((c) => { c.checked = false; });
+    casesEtiquettes.forEach((c) => { c.checked = false; });
+    actualiserEtatBouton();
+  });
+  champRecherche.addEventListener("input", filtrer);
+  champRecherche.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });   // Entree ne doit jamais envoyer le formulaire
+  boutonCocherAffichees.addEventListener("click", () => {
+    conteneurClients.querySelectorAll(".etiquette-chip-case:not([hidden]) input[name='client_ids']").forEach((c) => { c.checked = true; });
+    actualiserEtatBouton();
+  });
 
   function rendreListeClients() {
     if (!clients.length) {
@@ -153,7 +225,7 @@
     // etiquettes ci-dessus ne sont qu'un raccourci pour en cocher plusieurs
     // d'un coup, elles ne filtrent plus la liste.
     conteneurClients.innerHTML = clients.map((c) => `
-      <label class="etiquette-chip-case">
+      <label class="etiquette-chip-case" data-nom="${echapper(c.nom).replace(/"/g, "&quot;")}">
         <input type="checkbox" name="client_ids" value="${c.id}"> ${echapper(c.nom)}
       </label>
     `).join("");
