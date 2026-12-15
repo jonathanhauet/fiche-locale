@@ -12470,6 +12470,7 @@ def _options_montage(brut, dossier: str, db: Session) -> dict:
         "editorial": bool(brut.get("editorial", False)),
         "partage": bool(brut.get("partage", False)),
         "traits": bool(brut.get("traits", False)),
+        "titre_derriere": bool(brut.get("titre_derriere", False)),
         "transition": brut.get("transition") if brut.get("transition") in styles_montage.TRANSITIONS_VALIDES else ("aucune" if brut.get("style") == "sobre" else "melange"),
         "nettoyage": bool(brut.get("nettoyage", False)),
         "st_position": brut.get("st_position") if brut.get("st_position") in montage_parole.POSITIONS_SOUS_TITRES else "bas",

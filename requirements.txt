@@ -27,3 +27,5 @@ tzdata
 imageio-ffmpeg
 pymupdf
 pillow-heif
+numpy
+onnxruntime

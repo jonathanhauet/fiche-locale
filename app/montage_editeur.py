@@ -96,6 +96,7 @@ def etat_editeur(identifiant: str, montage: dict, sortie: dict) -> dict:
         "mots_gros": sorted(set(effets["mots_gros"]) | {mp._normaliser(m) for m in effets["mots_cles"]}),
         "reglages": {**effets["actif"], "alterne": bool(effets.get("alterne")), "bruitages": bool(effets.get("bruitages")), "pastille": bool(effets.get("pastille")),
                      "editorial": bool(effets.get("editorial")), "partage": bool(effets.get("partage")), "classique": bool(effets.get("classique")), "traits": bool(effets.get("traits")),
+                     "titre_derriere": bool(effets.get("titre_derriere")), "titre_derriere_possible": not mp.titre_derriere.indisponible(),
                      "sons_zoom": effets.get("sons_zoom") if effets.get("sons_zoom") in mp.SONS_ZOOM else "discret",
                      "panneau": "#%02x%02x%02x" % plan["panneau"],
                      "transition": effets.get("transition", "aucune"), "sous_titres": bool(sortie["sous_titres"]), "style": effets["style"],
@@ -264,7 +265,7 @@ def _appliquer_operations(montage: dict, sortie: dict, operations: list) -> tupl
                 effets["bruitages"] = valeur
             elif cle == "pastille":
                 effets["pastille"] = valeur
-            elif cle in ("editorial", "partage", "classique", "nettoyage", "traits"):
+            elif cle in ("editorial", "partage", "classique", "nettoyage", "traits", "titre_derriere"):
                 effets[cle] = valeur
             elif cle == "sous_titres":
                 sortie["sous_titres"] = valeur

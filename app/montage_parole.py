@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 from dotenv import load_dotenv
 
-from . import charte_montage, montage_video, motion_design, relecture_montage, sons, traits_main
+from . import charte_montage, montage_video, motion_design, relecture_montage, sons, titre_derriere, traits_main
 from .montage_video import FFMPEG, FFPROBE
 
 DOSSIER_APP = os.path.dirname(os.path.abspath(__file__))
@@ -1627,7 +1627,7 @@ def plan_effets(sortie: dict) -> dict:
     fond, texte = charte_montage.rgb(charte["fond"]), charte_montage.rgb(charte["texte"])
     panneau = tuple(int(round(f + (t - f) * 0.06)) for f, t in zip(fond, texte))      # fond de la charte, tres legerement teinte : les cartes blanches ressortent
     return {"duree": duree, "phrases": phrases_montage, "zooms": zooms, "titres": titres, "pop": pop, "gros": gros, "barre": barre, "titre": titre, "pastille": pastille,
-            "fenetres": fenetres, "illustrations": illustrations, "traits": traits, "bruitages": bruitages, "panneau": panneau, "editorial": bool(pop and effets.get("editorial")), "classique": bool(effets.get("classique")),
+            "fenetres": fenetres, "illustrations": illustrations, "traits": traits, "titre_derriere": bool(effets.get("titre_derriere")), "bruitages": bruitages, "panneau": panneau, "editorial": bool(pop and effets.get("editorial")), "classique": bool(effets.get("classique")),
             "degrade": bool(pop and not effets.get("classique") and effets.get("st_position") != "milieu"),
             "st_position": effets.get("st_position") if effets.get("st_position") in POSITIONS_SOUS_TITRES else "bas",
             "st_taille": effets.get("st_taille") if effets.get("st_taille") in TAILLES_SOUS_TITRES else "normal",
@@ -1663,13 +1663,6 @@ def _rendre_sortie(montage: dict, sortie: dict, suivi, limite: float = None) -> 
     largeur, hauteur = (1080, 1920) if sortie["format"] == "vertical" else (1920, 1080)
     plan = plan_effets(sortie)
     duree, phrases_montage, barre, titre = plan["duree"], plan["phrases"], plan["barre"], plan["titre"]
-    dessiner = bool(phrases_montage and sortie["sous_titres"]) or bool(plan["titres"]) or barre > 0 or (titre and sortie["sous_titres"]) or bool(plan["fenetres"].get("balayage"))
-    fichier_ass = None
-    if dessiner:
-        fichier_ass = os.path.join(montage["dossier"], f"sous-titres-{uuid.uuid4().hex[:6]}.ass")
-        ecrire_ass(phrases_montage if sortie["sous_titres"] else [], fichier_ass, largeur, hauteur, sortie["accent"], titre if sortie["sous_titres"] else "",
-                   pop=plan["pop"], titres=plan["titres"], mots_gros=plan["gros"], barre=barre, pastille=plan["pastille"], editorial=plan["editorial"], classique=plan["classique"],
-                   balayages=plan["fenetres"].get("balayage"), position=plan["st_position"], corps=plan["st_taille"])
     illustrations = list(plan["illustrations"])
     for trait in plan["traits"]:
         try:
@@ -1679,17 +1672,39 @@ def _rendre_sortie(montage: dict, sortie: dict, suivi, limite: float = None) -> 
             break
         illustrations.append({"id": None, "debut": trait["debut"], "fin": trait["fin"], "chemin": image, "sequence": liste, "mode": "plein", "video": False, "partage": False})
     chemin = os.path.join(montage["dossier"], f"{'apercu-rendu' if limite else 'montage'}-{uuid.uuid4().hex[:6]}-{sortie['numero']}.mp4")
-    options = dict(rapide=bool(limite), zooms=plan["zooms"], visage_x=sortie.get("visage_x"), illustrations=illustrations, transitions=plan["fenetres"], bruitages=plan["bruitages"], panneau=plan["panneau"],
-                   degrade=plan["degrade"] and bool(fichier_ass) and bool(phrases_montage) and bool(sortie["sous_titres"]),
-                   nettoyage=filtre_nettoyage(montage["audio"]) if plan["nettoyage"] and montage.get("audio") else "")
-    try:
-        rendre(montage["source"], infos, segments, chemin, sortie["format"], fichier_ass, sortie["musique"], suivi, **options)
-    except ErreurMontage:
-        if not fichier_ass:
-            raise
-        # Incrustation des sous-titres impossible sur ce serveur (ffmpeg sans libass...) : montage sans eux.
-        rendre(montage["source"], infos, segments, chemin, sortie["format"], None, sortie["musique"], suivi, **options)
-        montage["avertissement"] = "Les sous-titres n'ont pas pu être incrustés sur ce serveur : montage livré sans sous-titres."
+
+    def fabriquer(titre_ass: str) -> None:
+        """Rend la video ; titre_ass : accroche dessinee avec les sous-titres ("" quand le titre passe derriere la personne, voir titre_derriere.py)."""
+        dessiner = bool(phrases_montage and sortie["sous_titres"]) or bool(plan["titres"]) or barre > 0 or bool(titre_ass) or bool(plan["fenetres"].get("balayage"))
+        fichier_ass = None
+        if dessiner:
+            fichier_ass = os.path.join(montage["dossier"], f"sous-titres-{uuid.uuid4().hex[:6]}.ass")
+            ecrire_ass(phrases_montage if sortie["sous_titres"] else [], fichier_ass, largeur, hauteur, sortie["accent"], titre_ass,
+                       pop=plan["pop"], titres=plan["titres"], mots_gros=plan["gros"], barre=barre, pastille=plan["pastille"], editorial=plan["editorial"], classique=plan["classique"],
+                       balayages=plan["fenetres"].get("balayage"), position=plan["st_position"], corps=plan["st_taille"])
+        options = dict(rapide=bool(limite), zooms=plan["zooms"], visage_x=sortie.get("visage_x"), illustrations=illustrations, transitions=plan["fenetres"], bruitages=plan["bruitages"],
+                       panneau=plan["panneau"], degrade=plan["degrade"] and bool(fichier_ass) and bool(phrases_montage) and bool(sortie["sous_titres"]),
+                       nettoyage=filtre_nettoyage(montage["audio"]) if plan["nettoyage"] and montage.get("audio") else "")
+        try:
+            rendre(montage["source"], infos, segments, chemin, sortie["format"], fichier_ass, sortie["musique"], suivi, **options)
+        except ErreurMontage:
+            if not fichier_ass:
+                raise
+            # Incrustation des sous-titres impossible sur ce serveur (ffmpeg sans libass...) : montage sans eux.
+            rendre(montage["source"], infos, segments, chemin, sortie["format"], None, sortie["musique"], suivi, **options)
+            montage["avertissement"] = "Les sous-titres n'ont pas pu être incrustés sur ce serveur : montage livré sans sous-titres."
+
+    titre_ass = titre if sortie["sous_titres"] else ""
+    derriere = bool(plan["titre_derriere"] and titre_ass) and not titre_derriere.indisponible()
+    fabriquer("" if derriere else titre_ass)
+    if derriere:
+        try:
+            nouveau_chemin = titre_derriere.appliquer(chemin, titre_ass, sortie["accent"], largeur, hauteur, FFMPEG, duree)
+            os.replace(nouveau_chemin, chemin)
+        except Exception as erreur:
+            # Personne repérée nulle part, vidéo trop courte, modèle en panne... : on garde le titre d'accroche habituel.
+            montage["avertissement"] = ((montage.get("avertissement") or "") + f" Le titre derrière vous n'a pas pu être fait ({str(erreur)[:120]}) : titre habituel à la place.").strip()
+            fabriquer(titre_ass)
     return chemin, duree
 
 
@@ -1987,7 +2002,7 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
                                "alterne": bool(options.get("alterne", False)), "bruitages": bool(options.get("bruitages", style == "tendance")),
                                "pastille": bool(options.get("pastille", style == "tendance")), "charte": charte_montage.nettoyer(options.get("charte")),
                                "editorial": bool(options.get("editorial", False)), "partage": bool(options.get("partage", False)),
-                               "traits": bool(options.get("traits")),
+                               "traits": bool(options.get("traits")), "titre_derriere": bool(options.get("titre_derriere")),
                                "nettoyage": nettoyer, "st_position": options.get("st_position") or "bas", "st_taille": options.get("st_taille") or "normal",
                                "transition": options.get("transition") if options.get("transition") in TRANSITIONS else ("melange" if style == "tendance" else "aucune")},
                 }

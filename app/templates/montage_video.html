@@ -90,6 +90,7 @@
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-alterne"> Cadrage alterné à chaque coupe</label>
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-editorial"> Sous-titres « magazine » (minuscules, mots-clés en serif italique)</label>
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-partage"> Écran coupé : illustrations et cartes en haut, moi en bas</label>
+    <label class="etiquette-chip-case"><input type="checkbox" id="montage-titre-derriere"> Titre d'accroche derrière moi (je suis détouré, le titre passe derrière ma tête)</label>
     <label class="etiquette-chip-case"><input type="checkbox" id="montage-traits"> Traits dessinés à la main sur des mots-clés (entouré, souligné, flèche)</label>
     <label class="etiquette-chip-case">Transitions sur les coupes
       <select id="montage-transition" style="width:auto;">
@@ -194,7 +195,7 @@
         script: SCRIPT && $("montage-script-actif") && $("montage-script-actif").checked ? SCRIPT.texte : "",
         cartes_auto: !!($("montage-cartes-auto") && $("montage-cartes-auto").checked),
         effets: Object.fromEntries(Array.from(document.querySelectorAll("#montage-effets input[data-effet]")).map((c) => [c.dataset.effet, c.checked])),
-        bruitages: $("montage-bruitages").checked, pastille: $("montage-pastille").checked, alterne: $("montage-alterne").checked, editorial: $("montage-editorial").checked, partage: $("montage-partage").checked, traits: $("montage-traits").checked, transition: $("montage-transition").value,
+        bruitages: $("montage-bruitages").checked, pastille: $("montage-pastille").checked, alterne: $("montage-alterne").checked, editorial: $("montage-editorial").checked, partage: $("montage-partage").checked, traits: $("montage-traits").checked, titre_derriere: $("montage-titre-derriere").checked, transition: $("montage-transition").value,
       };
     }
 

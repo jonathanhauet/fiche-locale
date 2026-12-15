@@ -129,6 +129,7 @@
       <div class="ed-groupe">
         <strong>Son</strong>
         <label><input type="checkbox" data-reglage="nettoyage"> Nettoyer le son (ventilation, souffle)</label>
+        <label><input type="checkbox" data-reglage="titre_derriere"> Titre d'accroche derrière vous (vidéo avec une personne ; refait le rendu plus long)</label>
         <label><input type="checkbox" data-reglage="traits"> Traits dessinés à la main sur des mots-clés (visibles après le rendu)</label>
         <p class="texte-discret" style="margin:0">Pour l'entendre : « Aperçu rapide » ou « Rendre la vidéo » (la lecture ci-contre garde le son d'origine). L'écho d'une pièce n'est pas retiré.</p>
       </div>
@@ -413,6 +414,8 @@
     if (!sceneConfiguree) configurerScene();
     $("ed-annuler").disabled = !E.peut_annuler || enRendu;
     document.querySelectorAll("[data-reglage]").forEach((c) => { c.checked = !!E.reglages[c.dataset.reglage]; });
+    const derriere = document.querySelector('[data-reglage="titre_derriere"]');
+    if (derriere && E.reglages.titre_derriere_possible === false) { derriere.disabled = true; derriere.parentElement.title = "Indisponible sur ce serveur (modèle de détourage absent)"; }
     $("ed-transition").value = E.reglages.transition || "aucune"; $("ed-sons-zoom").value = E.reglages.sons_zoom || "discret";
     $("ed-st-position").value = E.reglages.st_position || "bas"; $("ed-st-taille").value = E.reglages.st_taille || "normal";
     $("ed-sous").style.bottom = E.reglages.st_bas + "%";
