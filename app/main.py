@@ -58,6 +58,7 @@ from . import (
     bilan_pdf,
     brevo_email,
     carrousel_visuel,
+    chat_site,
     citations,
     claude_generation,
     comparatif_avis_pdf,
@@ -842,6 +843,8 @@ planificateur.add_job(lambda: baisse_google.releve_hebdomadaire(SessionLocal), "
 planificateur.add_job(pdf_outils.purger, "interval", minutes=30, id="purge_outils_pdf")
 # Compresseur photos / videos : lots effaces au bout de quelques heures.
 planificateur.add_job(compression_media.purger, "interval", minutes=30, id="purge_compresseur_media")
+# Chat du site jonathanhauet.com : reponses non vues envoyees par e-mail, conversations de plus de 12 mois effacees (voir chat_site.py).
+planificateur.add_job(lambda: chat_site.envoyer_emails_en_attente(SessionLocal), "interval", minutes=1, id="chat_site_emails", replace_existing=True)
 planificateur.start()
 
 
@@ -8873,6 +8876,8 @@ async def lire_pubs_suivi(request: Request, db: Session = Depends(obtenir_sessio
     return RedirectResponse("/suivi-goldunion/pubs?message=" + quote_plus(f"{t['campagnes']} campagne(s) lue(s), dont {t['actives']} active(s)."), status_code=303)
 
 
+# Chat en direct du site jonathanhauet.com : bulle sur le site, alerte ntfy, reponses depuis /chat (voir chat_site.py)
+app.include_router(chat_site.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 # --- Outils PDF (voir pdf_outils.py et pdf_routes.py) ----------------------------------------------------------------------------------------------
 app.include_router(pdf_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 app.include_router(compression_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))

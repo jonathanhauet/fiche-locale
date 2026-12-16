@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0B1626">
+<title>{{ conv.nom }} : chat du site</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:Manrope,"Segoe UI",system-ui,-apple-system,Arial,sans-serif;background:#0B1626;color:#0E1A2B;-webkit-font-smoothing:antialiased}
+.app{height:100%;height:100dvh;display:flex;flex-direction:column;max-width:760px;margin:0 auto;background:#F4F6FB}
+.tete{display:flex;align-items:center;gap:12px;padding:12px 14px;padding-top:max(12px,env(safe-area-inset-top));background:linear-gradient(120deg,#0B1626,#132A4A 60%,#1A3D74);color:#fff}
+.tete a.ret{color:#fff;text-decoration:none;font-size:22px;line-height:1;padding:6px 8px;border-radius:10px}
+.tete a.ret:hover{background:rgba(255,255,255,.1)}
+.av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#1A73E8,#7C4DFF);font-weight:800;font-size:17px;flex:none;position:relative}
+.av i{position:absolute;right:-1px;bottom:-1px;width:12px;height:12px;border-radius:50%;background:#64748B;border:2px solid #132A4A;transition:background .3s}
+.av i.on{background:#34C759}
+.qui{min-width:0;flex:1}
+.qui strong{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qui span{display:block;font-size:12.5px;color:#B7C2D4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu{display:flex;gap:6px}
+.menu button{background:rgba(255,255,255,.1);border:0;color:#fff;font:inherit;font-size:12.5px;font-weight:700;padding:8px 10px;border-radius:10px;cursor:pointer}
+.menu button:hover{background:rgba(255,255,255,.18)}
+.info{font-size:12.5px;padding:8px 14px;background:#FFF8DB;color:#5C4A00;border-bottom:1px solid #F1E3A6}
+.info a{color:#5C4A00}
+.fil{flex:1;overflow-y:auto;padding:18px 14px 10px;display:flex;flex-direction:column;gap:6px;scroll-behavior:smooth}
+.jr{align-self:center;font-size:11.5px;color:#64748B;margin:8px 0}
+.m{max-width:82%;padding:10px 14px;border-radius:18px;font-size:15px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;animation:arr .28s cubic-bezier(.2,.8,.2,1)}
+.m.v{align-self:flex-start;background:#fff;border:1px solid #E3E8EF;border-bottom-left-radius:6px}
+.m.j{align-self:flex-end;background:linear-gradient(135deg,#1A73E8,#3C5BEF);color:#fff;border-bottom-right-radius:6px}
+.m a{color:inherit}
+.h{font-size:11px;color:#94A3B8;margin:-2px 6px 6px}
+.h.j{align-self:flex-end}
+.h.v{align-self:flex-start}
+@keyframes arr{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+.ty{align-self:flex-start;display:none;gap:4px;padding:12px 14px;background:#fff;border:1px solid #E3E8EF;border-radius:18px;border-bottom-left-radius:6px}
+.ty.on{display:flex}
+.ty b{width:7px;height:7px;border-radius:50%;background:#94A3B8;animation:ty 1.2s infinite}
+.ty b:nth-child(2){animation-delay:.15s}.ty b:nth-child(3){animation-delay:.3s}
+@keyframes ty{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-4px);opacity:1}}
+.rap{display:flex;gap:8px;overflow-x:auto;padding:8px 14px 0;scrollbar-width:none}
+.rap button{flex:none;border:1px solid #D5DEEA;background:#fff;color:#1A3D74;font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;cursor:pointer}
+.saisie{display:flex;gap:10px;align-items:flex-end;padding:10px 14px;padding-bottom:max(12px,env(safe-area-inset-bottom));background:#F4F6FB}
+textarea{flex:1;resize:none;border:1px solid #D5DEEA;border-radius:22px;padding:11px 16px;font:inherit;font-size:16px;line-height:1.4;max-height:160px;background:#fff;color:#0E1A2B;outline:none}
+textarea:focus{border-color:#1A73E8;box-shadow:0 0 0 3px rgba(26,115,232,.15)}
+.env{width:46px;height:46px;flex:none;border-radius:50%;border:0;background:#1A73E8;color:#fff;display:grid;place-items:center;cursor:pointer;transition:transform .15s,background .15s}
+.env:hover{background:#1557B0}.env:active{transform:scale(.92)}
+.env:disabled{background:#9DB8E6;cursor:default}
+.err{display:none;margin:0 14px 6px;padding:8px 12px;border-radius:10px;background:#FDECEA;color:#8C1D18;font-size:13px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="tete">
+    <a class="ret" href="/chat" aria-label="Toutes les conversations">‹</a>
+    <div class="av">{{ (conv.nom[:1] or "V") | upper }}<i id="pres"></i></div>
+    <div class="qui"><strong id="nom">{{ conv.nom }}</strong><span id="sous">{% if conv.titre_page %}Depuis « {{ conv.titre_page }} »{% else %}Chat du site{% endif %}</span></div>
+    <div class="menu">
+      <button type="button" id="arch">{{ "Désarchiver" if conv.archivee else "Archiver" }}</button>
+      <button type="button" id="supp" aria-label="Supprimer la conversation">Suppr.</button>
+    </div>
+  </div>
+  <div class="info" id="info"></div>
+  <div class="fil" id="fil" aria-live="polite"><div class="ty" id="ty"><b></b><b></b><b></b></div></div>
+  <div class="err" id="err"></div>
+  <div class="rap" id="rap">
+    <button type="button" data-t="Bonjour, merci pour votre message. ">Bonjour…</button>
+    <button type="button" data-t="Le plus simple est de demander l'audit gratuit de votre fiche : https://www.jonathanhauet.com/audit-seo-local/">Audit gratuit</button>
+    <button type="button" data-t="Pouvez-vous me laisser votre numéro de téléphone ? Je vous rappelle.">Demander le numéro</button>
+    <button type="button" data-t="Vous pouvez aussi faire le test de votre fiche en 2 minutes : https://www.jonathanhauet.com/test-fiche-google/">Test 2 min</button>
+  </div>
+  <form class="saisie" id="f">
+    <textarea id="t" rows="1" placeholder="Votre réponse…" aria-label="Votre réponse"></textarea>
+    <button class="env" id="env" type="submit" aria-label="Envoyer"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg></button>
+  </form>
+</div>
+<script>
+(function () {
+  var ID = {{ conv.id }}, fil = document.getElementById("fil"), ty = document.getElementById("ty"), t = document.getElementById("t"),
+      env = document.getElementById("env"), err = document.getElementById("err"), info = document.getElementById("info"), pres = document.getElementById("pres");
+  var dernier = 0, vuJusqua = 0, parEmail = [], email = "", present = false, nbMsg = 0, enCours = false;
+
+  function lien(texte) {
+    var d = document.createElement("div"); d.textContent = texte;
+    return d.innerHTML.replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>"; });
+  }
+  function ajouter(m) {
+    if (document.getElementById("m" + m.id)) return;
+    var b = document.createElement("div"); b.className = "m " + (m.auteur === "jonathan" ? "j" : "v"); b.id = "m" + m.id; b.innerHTML = lien(m.texte);
+    var h = document.createElement("div"); h.className = "h " + (m.auteur === "jonathan" ? "j" : "v"); h.id = "h" + m.id; h.dataset.heure = m.heure; h.dataset.auteur = m.auteur; h.textContent = m.heure;
+    fil.insertBefore(b, ty); fil.insertBefore(h, ty);
+    dernier = Math.max(dernier, m.id); nbMsg++;
+  }
+  function etiquettes() {
+    var hs = fil.querySelectorAll(".h.j");
+    for (var i = 0; i < hs.length; i++) {
+      var id = +hs[i].id.slice(1), txt = hs[i].dataset.heure;
+      if (id <= vuJusqua) txt += " · Vu";
+      else if (parEmail.indexOf(id) >= 0) txt += " · Envoyé par e-mail";
+      hs[i].textContent = txt;
+    }
+  }
+  function bandeau() {
+    pres.className = present ? "on" : "";
+    if (present) info.textContent = "Le visiteur est sur le site en ce moment : votre réponse s'affiche tout de suite dans sa bulle.";
+    else if (email) info.innerHTML = "Le visiteur n'est plus sur le site. Vos réponses qu'il n'a pas vues partiront par e-mail à <a href=\"mailto:" + email.replace(/"/g, "") + "\">" + lien(email) + "</a> au bout d'une minute.";
+    else info.textContent = "Le visiteur n'est plus sur le site et n'a pas laissé d'e-mail : il verra votre réponse s'il revient sur le site avec le même navigateur.";
+  }
+  function bas() { fil.scrollTop = fil.scrollHeight; }
+  function montrerErreur(x) { err.textContent = x; err.style.display = x ? "block" : "none"; }
+
+  function lire() {
+    return fetch("/chat/" + ID + "/flux?depuis=" + dernier, {cache: "no-store"}).then(function (r) {
+      if (r.status === 401) { montrerErreur("Session expirée : reconnectez-vous à Fiche Locale puis rouvrez cette page."); throw 0; }
+      return r.json();
+    }).then(function (d) {
+      var etaitEnBas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 80, avant = nbMsg;
+      (d.messages || []).forEach(ajouter);
+      vuJusqua = d.vu_jusqua || 0; parEmail = d.par_email || []; email = d.email || ""; present = !!d.present;
+      ty.className = "ty" + (d.ecrit ? " on" : "");
+      etiquettes(); bandeau();
+      if (nbMsg !== avant || d.ecrit) { if (etaitEnBas || avant === 0) bas(); }
+    }).catch(function () {});
+  }
+
+  var dernierSignal = 0;
+  t.addEventListener("input", function () {
+    t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 160) + "px";
+    var n = Date.now();
+    if (t.value.trim() && n - dernierSignal > 2500) { dernierSignal = n; fetch("/chat/" + ID + "/ecrit", {method: "POST"}).catch(function () {}); }
+  });
+  t.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(hover: hover)").matches) { e.preventDefault(); document.getElementById("f").requestSubmit(); }
+  });
+  document.getElementById("rap").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    t.value = (t.value ? t.value.replace(/\s*$/, " ") : "") + b.dataset.t; t.focus(); t.dispatchEvent(new Event("input"));
+  });
+  document.getElementById("f").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var texte = t.value.trim(); if (!texte || enCours) return;
+    enCours = true; env.disabled = true; montrerErreur("");
+    fetch("/chat/" + ID + "/repondre", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({texte: texte})})
+      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.erreur || "Envoi impossible."); return d; }); })
+      .then(function (d) { ajouter(d.message); etiquettes(); bas(); t.value = ""; t.style.height = "auto"; })
+      .catch(function (x) { montrerErreur(x.message || "Envoi impossible : vérifiez la connexion."); })
+      .then(function () { enCours = false; env.disabled = false; t.focus(); });
+  });
+  document.getElementById("arch").addEventListener("click", function () {
+    var archiver = this.textContent === "Archiver";
+    fetch("/chat/" + ID + "/archiver", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({archivee: archiver})}).then(function () { location.href = "/chat"; });
+  });
+  document.getElementById("supp").addEventListener("click", function () {
+    if (!confirm("Supprimer définitivement cette conversation et tous ses messages ?")) return;
+    fetch("/chat/" + ID + "/supprimer", {method: "POST"}).then(function () { location.href = "/chat"; });
+  });
+
+  lire().then(bas);
+  setInterval(function () { if (!document.hidden) lire(); }, 2500);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) lire(); });
+})();
+</script>
+</body>
+</html>
