@@ -879,6 +879,21 @@ def page_audit_gratuit(request: Request):
     return templates.TemplateResponse(request, "audit_gratuit.html", {"erreur": None, "envoye": False, "valeurs": {}})
 
 
+# Pages autorisees a recevoir le visiteur apres sa demande d'audit (formulaire de la page
+# /audit-seo-local/ de jonathanhauet.com, demande du 16/12/2026) : jamais une autre adresse.
+RETOURS_AUDIT_GRATUIT = ("https://www.jonathanhauet.com/", "https://jonathanhauet.com/")
+
+
+def _retour_audit_gratuit(formulaire, etat: str):
+    """Redirection vers la page d'origine (jonathanhauet.com) avec ?demande=<etat>, ou None (page Fiche Locale)."""
+    retour = (formulaire.get("retour") or "").strip()
+    if not retour.startswith(RETOURS_AUDIT_GRATUIT) or any(c in retour for c in "\r\n\\"):
+        return None
+    base, _, ancre = retour.partition("#")
+    base = base.split("?", 1)[0]
+    return RedirectResponse(f"{base}?demande={etat}" + (f"#{ancre}" if ancre else ""), status_code=303)
+
+
 @app.post("/audit-gratuit")
 async def soumettre_audit_gratuit(request: Request, db: Session = Depends(obtenir_session)):
     """Capture le lead (coordonnees completes) et notifie Jonathan par email (Brevo) - aucun appel DataForSEO ici."""
@@ -887,7 +902,7 @@ async def soumettre_audit_gratuit(request: Request, db: Session = Depends(obteni
     # Piege a robots : champ cache que seul un script automatise remplirait -
     # on repond normalement en apparence, sans rien enregistrer.
     if (formulaire.get("site_web_perso") or "").strip():
-        return templates.TemplateResponse(request, "audit_gratuit.html", {"erreur": None, "envoye": True, "valeurs": {}})
+        return _retour_audit_gratuit(formulaire, "envoyee") or templates.TemplateResponse(request, "audit_gratuit.html", {"erreur": None, "envoye": True, "valeurs": {}})
 
     prenom = (formulaire.get("prenom") or "").strip()
     nom = (formulaire.get("nom") or "").strip()
@@ -897,6 +912,9 @@ async def soumettre_audit_gratuit(request: Request, db: Session = Depends(obteni
     ville = (formulaire.get("ville") or "").strip()
 
     if not all([prenom, nom, email, telephone, entreprise_nom, ville]):
+        redirection = _retour_audit_gratuit(formulaire, "incomplete")
+        if redirection:
+            return redirection
         return templates.TemplateResponse(
             request, "audit_gratuit.html",
             {"erreur": "Merci de remplir tous les champs.", "envoye": False, "valeurs": formulaire},
@@ -924,7 +942,7 @@ async def soumettre_audit_gratuit(request: Request, db: Session = Depends(obteni
         except Exception:
             pass  # ne bloque jamais la confirmation au visiteur si la notification echoue
 
-    return templates.TemplateResponse(request, "audit_gratuit.html", {"erreur": None, "envoye": True, "valeurs": {}})
+    return _retour_audit_gratuit(formulaire, "envoyee") or templates.TemplateResponse(request, "audit_gratuit.html", {"erreur": None, "envoye": True, "valeurs": {}})
 
 
 _demandes_qr = {}  # adresse -> horodatages recents (limite anti-abus de la page publique /qr-code)
