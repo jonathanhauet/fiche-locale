@@ -1186,6 +1186,9 @@
     {% endif %}
     {% endif %}
     <p class="texte-complet-post">{{ post.texte }}</p>
+    {% if post.statut == "BROUILLON" and post.texte %}
+    <div class="actions-avis"><button type="button" class="bouton-secondaire bouton-banniere" data-post-id="{{ post.id }}">🪧 Visuel bannière</button></div>
+    {% endif %}
 
     {% if not post.image_url %}
     {% if post.prompt_image or post.texte %}
@@ -2334,4 +2337,5 @@ document.querySelectorAll(".bouton-image-ia").forEach((bouton) => {
 });
 </script>
 {% include "_modifier_titre.html" %}
+{% include "_banniere_post.html" %}
 {% endblock %}

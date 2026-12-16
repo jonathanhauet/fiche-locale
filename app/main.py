@@ -53,6 +53,7 @@ from . import (
     audit_prospect,
     audit_prospect_pdf,
     audit_site_technique,
+    banniere_visuel,
     banque_images,
     bilan_pdf,
     brevo_email,
@@ -16545,6 +16546,151 @@ async def generer_image_post_ia(post_id: int, request: Request, db: Session = De
         post.image_url = charge["url"]
         db.commit()
     return JSONResponse(charge, status_code=code)
+
+
+# ---------------------------------------------------------------------------- banniere Google (voir banniere_visuel.py, demande du 16/12/2026)
+
+def _recette_banniere(db: Session, client_id: int, url: str) -> dict:
+    """Reglages d'une banniere deja creee (contenu, photo d'origine, options), gardes dans l'archive des creations ; {} si l'image n'en est pas une."""
+    if not url:
+        return {}
+    for ligne in (db.query(models.Creation).filter(models.Creation.client_id == client_id, models.Creation.urls_json.contains(url))
+                  .order_by(models.Creation.id.desc()).limit(5).all()):
+        try:
+            meta = json.loads(ligne.meta_json or "{}")
+        except ValueError:
+            continue
+        if meta.get("source") == "banniere":
+            return meta
+    return {}
+
+
+def _photo_banniere(url: str, autorisees: set) -> "Image.Image":
+    """
+    Photo de la banniere : une image hebergee chez nous, ou une adresse lue en base (l'image actuelle du post, ou la photo d'origine de la banniere
+    qu'il porte deja), jamais une adresse arbitraire.
+    """
+    if not url:
+        return None
+    image = _image_depuis_url_publique(url)
+    if image is None and url in autorisees:
+        try:
+            reponse = requests.get(url, timeout=20)
+            image = Image.open(io.BytesIO(reponse.content)) if reponse.status_code < 400 else None
+        except Exception:
+            image = None
+    return ImageOps.exif_transpose(image) if image is not None else None
+
+
+def _options_banniere(recu: dict) -> dict:
+    return {"pictos_barres": bool(recu.get("pictos_barres")), "drapeau": bool(recu.get("drapeau")),
+            "cadrage": recu.get("cadrage") if recu.get("cadrage") in banniere_visuel.CADRAGES else "centre"}
+
+
+@app.post("/posts/{post_id}/banniere/textes")
+async def banniere_post_textes(post_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """
+    Ouvre la fenetre « Visuel bannière » d'un post : si l'image actuelle est deja une banniere, ses reglages ; sinon les textes rediges par l'IA
+    (sauf corps {"rediger": false}) et l'image actuelle comme photo. Renvoie aussi le catalogue des pictos et les mots a risque trouves.
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    post = db.get(models.Post, post_id)
+    if not post:
+        return JSONResponse({"erreur": "Post introuvable."}, status_code=404)
+    try:
+        recu = await request.json()
+    except Exception:
+        recu = {}
+    recu = recu if isinstance(recu, dict) else {}
+    recette = {} if recu.get("rediger") else _recette_banniere(db, post.client_id, post.image_url)
+    if recette:
+        contenu, options, photo_url = banniere_visuel.valider_contenu(recette.get("contenu")), _options_banniere(recette), recette.get("photo") or ""
+    else:
+        try:
+            brut = await run_in_threadpool(claude_generation.contenu_banniere, post.texte or "", _contexte_ia_client(post.client), banniere_visuel.ICONES)
+        except Exception as erreur:
+            return JSONResponse({"erreur": f"Échec de la rédaction des textes : {erreur}"}, status_code=500)
+        contenu, options, photo_url = banniere_visuel.valider_contenu(brut), _options_banniere(brut), post.image_url or ""
+    return JSONResponse({
+        "contenu": contenu, **options, "photo_url": photo_url, "reprise": bool(recette),
+        "icones": banniere_visuel.ICONES, "mots_a_risque": mois_google.mots_a_risque(banniere_visuel.textes(contenu)),
+        "a_logo": bool(post.client.logo_url or getattr(post.client, "logo_google_url", "")),
+    })
+
+
+@app.post("/posts/{post_id}/banniere/photo-ia")
+async def banniere_post_photo_ia(post_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """Photo IA pour la banniere (portrait 4:5, mode prudent : ni texte ni logo, controlee et refaite si besoin). L'image du post ne change pas."""
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    post = db.get(models.Post, post_id)
+    if not post:
+        return JSONResponse({"erreur": "Post introuvable."}, status_code=404)
+    sujet = (post.prompt_image or "").strip() or f"A realistic photo illustrating this business post: {' '.join((post.texte or '').split())[:500]}"
+    donnees = {"prompt_image": sujet + ". Vertical shot, the main subject well framed in the center, natural light, realistic and candid.",
+               "texte_post": post.texte or "", "inclure_reference": False, "options": {}}
+    charge, code = await _generer_image_ia_pour_client(db, post.client, donnees, "4:5", f"banniere-photo-{post.id}", securite="prudent")
+    return JSONResponse(charge, status_code=code)
+
+
+@app.post("/posts/{post_id}/banniere/rendu")
+async def banniere_post_rendu(post_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """
+    Dessine la banniere d'un post. Corps : contenu, photo_url (vide = sans photo), pictos_barres, drapeau, cadrage, final.
+    final faux : apercu en base64. final vrai : JPEG heberge, qui devient l'image du post, et reglages gardes dans l'archive (pour la modifier ensuite).
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expirée, merci de recharger la page."}, status_code=401)
+    post = db.get(models.Post, post_id)
+    if not post:
+        return JSONResponse({"erreur": "Post introuvable."}, status_code=404)
+    try:
+        recu = await request.json()
+    except Exception:
+        recu = None
+    if not isinstance(recu, dict):
+        return JSONResponse({"erreur": "Requête invalide."}, status_code=400)
+    client = post.client
+    contenu = banniere_visuel.valider_contenu(recu.get("contenu"))
+    if not contenu["accroche"] and not contenu["prestations"]:
+        return JSONResponse({"erreur": "Écrivez au moins une accroche ou une prestation."}, status_code=400)
+    options = _options_banniere(recu)
+    photo_url = str(recu.get("photo_url") or "").strip()
+    couleur, _secondaires = _couleurs_demandees({}, client)
+
+    autorisees = {u for u in (post.image_url, _recette_banniere(db, client.id, post.image_url).get("photo")) if u}
+
+    def fabriquer():
+        photo = _photo_banniere(photo_url, autorisees)
+        if photo_url and photo is None:
+            raise ValueError("La photo n'a pas pu être lue : choisissez-en une autre.")
+        logo_octets = _logo_charte_octets(client)
+        logo = Image.open(io.BytesIO(logo_octets)) if logo_octets else None
+        image = banniere_visuel.dessiner(contenu, couleur, logo, photo, nom_affiche_carrousel(client), options["pictos_barres"], options["drapeau"], options["cadrage"])
+        tampon = io.BytesIO()
+        image.save(tampon, "JPEG", quality=92, subsampling=0)
+        return tampon.getvalue()
+
+    try:
+        octets = await run_in_threadpool(_avec_polices_client(client, fabriquer))
+    except ValueError as erreur:
+        return JSONResponse({"erreur": str(erreur)}, status_code=400)
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Échec du dessin de la bannière : {erreur}"}, status_code=500)
+    risques = mois_google.mots_a_risque(banniere_visuel.textes(contenu))
+    if not recu.get("final"):
+        return JSONResponse({"apercu": "data:image/jpeg;base64," + base64.b64encode(octets).decode("ascii"), "mots_a_risque": risques})
+    try:
+        url = await run_in_threadpool(ovh_upload.envoyer_octets, octets, f"banniere-{post.id}-{uuid.uuid4().hex[:10]}.jpg")
+    except Exception as erreur:
+        return JSONResponse({"erreur": f"Échec de l'envoi de l'image : {erreur}"}, status_code=500)
+    precedente = post.image_url or ""
+    post.image_url = url
+    db.commit()
+    _archiver_creation(db, client.id, "visuel", "Bannière Google", [url], format_video="4:3",
+                       meta={"source": "banniere", "contenu": contenu, "photo": photo_url, **options, "post_id": post.id, "image_precedente": precedente})
+    return JSONResponse({"url": url, "mots_a_risque": risques})
 
 
 @app.post("/publication-multi/{client_id}/generer_carrousel_images_ia")

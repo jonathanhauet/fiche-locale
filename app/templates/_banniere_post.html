@@ -1,0 +1,188 @@
+{# Fenetre « Visuel bannière » d'un post Google (voir banniere_visuel.py et /posts/{id}/banniere/...). A inclure une fois par page ;
+   les boutons .bouton-banniere (data-post-id) l'ouvrent. Les textes sont rediges par l'IA puis modifiables ; le dessin est fait par le code. #}
+<dialog id="dialogue-banniere" class="dialogue-banniere">
+  <form method="dialog" class="formulaire" id="formulaire-banniere">
+    <h3>🪧 Visuel bannière (format 4:3 des posts Google)</h3>
+    <p class="texte-discret" id="statut-banniere" role="status"></p>
+    <img id="apercu-banniere" alt="Aperçu de la bannière" class="apercu-banniere" hidden>
+    <p class="message-alerte" id="risques-banniere" hidden></p>
+    <label>Accroche (écrite à la main sur le visuel)
+      <input type="text" id="banniere-accroche" maxlength="70">
+    </label>
+    <fieldset class="groupe-banniere">
+      <legend>Prestations (jusqu'à 6, laissez vide pour en retirer)</legend>
+      <div id="banniere-prestations"></div>
+      <label class="filtre-case"><input type="checkbox" id="banniere-barres"> Barrer les pictos d'un trait (nuisibles, insectes…)</label>
+    </fieldset>
+    <fieldset class="groupe-banniere">
+      <legend>Atouts du bandeau du bas (3 ou 4 conseillés)</legend>
+      <div id="banniere-atouts"></div>
+      <label class="filtre-case"><input type="checkbox" id="banniere-drapeau"> Liseré bleu-blanc-rouge au-dessus du bandeau</label>
+    </fieldset>
+    <fieldset class="groupe-banniere">
+      <legend>Photo</legend>
+      <label class="filtre-case" id="choix-photo-actuelle"><input type="radio" name="banniere-photo" value="actuelle"> <span id="libelle-photo-actuelle">Image actuelle du post</span></label>
+      <label class="filtre-case" id="choix-photo-ia" hidden><input type="radio" name="banniere-photo" value="ia"> Photo créée par l'IA</label>
+      <label class="filtre-case"><input type="radio" name="banniere-photo" value="aucune"> Sans photo</label>
+      <button type="button" class="bouton-secondaire" id="bouton-photo-ia-banniere">✨ Créer une photo IA (sans texte ni logo)</button>
+      <label>Cadrage de la photo
+        <select id="banniere-cadrage">
+          <option value="gauche">Garder la gauche</option>
+          <option value="centre" selected>Centré</option>
+          <option value="droite">Garder la droite</option>
+        </select>
+      </label>
+    </fieldset>
+    <p class="texte-discret">Le logo et les couleurs viennent de la charte du client. Les textes sont dessinés par le code : ils seront écrits exactement comme ici. Vérifiez chaque chiffre avec le client.</p>
+    <p class="message-erreur" id="erreur-banniere" hidden></p>
+    <div class="actions-avis">
+      <button type="button" class="bouton-secondaire" id="bouton-apercu-banniere">Aperçu</button>
+      <button type="button" class="bouton" id="bouton-enregistrer-banniere">Enregistrer sur le post</button>
+      <button type="button" class="bouton-secondaire" id="bouton-rediger-banniere">✨ Refaire les textes (IA)</button>
+      <button type="button" class="bouton-secondaire" id="bouton-annuler-banniere">Annuler</button>
+    </div>
+  </form>
+</dialog>
+<style>
+  .dialogue-banniere { max-width: 46rem; width: calc(100% - 2rem); border: 1px solid var(--carte-bordure); border-radius: var(--rayon); background: var(--carte); color: var(--texte); padding: 1rem 1.2rem; overflow-x: hidden; }
+  .dialogue-banniere .formulaire { box-sizing: border-box; max-width: 100%; }
+  .dialogue-banniere::backdrop { background: rgba(0, 0, 0, 0.5); }
+  .apercu-banniere { width: 100%; border-radius: 8px; display: block; margin-bottom: 0.6rem; }
+  .groupe-banniere { border: 1px solid var(--carte-bordure); border-radius: 8px; padding: 0.5rem 0.8rem; margin: 0.6rem 0; }
+  .ligne-banniere { display: flex; gap: 0.5rem; margin-bottom: 0.35rem; }
+  .ligne-banniere input { flex: 1; min-width: 0; }
+  .ligne-banniere select { flex: 0 0 15rem; max-width: 45%; }
+  .message-alerte { background: #fff4d6; color: #5c4200; border: 1px solid #e8c55a; border-radius: 8px; padding: 0.5rem 0.7rem; }
+</style>
+<script>
+(function () {
+  const dialogue = document.getElementById("dialogue-banniere");
+  if (!dialogue) return;
+  const $ = (id) => document.getElementById(id);
+  const NB = { prestations: 6, atouts: 4 };
+  let postId = null, icones = {}, photoActuelle = "", photoIA = "", occupe = false;
+
+  function erreur(texte) { $("erreur-banniere").textContent = texte || ""; $("erreur-banniere").hidden = !texte; }
+  function statut(texte) { $("statut-banniere").textContent = texte || ""; }
+  function risques(liste) {
+    const zone = $("risques-banniere");
+    zone.hidden = !(liste && liste.length);
+    zone.textContent = zone.hidden ? "" : "Mots à risque à revoir avant publication : " + liste.join(", ") + ".";
+  }
+  function bloquer(etat) {
+    occupe = etat;
+    ["bouton-apercu-banniere", "bouton-enregistrer-banniere", "bouton-rediger-banniere", "bouton-photo-ia-banniere"].forEach((id) => { $(id).disabled = etat; });
+  }
+  function lignes(cle, valeurs) {
+    const zone = $("banniere-" + cle);
+    zone.replaceChildren();
+    for (let i = 0; i < NB[cle]; i++) {
+      const v = valeurs[i] || { texte: "", icone: "circle-check" };
+      const ligne = document.createElement("div");
+      ligne.className = "ligne-banniere";
+      const champ = document.createElement("input");
+      champ.type = "text"; champ.maxLength = cle === "atouts" ? 36 : 32; champ.value = v.texte;
+      champ.setAttribute("aria-label", (cle === "atouts" ? "Atout " : "Prestation ") + (i + 1));
+      champ.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+      const liste = document.createElement("select");
+      liste.setAttribute("aria-label", "Picto");
+      Object.entries(icones).forEach(([nom, sens]) => {
+        const option = document.createElement("option");
+        option.value = nom; option.textContent = sens; option.selected = nom === v.icone;
+        liste.appendChild(option);
+      });
+      ligne.append(champ, liste);
+      zone.appendChild(ligne);
+    }
+  }
+  function lire(cle) {
+    return [...$("banniere-" + cle).querySelectorAll(".ligne-banniere")]
+      .map((l) => ({ texte: l.querySelector("input").value.trim(), icone: l.querySelector("select").value }))
+      .filter((e) => e.texte);
+  }
+  function choixPhoto() { const c = dialogue.querySelector("input[name=banniere-photo]:checked"); return c ? c.value : "aucune"; }
+  function corps(final) {
+    const choix = choixPhoto();
+    return JSON.stringify({
+      contenu: { accroche: $("banniere-accroche").value.trim(), prestations: lire("prestations"), atouts: lire("atouts") },
+      photo_url: choix === "actuelle" ? photoActuelle : choix === "ia" ? photoIA : "",
+      pictos_barres: $("banniere-barres").checked, drapeau: $("banniere-drapeau").checked, cadrage: $("banniere-cadrage").value, final: final,
+    });
+  }
+  async function appeler(chemin, donnees) {
+    const r = await fetch("/posts/" + postId + "/banniere/" + chemin, { method: "POST", headers: { "Content-Type": "application/json" }, body: donnees || "{}" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || "Échec (code " + r.status + ").");
+    return d;
+  }
+  function remplir(d) {
+    icones = d.icones || icones;
+    $("banniere-accroche").value = d.contenu.accroche || "";
+    lignes("prestations", d.contenu.prestations || []);
+    lignes("atouts", d.contenu.atouts || []);
+    $("banniere-barres").checked = !!d.pictos_barres;
+    $("banniere-drapeau").checked = !!d.drapeau;
+    $("banniere-cadrage").value = d.cadrage || "centre";
+    photoActuelle = d.photo_url || "";
+    $("choix-photo-actuelle").hidden = !photoActuelle;
+    $("libelle-photo-actuelle").textContent = d.reprise ? "Photo d'origine de la bannière" : "Image actuelle du post";
+    dialogue.querySelector("input[name=banniere-photo][value=" + (photoActuelle ? "actuelle" : "aucune") + "]").checked = true;
+    risques(d.mots_a_risque);
+  }
+  async function apercu() {
+    const d = await appeler("rendu", corps(false));
+    $("apercu-banniere").src = d.apercu; $("apercu-banniere").hidden = false;
+    risques(d.mots_a_risque);
+  }
+  async function ouvrir(rediger) {
+    erreur(""); bloquer(true);
+    statut(rediger ? "✨ L'IA rédige les textes…" : "⏳ Préparation de la bannière (l'IA rédige les textes, environ 15 secondes)…");
+    try {
+      const d = await appeler("textes", JSON.stringify({ rediger: !!rediger }));
+      remplir(d);
+      statut(d.reprise ? "Réglages de la bannière actuelle repris : modifiez puis enregistrez." : d.a_logo ? "" : "Ce client n'a pas de logo dans sa charte : son nom sera écrit à la place.");
+      await apercu();
+    } catch (x) { erreur(x.message); statut(""); }
+    bloquer(false);
+  }
+
+  document.addEventListener("click", (e) => {
+    const bouton = e.target.closest(".bouton-banniere");
+    if (!bouton) return;
+    postId = bouton.dataset.postId; photoIA = "";
+    $("choix-photo-ia").hidden = true; $("apercu-banniere").hidden = true; risques([]);
+    dialogue.showModal();
+    ouvrir(false);
+  });
+  $("bouton-annuler-banniere").addEventListener("click", () => dialogue.close());
+  $("bouton-rediger-banniere").addEventListener("click", () => { if (!occupe) ouvrir(true); });
+  dialogue.querySelectorAll("input[name=banniere-photo], #banniere-barres, #banniere-drapeau, #banniere-cadrage").forEach((el) => el.addEventListener("change", async () => {
+    if (occupe) return; erreur(""); bloquer(true);
+    try { await apercu(); } catch (x) { erreur(x.message); }
+    bloquer(false);
+  }));
+  $("bouton-photo-ia-banniere").addEventListener("click", async () => {
+    if (occupe) return; erreur(""); bloquer(true); statut("🎨 Création de la photo (30 secondes à 1 minute)…");
+    try {
+      const d = await appeler("photo-ia");
+      photoIA = d.url; $("choix-photo-ia").hidden = false;
+      dialogue.querySelector("input[name=banniere-photo][value=ia]").checked = true;
+      statut(d.avertissement || ""); await apercu();
+    } catch (x) { erreur(x.message); statut(""); }
+    bloquer(false);
+  });
+  $("bouton-apercu-banniere").addEventListener("click", async () => {
+    if (occupe) return; erreur(""); bloquer(true);
+    try { await apercu(); } catch (x) { erreur(x.message); }
+    bloquer(false);
+  });
+  $("bouton-enregistrer-banniere").addEventListener("click", async () => {
+    if (occupe) return; erreur(""); bloquer(true); $("bouton-enregistrer-banniere").textContent = "⏳ Enregistrement…";
+    try {
+      await appeler("rendu", corps(true));
+      if (document.getElementById("post-" + postId)) window.location.hash = "post-" + postId;
+      window.location.reload();
+    } catch (x) { erreur(x.message); $("bouton-enregistrer-banniere").textContent = "Enregistrer sur le post"; bloquer(false); }
+  });
+})();
+</script>

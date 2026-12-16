@@ -4351,6 +4351,62 @@ def contenu_modele_visuel(modele: str, texte_base: str, contexte: str, nb: int) 
     }
 
 
+def contenu_banniere(texte_post: str, contexte: str, icones: dict) -> dict:
+    """
+    Textes de la banniere Google (voir banniere_visuel.py) d'apres le texte du post et ce que l'on sait de l'entreprise : accroche, prestations
+    principales avec leur picto, 3 ou 4 atouts. Rien d'invente (chiffres, delais, annees d'experience, notes : seulement s'ils sont dans les sources),
+    aucun mot a risque. Renvoie {"accroche", "prestations": [{"texte", "icone"}], "atouts": [{"texte", "icone"}], "pictos_barres": bool}.
+    """
+    if not CLE_API:
+        raise RuntimeError("ANTHROPIC_API_KEY manquant dans plateforme_web/.env.")
+    noms = list(icones)
+    element = {"type": "object", "properties": {"texte": {"type": "string"}, "icone": {"type": "string", "enum": noms}},
+               "required": ["texte", "icone"], "additionalProperties": False}
+    schema = {
+        "type": "object",
+        "properties": {"accroche": {"type": "string"}, "prestations": {"type": "array", "items": element},
+                       "atouts": {"type": "array", "items": element}, "pictos_barres": {"type": "boolean"}},
+        "required": ["accroche", "prestations", "atouts", "pictos_barres"], "additionalProperties": False,
+    }
+    catalogue = "\n".join(f"- {nom} : {sens}" for nom, sens in icones.items())
+    prompt = (
+        f"Contexte sur l'entreprise (activité, services, zone, voix) :\n{(contexte or '')[:6000]}\n\n"
+        f"Texte du post Google qu'accompagnera le visuel :\n« {(texte_post or '').strip()[:3000]} »\n\n"
+        "Prépare les textes d'une bannière publicitaire (image du post Google Business Profile) :\n"
+        "- accroche : une phrase courte et chaleureuse, 4 à 8 mots, sans point d'exclamation, liée au post ou à la promesse de l'entreprise ;\n"
+        "- prestations : les 4 à 6 prestations principales de l'entreprise (celles du post d'abord), 1 à 4 mots chacune (32 caractères au plus), "
+        "avec le picto le plus parlant de la liste ;\n"
+        "- atouts : 3 ou 4 atouts courts (2 à 5 mots, 36 caractères au plus) pour le bandeau du bas, avec leur picto : zone d'intervention, "
+        "public servi, disponibilité, savoir-faire...\n"
+        "- pictos_barres : true si les prestations sont des choses à éliminer (nuisibles, insectes, moisissures...), pour barrer les pictos d'un trait ; "
+        "false sinon.\n"
+        f"Pictos disponibles :\n{catalogue}\n\n"
+        "Règles strictes : n'invente rien. Un chiffre, un délai, un nombre d'années d'expérience, une note ou un nombre d'avis n'apparaît que s'il est "
+        "écrit dans le contexte ou le post (sinon, un atout sans chiffre). Jamais les mots « certifié », « agréé », « officiel », « label », « garanti », "
+        "« meilleur », « n°1 », ni superlatif ou promesse absolue. Pas de numéro de téléphone, de prix ni d'adresse web. Français correct, majuscule au "
+        "premier mot seulement (sauf noms propres), aucun emoji ni tiret cadratin."
+    )
+    client = Anthropic(api_key=CLE_API)
+    reponse = client.messages.create(
+        model=MODELE_CLAUDE, max_tokens=2000, thinking={"type": "disabled"},
+        output_config={"format": {"type": "json_schema", "schema": schema}}, messages=[{"role": "user", "content": prompt}],
+    )
+    bloc = next((b.text for b in reponse.content if b.type == "text"), None)
+    if not bloc:
+        raise RuntimeError("L'IA n'a renvoye aucun texte exploitable.")
+    try:
+        brut = json.loads(bloc)
+    except json.JSONDecodeError as erreur:
+        raise RuntimeError(f"Reponse de l'IA incomplete (arret : {reponse.stop_reason}).") from erreur
+    nettoye = lambda valeur: _nettoyer_texte_genere(str(valeur or "")).strip()
+    return {
+        "accroche": nettoye(brut.get("accroche")).rstrip(".!"),
+        "prestations": [{"texte": nettoye(e.get("texte")), "icone": e.get("icone")} for e in brut.get("prestations") or []],
+        "atouts": [{"texte": nettoye(e.get("texte")), "icone": e.get("icone")} for e in brut.get("atouts") or []],
+        "pictos_barres": bool(brut.get("pictos_barres")),
+    }
+
+
 # --------------------------------------------------------------------------- video motion design (voir motion_video.py)
 
 _CHAMPS_SCENE_MOTION = ("texte", "sous_texte", "valeur", "suffixe", "libelle", "legende", "titre", "numero", "kicker", "auteur", "nom", "accroche", "bouton", "contact", "action", "accessoire", "voix", "emotion", "illustration")

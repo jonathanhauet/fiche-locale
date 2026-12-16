@@ -130,6 +130,11 @@
       <p class="texte-discret">Les modifications non enregistrées de ce formulaire seront perdues : enregistrez d'abord si besoin.</p>
       {% endif %}
 
+      {% if post.statut == "BROUILLON" %}
+      <div class="actions-avis"><button type="button" class="bouton-secondaire bouton-banniere" data-post-id="{{ post.id }}">🪧 Visuel bannière (logo, accroche, prestations, atouts)</button></div>
+      <p class="texte-discret">La bannière part du texte enregistré du post : enregistrez d'abord vos modifications.</p>
+      {% endif %}
+
       <label>
         URL de l'image
         <input type="text" id="image_url" name="image_url" value="{{ post.image_url }}">
@@ -480,4 +485,5 @@ document.getElementById("bouton-image-ia").addEventListener("click", (evenement)
 });
 </script>
 {% include "_modifier_titre.html" %}
+{% include "_banniere_post.html" %}
 {% endblock %}
