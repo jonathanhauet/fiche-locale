@@ -42,6 +42,7 @@
       onglets.forEach(function (o, k) { o.setAttribute('aria-selected', k === i ? 'true' : 'false'); o.tabIndex = k === i ? 0 : -1; });
       fiches.forEach(function (f, k) { f.hidden = k !== i; });
       if (focus) onglets[i].focus();
+      $('.maison .point').forEach(function (pt) { pt.classList.toggle('actif', pt.dataset.cle === onglets[i].dataset.cle); });
     }
     onglets.forEach(function (o, i) {
       o.addEventListener('click', function () { choisir(i); if (innerWidth <= 860) fiches[i].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
@@ -84,4 +85,80 @@
     }, { rootMargin: '0px 0px -6% 0px' });
     $('.apparait').forEach(function (el) { obs.observe(el); });
   } else $('.apparait').forEach(function (el) { el.classList.add('vu'); });
+
+  var calme = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Maison interactive : un clic sur un point ouvre les bons gestes correspondants
+  $('.maison .point').forEach(function (pt) {
+    function ouvrir() {
+      var onglet = document.querySelector('.diag [role=tab][data-cle="' + pt.dataset.cle + '"]');
+      if (!onglet) return;
+      onglet.click();
+      var dg = document.querySelector('.diag');
+      dg.scrollIntoView({ behavior: calme ? 'auto' : 'smooth', block: 'start' });
+    }
+    pt.addEventListener('click', ouvrir);
+    pt.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ouvrir(); } });
+  });
+  var premier = document.querySelector('.diag [role=tab][aria-selected=true]');
+  if (premier) $('.maison .point').forEach(function (pt) { pt.classList.toggle('actif', pt.dataset.cle === premier.dataset.cle); });
+
+  // Le problème qui s'écrit tout seul
+  $('.defile .mot').forEach(function (el) {
+    var mots; try { mots = JSON.parse(el.dataset.mots); } catch (e) { return; }
+    if (calme || !mots.length) return;
+    var i = 0, n = mots[0].length, efface = true;
+    (function pas() {
+      var mot = mots[i];
+      if (efface) {
+        n--; el.textContent = mot.slice(0, n);
+        if (n <= 0) { efface = false; i = (i + 1) % mots.length; }
+        return setTimeout(pas, 32);
+      }
+      n++; el.textContent = mots[i].slice(0, n);
+      if (n >= mots[i].length) { efface = true; return setTimeout(pas, 1900); }
+      setTimeout(pas, 62);
+    })();
+  });
+
+  // Chiffres qui défilent (4,9)
+  function compter(el) {
+    var cible = parseFloat(el.dataset.compte), dec = (el.dataset.compte.split('.')[1] || '').length, t0 = null;
+    if (calme) return;
+    function image(t) {
+      if (!t0) t0 = t;
+      var k = Math.min(1, (t - t0) / 1400), depart = Math.floor(cible), v = depart + (cible - depart) * (1 - Math.pow(1 - k, 3));
+      el.textContent = v.toFixed(dec).replace('.', ',');
+      if (k < 1) requestAnimationFrame(image);
+    }
+    requestAnimationFrame(image);
+  }
+  if ('IntersectionObserver' in window) {
+    var obsC = new IntersectionObserver(function (es) {
+      es.forEach(function (en) { if (en.isIntersecting) { compter(en.target); obsC.unobserve(en.target); } });
+    }, { threshold: .6 });
+    $('[data-compte]').forEach(function (el) { obsC.observe(el); });
+  }
+
+  // Halo qui suit la souris sur les fonds sombres
+  if (!calme && window.matchMedia && matchMedia('(pointer: fine)').matches) {
+    $('.halo').forEach(function (z) {
+      z.addEventListener('pointermove', function (e) {
+        var r = z.getBoundingClientRect();
+        z.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+        z.style.setProperty('--my', (e.clientY - r.top) + 'px');
+      });
+      z.addEventListener('pointerleave', function () { z.style.setProperty('--mx', '-999px'); });
+    });
+  }
+
+  // Niveau d'eau : progression dans la page
+  var niveau = document.querySelector('.niveau'), attente = false;
+  function majNiveau() {
+    attente = false;
+    var h = document.documentElement.scrollHeight - innerHeight;
+    if (niveau) niveau.style.setProperty('--prog', h > 0 ? Math.min(1, scrollY / h) : 0);
+  }
+  addEventListener('scroll', function () { if (!attente) { attente = true; requestAnimationFrame(majNiveau); } }, { passive: true });
+  majNiveau();
 })();

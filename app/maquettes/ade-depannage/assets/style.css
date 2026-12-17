@@ -343,3 +343,120 @@ fieldset{border:0;padding:0;margin:0}
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .js .apparait{opacity:1;transform:none}
 }
+
+/* ================================================================ effets « waouh » (17/12/2026) */
+
+/* Problème qui s'écrit tout seul */
+.defile{margin:0 0 10px;font-weight:820;font-stretch:118%;font-size:clamp(1.2rem,2.2vw,1.55rem);color:var(--jaune);min-height:1.4em;display:flex;align-items:center}
+.curseur{display:inline-block;width:3px;height:1.05em;background:var(--jaune);margin-left:4px;animation:clignote 1s steps(1) infinite}
+@keyframes clignote{50%{opacity:0}}
+
+/* Pastille flottante sur la photo */
+.flottant{position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;gap:8px;background:var(--jaune);color:var(--encre);font-weight:750;font-size:.9rem;padding:9px 14px;border-radius:999px;box-shadow:0 10px 24px rgba(0,0,0,.3);animation:flotte 4s ease-in-out infinite}
+@keyframes flotte{50%{transform:translateY(-7px)}}
+
+/* Halo qui suit la souris sur les fonds sombres */
+.halo{position:relative}
+.halo>.conteneur{position:relative;z-index:1}
+.halo::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(460px circle at var(--mx,-999px) var(--my,-999px),rgba(127,208,255,.13),transparent 60%);transition:opacity .3s}
+
+/* Reflet qui passe sur le bouton d'appel */
+.btn-appel{position:relative;overflow:hidden;isolation:isolate}
+.btn-appel::after{content:"";position:absolute;top:0;left:-60%;width:38%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.6),transparent);transform:skewX(-20deg);animation:reflet 5s ease-in-out infinite;z-index:-1}
+@keyframes reflet{0%,72%{left:-60%}100%{left:130%}}
+
+/* Niveau d'eau : progression de lecture sous l'en-tête */
+.entete{position:sticky}
+.niveau{position:absolute;left:0;bottom:-1px;height:3px;width:calc(var(--prog,0) * 100%);background:linear-gradient(90deg,var(--bleu),var(--bleu-c));box-shadow:0 0 10px rgba(8,145,215,.6);border-radius:0 3px 3px 0}
+
+/* Maison interactive */
+.maison{margin:0 auto 34px;max-width:980px;background:linear-gradient(#fff,#f7fafc);border:1px solid var(--trait);border-radius:24px;padding:18px 18px 6px;box-shadow:var(--ombre)}
+.maison svg{width:100%;height:auto;display:block}
+.maison figcaption{text-align:center;color:var(--doux);font-size:.93rem;padding:8px 0 10px}
+.maison .sol{fill:#dfe6ee}
+.maison .murs{fill:#fff;stroke:#b9c6d3;stroke-width:3}
+.maison .toit{fill:var(--encre)}
+.maison .plancher{fill:#c9d4df}
+.maison .cloison{stroke:#c9d4df;stroke-width:3;fill:none}
+.maison .compteur{fill:#5d6775}
+.maison .legende{font:600 12px var(--titres);fill:var(--doux)}
+.maison .tuyau{fill:none;stroke:#8fcdf0;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.maison .flux{fill:none;stroke:#0891d7;stroke-width:3;stroke-dasharray:6 12;stroke-linecap:round;animation:coule 1.1s linear infinite}
+@keyframes coule{to{stroke-dashoffset:-18}}
+.maison .fil{fill:none;stroke:#ffe08a;stroke-width:4;stroke-linejoin:round}
+.maison .jus{fill:none;stroke:#f2ae00;stroke-width:2.5;stroke-dasharray:3 9;animation:coule .7s linear infinite}
+.maison .verre{fill:#d9eefa;stroke:#9fc3dc;stroke-width:2}
+.maison .chrome{fill:#9fb3c4}
+.maison .douche line{stroke:#0891d7;stroke-width:2;stroke-linecap:round;stroke-dasharray:4 6;animation:coule .6s linear infinite}
+.maison .faience{fill:#fff;stroke:#9fb3c4;stroke-width:2}
+.maison .miroir{fill:#cfe7f7;stroke:#9fb3c4;stroke-width:2}
+.maison .vitre{fill:#cfe9f8;stroke:#8fa6b8;stroke-width:2}
+.maison .coffre{fill:#5d6775}
+.maison .tablier{transform-box:fill-box;transform-origin:0 0;animation:coince 3.2s ease-in-out infinite}
+.maison .lames{fill:#e6ecf2;stroke:#8fa6b8;stroke-width:1.5}
+.maison .lignes line{stroke:#a9b8c6;stroke-width:1.2}
+@keyframes coince{0%,100%{transform:rotate(4deg)}40%{transform:rotate(4deg) translateY(3px)}45%{transform:rotate(3deg) translateY(-2px)}50%{transform:rotate(4deg)}}
+.maison .lit{fill:#9fc3dc}.maison .oreiller{fill:#fff}
+.maison .ampoule{fill:#ffe58a;stroke:#d9a400;stroke-width:2;animation:gresille 3s steps(1) infinite}
+@keyframes gresille{0%,58%,64%,70%,100%{fill:#ffe58a}60%,66%{fill:#c9d4df}}
+.maison .meuble{fill:#e6ecf2;stroke:#c9d4df}
+.maison .plan{fill:var(--encre)}
+.maison .robinet{fill:none;stroke:#9fb3c4;stroke-width:4;stroke-linecap:round}
+.maison .prise{fill:#fff;stroke:#9fb3c4;stroke-width:2}
+.maison .tache{fill:#0891d7;opacity:.18}
+.maison .goutte{fill:#0891d7;animation:tombe 1.6s ease-in infinite}
+@keyframes tombe{0%{transform:translateY(0);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translateY(46px);opacity:0}}
+.maison .porte{fill:#0567a1}.maison .poignee{fill:var(--jaune)}.maison .seuil{fill:#9fb3c4}
+.maison .ballon{fill:#fff;stroke:#9fb3c4;stroke-width:3}.maison .repere{stroke:#e05a47;stroke-width:3}
+.maison .tableau{fill:#6b7684}
+.maison .dj{fill:#fff}.maison .dj-off{fill:#e05a47;animation:gresille 2.4s steps(1) infinite}
+.maison .etincelle{fill:none;stroke:#f2ae00;stroke-width:2.5;stroke-linejoin:round;animation:etincelle 2.4s steps(1) infinite}
+@keyframes etincelle{0%,55%,62%,100%{opacity:0}57%,60%{opacity:1}}
+.maison .point{cursor:pointer;outline:none}
+.maison .pastille{fill:var(--jaune);stroke:var(--encre);stroke-width:3;transition:fill .2s}
+.maison .onde{fill:none;stroke:#f2ae00;stroke-width:3;transform-box:fill-box;transform-origin:center;animation:onde 2s ease-out infinite}
+@keyframes onde{from{transform:scale(1);opacity:.9}to{transform:scale(2.6);opacity:0}}
+.maison .etiquette rect{fill:var(--encre);transition:fill .2s}
+.maison .etiquette text{font:700 13px var(--titres);fill:#fff}
+.maison .point:hover .etiquette rect,.maison .point:focus-visible .etiquette rect,.maison .point.actif .etiquette rect{fill:var(--bleu-f)}
+.maison .point.actif .pastille{fill:#fff}
+.maison .point:focus-visible .pastille{stroke:var(--bleu);stroke-width:5}
+
+/* Tuyau du parcours : l'eau coule d'une étape à l'autre */
+.parcours-cadre{position:relative;padding-top:34px}
+.canal{position:absolute;top:0;left:30px;right:30px;height:10px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
+.canal .eau{position:absolute;inset:0;background:repeating-linear-gradient(90deg,#0891d7 0 18px,#3fb2ee 18px 30px);background-size:30px 100%;transform:scaleX(0);transform-origin:left;transition:transform 2.6s cubic-bezier(.4,0,.2,1);animation:defile-eau .8s linear infinite}
+@keyframes defile-eau{to{background-position:30px 0}}
+.parcours-cadre.vu .eau{transform:scaleX(1)}
+.parcours li{position:relative;opacity:.35;transition:opacity .5s,border-color .5s;transition-delay:calc(var(--i) * .6s + .3s)}
+.parcours li::after{content:"";position:absolute;left:34px;top:-34px;width:4px;height:34px;background:rgba(255,255,255,.08);transition:background .4s;transition-delay:inherit}
+.parcours-cadre.vu li{opacity:1;border-color:rgba(127,208,255,.35)}
+.parcours-cadre.vu li::after{background:#0891d7}
+.js .parcours-cadre.apparait{opacity:1;transform:none}
+
+/* Avis qui défilent */
+.avis-defile{display:flex;flex-direction:column;gap:18px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.avis-defile .rang{overflow:hidden}
+.avis-defile .piste{display:flex;gap:18px;width:max-content;animation:tapis 55s linear infinite}
+.avis-defile .inverse .piste{animation-direction:reverse;animation-duration:65s}
+.avis-defile:hover .piste,.avis-defile:focus-within .piste{animation-play-state:paused}
+.avis-defile .avis{width:360px;margin:0;flex:none}
+@keyframes tapis{to{transform:translateX(calc(-50% - 9px))}}
+
+@media (max-width:860px){
+  .maison{padding:10px 8px 2px;border-radius:18px}
+  .maison .etiquette{display:none}
+  .maison .pastille,.maison .onde{transform-box:fill-box;transform-origin:center;scale:1.7}
+  .canal,.parcours li::after{display:none}
+  .parcours-cadre{padding-top:0}
+  .avis-defile .avis{width:290px}
+  .flottant{top:auto;bottom:86px;right:12px;font-size:.82rem}
+}
+@media (prefers-reduced-motion:reduce){
+  .avis-defile .piste{width:auto;flex-wrap:wrap;justify-content:center}
+  .avis-defile [aria-hidden=true]{display:none}
+  .avis-defile{-webkit-mask-image:none;mask-image:none}
+  .parcours li{opacity:1}
+  .canal .eau{transform:none}
+}
+.diag{scroll-margin-top:96px}
