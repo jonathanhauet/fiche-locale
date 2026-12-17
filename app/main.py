@@ -59,6 +59,7 @@ from . import (
     brevo_email,
     carrousel_visuel,
     chat_site,
+    outil_avis_public,
     citations,
     claude_generation,
     comparatif_avis_pdf,
@@ -568,6 +569,7 @@ app.include_router(suivi_assorh.routeur)          # journal de bord AssoRH pour 
 app.include_router(stats_salveo.routeur)          # statistiques Search Console de Salvéo (/salveo/<jeton>, /stats-salveo)
 app.include_router(suivi_site.routeur)            # suivi du site d'un client, générique (Jaëvi : /suivi/jaevi/<jeton>, /suivi-site/jaevi)
 app.include_router(maquettes.routeur)             # maquettes de sites clients, aperçu public non indexé (/maquettes/<nom>/)
+app.include_router(outil_avis_public.routeur)     # QR code d'avis Google pour l'outil gratuit de jonathanhauet.com (/api/avis-google/...)
 templates = Jinja2Templates(directory=os.path.join(DOSSIER_APP, "templates"))
 
 # Casse le cache navigateur du CSS/JS statique a chaque modification du
