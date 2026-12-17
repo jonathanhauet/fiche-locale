@@ -65,8 +65,17 @@
 
   // Formulaire (maquette : rien n'est envoyé tant que l'action n'est pas branchée)
   $('form[data-contact]').forEach(function (f) {
+    var t = f.querySelector('input[name=t]');
+    if (t) setTimeout(function () { t.value = 'ok'; }, 2500);   // anti-robots : un humain met plus de 2 s à remplir
+    var etat = new URLSearchParams(location.search), m0 = f.querySelector('.message-envoi');
+    if (m0 && etat.get('envoye')) { m0.textContent = 'Merci, votre demande est bien partie chez ADE Dépannage. Anthony vous rappelle au plus vite. Pour une urgence, appelez directement.'; m0.classList.add('visible'); }
+    if (m0 && etat.get('erreur')) { m0.textContent = 'Votre demande n’est pas partie : vérifiez votre nom et votre téléphone, ou appelez directement.'; m0.classList.add('visible', 'erreur'); }
     f.addEventListener('submit', function (e) {
-      if (f.getAttribute('action')) return;
+      if (f.getAttribute('action')) {
+        var b = f.querySelector('button[type=submit]');
+        if (b) { b.disabled = true; b.textContent = 'Envoi en cours…'; }
+        return;
+      }
       e.preventDefault();
       if (!f.reportValidity()) return;
       var m = f.querySelector('.message-envoi');

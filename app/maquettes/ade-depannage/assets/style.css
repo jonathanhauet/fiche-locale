@@ -270,6 +270,8 @@ fieldset{border:0;padding:0;margin:0}
 .formulaire small{color:var(--doux)}
 .message-envoi{display:none;margin:12px 0 0;padding:12px 14px;border-radius:10px;background:#e1f3e8;color:#11652f;font-weight:600}
 .message-envoi.visible{display:block}
+.message-envoi.erreur{background:#fde8e6;color:#9b2316}
+.hp{position:absolute!important;left:-9999px;width:1px;height:1px;overflow:hidden}
 
 /* Contenu légal */
 .texte{max-width:780px}
