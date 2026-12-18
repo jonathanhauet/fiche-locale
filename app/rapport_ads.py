@@ -153,6 +153,17 @@ def classer_action(rapport: dict, nom: str, categorie: str) -> str:
     return "autre"
 
 
+def message_erreur(erreur) -> str:
+    """Le vrai motif d'un refus de Google Ads (GoogleAdsException.failure), sinon le texte de l'erreur."""
+    try:
+        details = [f"{e.error_code} {e.message}".strip() for e in erreur.failure.errors]
+        if details:
+            return " ; ".join(details)[:400]
+    except AttributeError:
+        pass
+    return str(erreur)[:400]
+
+
 def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=None) -> dict:
     """Lit le compte : jours (depuis JOURS_AVANT jours avant le depart), demandes et appels par jour, recherches, villes, part de visibilite.
     `executer(requete)` renvoie les lignes d'une requete GAQL : par defaut la vraie API (lecture seule) ; injecte dans les tests."""
@@ -186,7 +197,7 @@ def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=N
         try:
             return fonction()
         except Exception as erreur:                            # noqa: BLE001 - une partie en panne n'empeche pas les autres
-            erreurs[nom] = str(erreur)[:400]
+            erreurs[nom] = message_erreur(erreur)
             return None
 
     def appels():
