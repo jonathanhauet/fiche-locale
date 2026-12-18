@@ -15,6 +15,8 @@
   .haut { background: var(--fonce); color: #fff; padding: 28px 20px 70px; }
   .haut .int { max-width: 1040px; margin: 0 auto; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
   .haut img { height: 54px; width: auto; }
+  .haut img.clair { background: #fff; border-radius: 12px; padding: 8px 14px; box-sizing: content-box; height: 44px; }
+  .haut a.lie { color: #fff; font-weight: 700; text-decoration: underline; }
   .haut h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.01em; color: #fff; }
   .haut p { margin: 4px 0 0; color: #d6deeb; font-size: 15px; }
   main { max-width: 1040px; margin: -48px auto 40px; padding: 0 20px; }
@@ -73,10 +75,11 @@
 <body>
 <header class="haut">
   <div class="int">
-    <img src="{{ r.logo }}" alt="{{ r.nom }}">
+    <img src="{{ r.logo }}" alt="{{ r.nom }}"{% if r.logo_clair %} class="clair"{% endif %}>
     <div>
       <h1>Votre campagne Google Ads</h1>
       <p>{{ r.nom }} · {{ r.metier }}{% if maj %} · chiffres lus chez Google le {{ maj }}{% endif %}</p>
+      {% if lies %}<p>Voir aussi : {% for l in lies %}<a class="lie" href="{{ l.lien }}">la campagne de {{ l.nom }}</a>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
     </div>
   </div>
 </header>
@@ -107,10 +110,10 @@
 </section>
 
 <div class="tuiles">
-  <div class="tuile"><div class="lib">Budget dépensé</div><div class="val">{{ euros(v.t.cout) }}</div><div class="exp">depuis le {{ v.depart }}{% if v.budget_jour %}, pour un budget de {{ euros(v.budget_jour) }} par jour au plus{% endif %}</div></div>
+  <div class="tuile"><div class="lib">Budget dépensé</div><div class="val">{{ euros(v.t.cout) }}</div><div class="exp">{{ "à partir du" if v.a_venir else "depuis le" }} {{ v.depart }}{% if v.budget_total %}, sur un budget total de {{ euros(v.budget_total) }}{% elif v.budget_jour %}, pour un budget de {{ euros(v.budget_jour) }} par jour au plus{% endif %}</div></div>
   <div class="tuile"><div class="lib">Affichages</div><div class="val">{{ nombre(v.t.affichages) }}</div><div class="exp">fois où l'annonce est apparue sur Google (gratuit)</div></div>
   <div class="tuile"><div class="lib">Clics</div><div class="val">{{ nombre(v.t.clics) }}</div><div class="exp">personnes venues sur le site{% if v.t.cpc %}, {{ euros(v.t.cpc, 2) }} le clic en moyenne{% endif %}</div></div>
-  <div class="tuile vert"><div class="lib">Demandes</div><div class="val">{{ nombre(v.t.demandes) }}</div><div class="exp">{{ nombre(v.t.formulaires) }} formulaire{{ "s" if v.t.formulaires >= 2 }} de diagnostic, {{ nombre(v.t.appels) }} appel{{ "s" if v.t.appels >= 2 }}</div></div>
+  <div class="tuile vert"><div class="lib">Demandes</div><div class="val">{{ nombre(v.t.demandes) }}</div><div class="exp">{{ nombre(v.t.formulaires) }} formulaire{{ "s" if v.t.formulaires >= 2 }} envoyé{{ "s" if v.t.formulaires >= 2 }}, {{ nombre(v.t.appels) }} appel{{ "s" if v.t.appels >= 2 }}</div></div>
   <div class="tuile vert"><div class="lib">Coût d'une demande</div><div class="val">{{ euros(v.t.cout_demande) if v.t.cout_demande else "—" }}</div><div class="exp">budget dépensé divisé par le nombre de demandes</div></div>
 </div>
 
@@ -127,9 +130,23 @@
     {% endfor %}
   </div>
   <div class="jours">{% for b in v.barres %}<span>{{ b.jour }}</span>{% endfor %}</div>
-  <div class="legende"><span><i style="background: var(--fonce)"></i>Clics</span><span><i style="background: var(--vert)"></i>Demandes</span><span><i style="background: repeating-linear-gradient(45deg, #1B3760, #1B3760 3px, #4b6690 3px, #4b6690 6px)"></i>Aujourd'hui (journée en cours)</span></div>
-  {% else %}<p class="vide">Pas encore de clic depuis le {{ v.depart }}.</p>{% endif %}
+  <div class="legende"><span><i style="background: var(--fonce)"></i>Clics</span><span><i style="background: var(--vert)"></i>Demandes</span><span><i style="background: repeating-linear-gradient(45deg, var(--fonce), var(--fonce) 3px, #4b6690 3px, #4b6690 6px)"></i>Aujourd'hui (journée en cours)</span></div>
+  {% else %}<p class="vide">{% if v.a_venir %}La campagne démarre le {{ v.depart }}.{% else %}Pas encore de clic depuis le {{ v.depart }}.{% endif %}</p>{% endif %}
 </section>
+
+{% if v.par_campagne %}
+<section class="carte">
+  <h2>Campagne par campagne</h2>
+  <p class="sous">Depuis le {{ v.depart }}. Les appels comptés ici sont ceux passés avec le bouton « Appeler » de l'annonce ou depuis la page d'arrivée.</p>
+  <div class="tab"><table>
+    <tr><th>Campagne</th><th class="n">Affichages</th><th class="n">Clics</th><th class="n">Dépensé</th><th class="n">Demandes</th><th class="n">Coût d'une demande</th></tr>
+    {% for c in v.par_campagne %}
+    <tr><td>{{ c.nom }}</td><td class="n">{{ nombre(c.affichages) }}</td><td class="n">{{ nombre(c.clics) }}</td><td class="n">{{ euros(c.cout) }}</td>
+        <td class="n">{{ nombre(c.demandes) }}</td><td class="n">{{ euros(c.cout_demande) if c.cout_demande else "—" }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endif %}
 
 {% if v.semaines and v.t.affichages %}
 <section class="carte">
@@ -211,9 +228,10 @@
   <dl>
     <dt>Affichages</dt><dd>Le nombre de fois où l'annonce est apparue dans les résultats de Google. Un affichage ne coûte rien.</dd>
     <dt>Clics</dt><dd>Les personnes qui ont cliqué sur l'annonce pour aller sur le site. Google ne fait payer que les clics, à un prix qui dépend des concurrents présents sur la même recherche.</dd>
-    <dt>Demandes</dt><dd>Les formulaires de diagnostic envoyés depuis le site après un clic sur l'annonce, et les appels passés avec le bouton « Appeler » de l'annonce ou le numéro de la page d'arrivée.</dd>
+    <dt>Demandes</dt><dd>Les formulaires de demande envoyés depuis le site après un clic sur l'annonce, et les appels passés avec le bouton « Appeler » de l'annonce ou le numéro de la page d'arrivée.</dd>
     <dt>Coût d'une demande</dt><dd>Le budget dépensé divisé par le nombre de demandes. C'est le chiffre le plus utile pour juger la campagne, à comparer avec ce que rapporte un chantier.</dd>
-    <dt>Budget par jour</dt><dd>Google peut dépenser un peu plus certains jours et moins d'autres, mais sur un mois il ne dépasse pas le budget du jour multiplié par 30,4.</dd>
+    {% if v and v.budget_total %}<dt>Budget total</dt><dd>Le montant prévu pour toute la durée de la campagne. Google le répartit lui-même sur les jours, un peu plus les jours où l'on cherche beaucoup, sans dépasser le total.</dd>
+    {% else %}<dt>Budget par jour</dt><dd>Google peut dépenser un peu plus certains jours et moins d'autres, mais sur un mois il ne dépasse pas le budget du jour multiplié par 30,4.</dd>{% endif %}
   </dl>
   <p class="note" style="margin-top:16px">À savoir : les chiffres de la journée en cours sont provisoires, Google les complète dans les heures qui suivent. Une partie des demandes n'est pas comptée ici : les visiteurs qui refusent les cookies, et ceux qui reviennent plus tard sans repasser par l'annonce ou qui appellent le numéro affiché sur le site. Le nombre réel de demandes venues de la publicité est donc souvent un peu plus élevé.</p>
 </section>

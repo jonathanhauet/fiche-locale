@@ -56,6 +56,33 @@ RAPPORTS = {
         ],
         "prochaine_etape": "Après 3 à 4 semaines de demandes bien comptées (vers la mi-janvier), Google aura assez d'exemples pour viser directement "
                            "les personnes les plus susceptibles de demander un diagnostic, plutôt que de chercher seulement des clics.",
+        "lies": ["meereen-habitat"],            # rapports des memes dirigeants, lies entre eux (lien en haut de page)
+    },
+    # Meereen Habitat (demande de Jonathan du 18/12/2026) : societe soeur de French Habitat au Luxembourg, deux campagnes (humidite, combles),
+    # budget total de 1 500 EUR du 10 au 31/01/2027. Toutes les campagnes du compte sont suivies (pas de "campagne").
+    "meereen-habitat": {
+        "nom": "Meereen Habitat", "metier": "humidité, caves et isolation des combles au Luxembourg", "compte": "8552036042", "campagne": None,
+        "depart": "2027-01-10",
+        "conversions_avant_fiables": True,      # compte neuf : rien avant le depart
+        "logo": "https://meereen-habitat.lu/wp-content/uploads/2021/07/MEEREEN-HABITAT_logo-noir-1-e1732015188223.png",
+        "logo_clair": True,                     # logo noir : pose sur un fond blanc dans l'en-tete sombre
+        "site": "https://meereen-habitat.lu/",
+        "couleurs": {"fonce": "#1F2E4D", "nuit": "#141D31", "vert": "#C8102E", "vert_fonce": "#A30D25", "fond": "#FBFAF7", "bord": "#ECE8E0"},
+        "actions": {},
+        "lies": ["french-habitat"],
+        "journal": [
+            {"date": "2026-12-18", "titre": "Deux pages d'arrivée dédiées",
+             "texte": "Une page pour l'humidité et les caves, une pour l'isolation des combles, chacune avec son formulaire court, le numéro "
+                      "+352 661 555 418, des photos de vos chantiers, vos avis Google et la garantie de 10 ans sur vos travaux."},
+            {"date": "2026-12-18", "titre": "Chaque demande est comptée",
+             "texte": "Un formulaire envoyé ou un clic sur le numéro depuis ces pages est compté dans Google Ads, testé le jour même. "
+                      "L'ancien code, qui envoyait les demandes vers un autre compte, est retiré."},
+            {"date": "2026-12-18", "titre": "Deux campagnes prêtes pour le 10 janvier",
+             "texte": "« Humidité et étanchéité des caves » (880 €) et « Isolation des combles » (620 €), du 10 au 31 janvier, sur tout le Luxembourg, "
+                      "avec un plafond de 4 € par clic. Les recherches de bricoleurs, d'emploi ou de magasins de bricolage sont exclues."},
+        ],
+        "prochaine_etape": "Lancement le 10 janvier. Les premiers jours servent à repérer les recherches inutiles, exclues au fur et à mesure ; "
+                           "un premier bilan est possible après 2 à 3 semaines.",
     },
 }
 DUREE_CACHE = timedelta(hours=3)                # Google Ads met a jour ses chiffres plusieurs fois par jour
@@ -71,19 +98,19 @@ CATEGORIES_DEMANDE = {"SUBMIT_LEAD_FORM", "REQUEST_QUOTE", "CONTACT", "BOOK_APPO
 CATEGORIES_APPEL = {"PHONE_CALL_LEAD"}
 
 REQUETE_CAMPAGNE = """
-SELECT campaign.id, campaign.name, campaign.status, campaign.bidding_strategy_type, campaign_budget.amount_micros
+SELECT campaign.id, campaign.name, campaign.status, campaign.bidding_strategy_type, campaign_budget.amount_micros{total}
 FROM campaign WHERE campaign.status != 'REMOVED'{filtre}
 """
 REQUETE_JOURS = """
-SELECT segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros
+SELECT campaign.name, segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros
 FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}'{filtre}
 """
 REQUETE_APPELS = """
-SELECT segments.date, metrics.phone_calls
+SELECT campaign.name, segments.date, metrics.phone_calls
 FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}'{filtre}
 """
 REQUETE_CONVERSIONS = """
-SELECT segments.date, segments.conversion_action_name, segments.conversion_action_category, metrics.all_conversions
+SELECT campaign.name, segments.date, segments.conversion_action_name, segments.conversion_action_category, metrics.all_conversions
 FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.all_conversions > 0{filtre}
 """
 REQUETE_RECHERCHES = """
@@ -182,16 +209,30 @@ def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=N
     erreurs = {}
 
     campagnes = []
-    for l in executer(REQUETE_CAMPAGNE.format(filtre=filtre)):
+    try:                                                       # budget total de la campagne (campagnes a dates), lu s'il existe
+        lignes_campagnes = executer(REQUETE_CAMPAGNE.format(filtre=filtre, total=", campaign_budget.total_amount_micros"))
+    except Exception:                                          # noqa: BLE001 - champ inconnu de cette version de l'API : sans le total
+        lignes_campagnes = executer(REQUETE_CAMPAGNE.format(filtre=filtre, total=""))
+    for l in lignes_campagnes:
         campagnes.append({"nom": l.campaign.name, "statut": l.campaign.status.name, "budget_jour": round(_micros(l.campaign_budget.amount_micros), 2),
+                          "budget_total": round(_micros(getattr(l.campaign_budget, "total_amount_micros", 0)), 2),
                           "encheres": l.campaign.bidding_strategy_type.name})
 
     jours = {}
     def jour(d):
         return jours.setdefault(d, {"date": d, "affichages": 0, "clics": 0, "cout": 0.0, "demandes": 0.0, "appels_conv": 0.0, "appels": 0})
+    par_campagne = {}                                          # totaux depuis le depart, par campagne (utile quand le compte en a plusieurs)
+    def camp(l):
+        nom = getattr(getattr(l, "campaign", None), "name", None)
+        if not nom or l.segments.date < depart.isoformat():
+            return None
+        return par_campagne.setdefault(nom, {"nom": nom, "affichages": 0, "clics": 0, "cout": 0.0, "formulaires": 0.0, "appels": 0.0})
     for l in executer(REQUETE_JOURS.format(**plage)):
         j = jour(l.segments.date)
         j["affichages"] += int(l.metrics.impressions); j["clics"] += int(l.metrics.clicks); j["cout"] += _micros(l.metrics.cost_micros)
+        c = camp(l)
+        if c:
+            c["affichages"] += int(l.metrics.impressions); c["clics"] += int(l.metrics.clicks); c["cout"] += _micros(l.metrics.cost_micros)
 
     def partie(nom, fonction):
         try:
@@ -203,6 +244,9 @@ def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=N
     def appels():
         for l in executer(REQUETE_APPELS.format(**plage)):
             jour(l.segments.date)["appels"] += int(l.metrics.phone_calls)
+            c = camp(l)
+            if c:
+                c["appels"] += int(l.metrics.phone_calls)
     partie("appels", appels)
 
     actions = {}
@@ -217,6 +261,9 @@ def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=N
                 jour(l.segments.date)["demandes"] += n
             elif genre == "appel":
                 jour(l.segments.date)["appels_conv"] += n
+            c = camp(l)
+            if c and genre == "demande":
+                c["formulaires"] += n
     partie("conversions", conversions)
 
     def toutes_actions():
@@ -259,7 +306,10 @@ def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=N
 
     for j in jours.values():
         j["cout"] = round(j["cout"], 2)
+    for c in par_campagne.values():
+        c["cout"] = round(c["cout"], 2)
     return {"maj": datetime.utcnow().isoformat(timespec="seconds"), "aujourd_hui": aujourd_hui.isoformat(), "campagnes": campagnes,
+            "par_campagne": sorted(par_campagne.values(), key=lambda c: (-c["cout"], c["nom"])),
             "jours": sorted(jours.values(), key=lambda j: j["date"]), "actions": sorted(actions.values(), key=lambda a: -a["total"]),
             "recherches": liste_recherches, "villes": liste_villes, "part": part_visibilite, "erreurs": erreurs}
 
@@ -351,7 +401,10 @@ def vue(rapport: dict, d: dict) -> dict:
     t, ta = _total(depuis), _total(avant)
     nb = len(depuis)
 
-    if t["clics"] == 0 and t["affichages"] == 0:
+    if aujourd_hui < depart:
+        en_clair = (f"La campagne démarre le {_jour_long(depart)}. Les premiers chiffres apparaîtront ici dès les premiers jours : "
+                    "Google les met à jour plusieurs fois par jour.")
+    elif t["clics"] == 0 and t["affichages"] == 0:
         en_clair = (f"Les réglages ont été faits le {_jour_long(depart)}. Les premiers chiffres apparaissent ici dans les heures qui suivent : "
                     "Google les met à jour plusieurs fois par jour.")
     else:
@@ -395,12 +448,19 @@ def vue(rapport: dict, d: dict) -> dict:
     if part.get("visibilite"):
         visibilite = {"vue": round(100 * part["visibilite"]), "budget": round(100 * part.get("perdue_budget", 0)), "classement": round(100 * part.get("perdue_classement", 0))}
 
-    campagne = (d.get("campagnes") or [{}])[0]
+    campagnes = d.get("campagnes") or []
+    suivies = [c for c in campagnes if c.get("statut") == "ENABLED"] or campagnes
+    par_campagne = []
+    for c in d.get("par_campagne") or []:
+        demandes = c["formulaires"] + c["appels"]
+        par_campagne.append(dict(c, demandes=demandes, cout_demande=c["cout"] / demandes if demandes else None))
     return {
         "depart": _jour_long(depart), "nb_jours": nb, "t": t, "en_clair": en_clair, "avant_apres": avant_apres, "barres": barres,
         "semaines": list(reversed(_semaines(depuis))), "recherches": [r for r in d.get("recherches") or [] if r["clics"] > 0][:NB_RECHERCHES],
         "villes": [v for v in d.get("villes") or [] if v["clics"] > 0][:NB_VILLES], "visibilite": visibilite,
-        "budget_jour": campagne.get("budget_jour"), "actif": campagne.get("statut") == "ENABLED", "actions": d.get("actions") or [],
+        "budget_jour": sum(c.get("budget_jour") or 0 for c in suivies) if not any(c.get("budget_total") for c in suivies) else 0,
+        "budget_total": sum(c.get("budget_total") or 0 for c in suivies), "actif": any(c.get("statut") == "ENABLED" for c in campagnes),
+        "par_campagne": par_campagne if len(par_campagne) > 1 else [], "a_venir": aujourd_hui < depart, "actions": d.get("actions") or [],
         "erreurs": d.get("erreurs") or {},
     }
 
@@ -417,8 +477,10 @@ def _page(request: Request, db: Session, cle: str, admin: bool):
     d, erreur = donnees(db, cle)
     lien = str(request.url_for("rapport_ads_public", cle=cle, valeur=jeton(cle))) if admin else ""
     journal = [dict(e, date=_jour_long(date.fromisoformat(e["date"]))) for e in sorted(rapport.get("journal") or [], key=lambda e: e["date"], reverse=True)]
+    lies = [{"nom": RAPPORTS[k]["nom"], "lien": str(request.url_for("rapport_ads_public", cle=k, valeur=jeton(k)))}
+            for k in rapport.get("lies") or [] if k in RAPPORTS]
     return _templates.TemplateResponse(request, "rapport_ads.html", {
-        "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d else None, "maj": _date_heure(d.get("maj", "")), "journal": journal,
+        "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d else None, "maj": _date_heure(d.get("maj", "")), "journal": journal, "lies": lies,
         "admin": admin, "lien": lien, "erreur": erreur if admin else "", "euros": euros, "nombre": nombre,
     }, headers=ENTETES)
 
