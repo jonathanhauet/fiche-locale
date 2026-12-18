@@ -1321,6 +1321,16 @@
   </div>
 </div>
 
+{% set ns_heic = namespace(nb=0) %}
+{% for photo in photos_en_preparation %}{% if photo.url_image.lower().endswith((".heic", ".heif", ".avif")) %}{% set ns_heic.nb = ns_heic.nb + 1 %}{% endif %}{% endfor %}
+{% if ns_heic.nb %}
+<div id="bandeau-heic" style="background:#fff4d6;color:#4a3300;border:1px solid #e0b64a;border-radius:8px;padding:12px 14px;margin:0 0 14px">
+  <strong>{{ ns_heic.nb }} photo(s) au format HEIC (iPhone).</strong> Les navigateurs et Google ne les affichent pas : c'est pour cela que les aperçus sont vides.
+  <button type="button" class="bouton" id="bouton-convertir-heic" data-client="{{ client.id }}" style="margin-left:8px">Convertir en JPEG</button>
+  <span id="etat-convertir-heic" role="status"></span>
+</div>
+{% endif %}
+
 <p>
   <button type="button" class="bouton" id="bouton-legendes-ia" data-client="{{ client.id }}">✨ Proposer les légendes manquantes (IA)</button>
   <span class="texte-discret" id="etat-legendes-ia" role="status">Décrit chaque photo avec l'activité et la ville. À relire : une légende ne se modifie plus une fois la photo sur Google.</span>
@@ -1822,6 +1832,31 @@
       enregistrerPhotoDetails(bloc.closest("form"));
     }
   });
+
+  // Photos HEIC deja importees : converties en JPEG par paquets de 4, puis la page est rechargee
+  const boutonHeic = document.getElementById("bouton-convertir-heic");
+  if (boutonHeic) {
+    boutonHeic.addEventListener("click", async () => {
+      const etat = document.getElementById("etat-convertir-heic");
+      const cartes = [...document.querySelectorAll(".carte-photo-preparation")].filter((c) => /\.(heic|heif|avif)$/i.test(c.querySelector("img").getAttribute("src") || ""));
+      boutonHeic.disabled = true;
+      let faites = 0, problemes = [];
+      try {
+        for (let i = 0; i < cartes.length; i += 4) {
+          etat.textContent = " Conversion… " + faites + " sur " + cartes.length;
+          const reponse = await fetch("/clients/" + boutonHeic.dataset.client + "/photos/convertir-heic", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: cartes.slice(i, i + 4).map((c) => c.dataset.photoId) }) });
+          const resultat = await reponse.json();
+          if (!reponse.ok) throw new Error(resultat.erreur || "Erreur inconnue.");
+          faites += Object.keys(resultat.convertis).length;
+          problemes = problemes.concat(resultat.erreurs);
+        }
+      } catch (erreur) { problemes.push(erreur.message); }
+      etat.textContent = " " + faites + " photo(s) convertie(s)." + (problemes.length ? " Problème : " + problemes.slice(0, 3).join(" / ") : "");
+      if (faites) setTimeout(() => location.reload(), problemes.length ? 4000 : 800);
+      else boutonHeic.disabled = false;
+    });
+  }
 
   // Legendes proposees par l'IA : une photo (son bouton) ou toutes celles qui n'en ont pas, par paquets de 6
   const boutonLegendes = document.getElementById("bouton-legendes-ia");

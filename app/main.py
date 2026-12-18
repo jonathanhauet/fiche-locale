@@ -6175,6 +6175,22 @@ def rechercher_categories_route(client_id: int, request: Request, q: str = "", d
     return JSONResponse({"resultats": resultats})
 
 
+COTE_MAX_PHOTO_FICHE = 4096          # on garde la definition des photos de fiche (Google : 10 Mo au plus, 720 px au moins)
+MARQUES_HEIF = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1", b"avif")
+
+
+def _est_heif(octets: bytes, nom: str = "") -> bool:
+    """Photo d'iPhone (HEIC/HEIF) ou AVIF : reconnue a son contenu, pas seulement a son nom. Ni les navigateurs ni Google ne l'affichent."""
+    return nom.lower().endswith((".heic", ".heif", ".avif")) or (bytes(octets[4:8]) == b"ftyp" and bytes(octets[8:12]).lower() in MARQUES_HEIF)
+
+
+def _photo_fiche_pour_hebergement(octets: bytes, extension: str) -> tuple:
+    """(octets, extension) a heberger pour une photo de fiche : HEIC/HEIF, AVIF, TIFF, BMP... deviennent un JPEG (orientation appliquee), le reste ne change pas."""
+    if extension.lower() in (".jpg", ".jpeg", ".png", ".webp", ".gif") and not _est_heif(octets):
+        return octets, extension
+    return _jpeg_normalise(octets, COTE_MAX_PHOTO_FICHE), ".jpg"
+
+
 @app.post("/clients/{client_id}/photos/importer")
 def importer_photos_client(
     client_id: int,
@@ -6204,8 +6220,7 @@ def importer_photos_client(
         if not fichier.filename:
             continue
         try:
-            octets = fichier.file.read()
-            extension = os.path.splitext(fichier.filename)[1] or ".jpg"
+            octets, extension = _photo_fiche_pour_hebergement(fichier.file.read(), os.path.splitext(fichier.filename)[1] or ".jpg")
             horodatage = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             nom_fichier = f"fiche_{client.id}_{horodatage}{extension}"
             url_publique = ovh_upload.envoyer_octets(octets, nom_fichier)
@@ -6256,6 +6271,40 @@ def modifier_photo_client(
 
 
 NB_LEGENDES_PAR_APPEL = 6          # le navigateur enchaine les demandes
+NB_CONVERSIONS_HEIC_PAR_APPEL = 4
+
+
+@app.post("/clients/{client_id}/photos/convertir-heic")
+def convertir_photos_heic_client(client_id: int, request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):
+    """
+    Photos d'iPhone (HEIC) deja importees et pas encore sur Google : chacune est relue chez OVH, convertie en JPEG et re-hebergee, l'adresse de la photo est remplacee
+    (legende, categorie et geotag gardes). Quelques photos par appel : le navigateur enchaine les demandes. Les anciens fichiers HEIC ne sont pas touches.
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Session expiree : rechargez la page."}, status_code=401)
+    client = db.get(models.Client, client_id)
+    if not client:
+        return JSONResponse({"erreur": "Client introuvable."}, status_code=404)
+    ids = [int(i) for i in (corps.get("ids") or []) if str(i).isdigit()][:NB_CONVERSIONS_HEIC_PAR_APPEL]
+    photos = db.query(models.PhotoFiche).filter(
+        models.PhotoFiche.id.in_(ids or [0]), models.PhotoFiche.client_id == client_id, models.PhotoFiche.statut != "PUBLIE_LIVE"
+    ).order_by(models.PhotoFiche.id).all()
+    convertis, erreurs = [], []
+    for photo in photos:
+        if not (photo.url_image or "").lower().endswith((".heic", ".heif", ".avif")):
+            continue
+        try:
+            reponse = requests.get(photo.url_image, timeout=40)
+            if reponse.status_code != 200:
+                raise ValueError(f"fichier introuvable (code {reponse.status_code})")
+            jpeg = _jpeg_normalise(reponse.content, COTE_MAX_PHOTO_FICHE)
+            photo.url_image = ovh_upload.envoyer_octets(jpeg, f"fiche_{client.id}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.jpg")
+            db.commit()
+            convertis.append(photo.id)
+        except Exception as erreur:
+            db.rollback()
+            erreurs.append(f"photo {photo.id} : {erreur}")
+    return {"convertis": {str(i): next(p.url_image for p in photos if p.id == i) for i in convertis}, "erreurs": erreurs}
 
 
 def _ville_et_pays_fiche(db, client) -> tuple:
