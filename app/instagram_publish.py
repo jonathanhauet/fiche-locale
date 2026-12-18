@@ -9,6 +9,7 @@ import time
 
 import requests
 
+from . import media_secours
 from .instagram_oauth import URL_GRAPH
 
 ATTENTE_CONTENEUR_SECONDES = 2
@@ -24,6 +25,8 @@ ATTENTE_PUBLICATION_SECONDES = 5
 # Instagram telecharge lui-meme l'image ou la video depuis notre hebergement : il echoue parfois ponctuellement (« Media download has failed »,
 # code 2207052, ou « Timeout », 2207003), alors que le fichier est bien en ligne. On reessaie apres ces pauses (en secondes) avant d'abandonner.
 ATTENTES_TELECHARGEMENT = (10, 30, 60)
+# Si Instagram n'y arrive toujours pas, la plateforme lui redonne le fichier depuis son propre serveur (media_secours.py) : 2 essais, avec cette pause entre les deux.
+PAUSE_SECOURS_SECONDES = 15
 # Instagram refuse parfois une video pendant son traitement (statut ERROR) sans raison durable : story et Reel sont retentes avec un conteneur neuf.
 ESSAIS_VIDEO_STORY = 2
 PAUSE_VIDEO_REFUSEE_SECONDES = 30
@@ -51,8 +54,31 @@ def _creer_conteneur(instagram_id: str, donnees: dict, libelle: str, attentes: t
         if essai < len(attentes) and _telechargement_rate(reponse):
             time.sleep(attentes[essai])
             continue
+        if attentes and _telechargement_rate(reponse):
+            identifiant = _creer_conteneur_secours(instagram_id, donnees)
+            if identifiant:
+                return identifiant
         raise RuntimeError(f"Echec de la creation {libelle} (code {reponse.status_code}) : {reponse.text}")
     raise RuntimeError(f"Echec de la creation {libelle}.")
+
+
+def _creer_conteneur_secours(instagram_id: str, donnees: dict):
+    """Dernier recours : le media est copie sur notre serveur et Instagram le telecharge de la ; l'id du conteneur, ou None si la copie ou les 2 essais echouent."""
+    try:
+        secours = media_secours.donnees_de_secours(donnees)
+    except Exception:
+        return None
+    if not secours:
+        return None
+    for essai in range(2):
+        reponse = requests.post(f"{URL_GRAPH}/{instagram_id}/media", data=secours, timeout=30)
+        if reponse.status_code == 200:
+            return reponse.json()["id"]
+        if essai == 0 and _telechargement_rate(reponse):
+            time.sleep(PAUSE_SECOURS_SECONDES)
+            continue
+        break
+    return None
 
 
 def _attendre_conteneur_pret(

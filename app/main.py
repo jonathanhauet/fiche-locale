@@ -126,6 +126,7 @@ from . import (
     polices_client,
     notifications,
     ovh_upload,
+    media_secours,
     qr_generateur,
     performance_articles,
     seo_article,
@@ -568,6 +569,15 @@ if not CLE_SESSION:
 app.add_middleware(SessionMiddleware, secret_key=CLE_SESSION)
 
 app.mount("/static", StaticFiles(directory=os.path.join(DOSSIER_APP, "static")), name="static")
+
+
+@app.api_route("/media-secours/{nom}", methods=["GET", "HEAD"])
+def media_de_secours(nom: str):
+    """Copie d'un media que Instagram n'a pas pu telecharger chez OVH (voir media_secours.py) : publique, nom secret, effacee au bout de 24 h."""
+    chemin = media_secours.chemin(nom)
+    if not chemin:
+        return PlainTextResponse("Introuvable.", status_code=404)
+    return FileResponse(chemin, media_type=media_secours.type_mime(nom), headers={"Cache-Control": "public, max-age=3600", "X-Robots-Tag": "noindex"})
 app.include_router(suivi_assorh.routeur)          # journal de bord AssoRH pour Franck (page /assorh/<jeton>, API /api/assorh/...)
 app.include_router(stats_salveo.routeur)          # statistiques Search Console de Salvéo (/salveo/<jeton>, /stats-salveo)
 app.include_router(suivi_site.routeur)            # suivi du site d'un client, générique (Jaëvi : /suivi/jaevi/<jeton>, /suivi-site/jaevi)
@@ -1779,7 +1789,7 @@ def explication_echec_publication(erreur: str) -> str:
                 "(ou Comptes Meta pour Facebook), puis reprogrammez la publication.")
     if "2207052" in minuscule or "media download has failed" in minuscule or "2207003" in minuscule:
         return ("Instagram n'a pas réussi à télécharger l'image ou la vidéo au moment de publier (hébergement lent ou momentanément inaccessible). "
-                "Reprogrammez-la : la plateforme fait maintenant plusieurs essais avant d'abandonner.")
+                "Reprogrammez-la : la plateforme fait plusieurs essais, puis redonne le fichier à Instagram depuis son propre serveur, avant d'abandonner.")
     if "statut error" in minuscule:
         return "Instagram a refusé le média pendant son traitement (format ou durée de la vidéo, ou image non acceptée) : vérifiez le fichier puis reprogrammez."
     est_meta_ou_linkedin = any(m in minuscule for m in ("instagram", "oauthexception", "facebook", "graph.", "linkedin"))
