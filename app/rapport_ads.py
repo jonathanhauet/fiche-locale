@@ -96,7 +96,11 @@ FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}'{filtre}
 """
 REQUETE_VILLES = """
 SELECT segments.geo_target_city, metrics.impressions, metrics.clicks, metrics.cost_micros
-FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.impressions > 0{filtre}
+FROM user_location_view WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.impressions > 0{filtre}
+"""
+REQUETE_ACTIONS = """
+SELECT conversion_action.name, conversion_action.category, conversion_action.primary_for_goal
+FROM conversion_action WHERE conversion_action.status = 'ENABLED'
 """
 
 routeur = APIRouter()
@@ -203,6 +207,13 @@ def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=N
             elif genre == "appel":
                 jour(l.segments.date)["appels_conv"] += n
     partie("conversions", conversions)
+
+    def toutes_actions():
+        for l in executer(REQUETE_ACTIONS):
+            nom, categorie = l.conversion_action.name, l.conversion_action.category.name
+            a = actions.setdefault(nom, {"nom": nom, "categorie": categorie, "genre": classer_action(rapport, nom, categorie), "total": 0.0})
+            a["principale"] = bool(l.conversion_action.primary_for_goal)
+    partie("actions", toutes_actions)
 
     def recherches():
         cumul = {}

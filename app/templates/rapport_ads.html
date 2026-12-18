@@ -92,7 +92,7 @@
   {% if v and v.erreurs %}{% for nom, texte in v.erreurs.items() %}<p class="err"><strong>Partie « {{ nom }} » non lue :</strong> {{ texte }}</p>{% endfor %}{% endif %}
   {% if v and v.actions %}
   <p style="margin:10px 0 4px"><strong>Conversions du compte et leur classement</strong> (à corriger dans <code>RAPPORTS["…"]["actions"]</code> si besoin) :</p>
-  <ul style="margin:0">{% for a in v.actions %}<li>{{ a.nom }} ({{ a.categorie }}) → <strong>{{ a.genre }}</strong>, {{ nombre(a.total) }} en tout, comptées à partir de 28 jours avant le départ</li>{% endfor %}</ul>
+  <ul style="margin:0">{% for a in v.actions %}<li>{{ a.nom }} ({{ a.categorie }}{% if a.principale is defined %}, {{ "principale" if a.principale else "secondaire" }}{% endif %}) → <strong>{{ a.genre }}</strong>, {{ nombre(a.total) }} en tout, comptées à partir de 28 jours avant le départ</li>{% endfor %}</ul>
   {% endif %}
 </div>
 {% endif %}
@@ -110,7 +110,7 @@
   <div class="tuile"><div class="lib">Budget dépensé</div><div class="val">{{ euros(v.t.cout) }}</div><div class="exp">depuis le {{ v.depart }}{% if v.budget_jour %}, pour un budget de {{ euros(v.budget_jour) }} par jour au plus{% endif %}</div></div>
   <div class="tuile"><div class="lib">Affichages</div><div class="val">{{ nombre(v.t.affichages) }}</div><div class="exp">fois où l'annonce est apparue sur Google (gratuit)</div></div>
   <div class="tuile"><div class="lib">Clics</div><div class="val">{{ nombre(v.t.clics) }}</div><div class="exp">personnes venues sur le site{% if v.t.cpc %}, {{ euros(v.t.cpc, 2) }} le clic en moyenne{% endif %}</div></div>
-  <div class="tuile vert"><div class="lib">Demandes</div><div class="val">{{ nombre(v.t.demandes) }}</div><div class="exp">{{ nombre(v.t.formulaires) }} formulaire{{ "s" if v.t.formulaires >= 2 }} de diagnostic, {{ nombre(v.t.appels) }} appel{{ "s" if v.t.appels >= 2 }} depuis l'annonce</div></div>
+  <div class="tuile vert"><div class="lib">Demandes</div><div class="val">{{ nombre(v.t.demandes) }}</div><div class="exp">{{ nombre(v.t.formulaires) }} formulaire{{ "s" if v.t.formulaires >= 2 }} de diagnostic, {{ nombre(v.t.appels) }} appel{{ "s" if v.t.appels >= 2 }}</div></div>
   <div class="tuile vert"><div class="lib">Coût d'une demande</div><div class="val">{{ euros(v.t.cout_demande) if v.t.cout_demande else "—" }}</div><div class="exp">budget dépensé divisé par le nombre de demandes</div></div>
 </div>
 
@@ -211,7 +211,7 @@
   <dl>
     <dt>Affichages</dt><dd>Le nombre de fois où l'annonce est apparue dans les résultats de Google. Un affichage ne coûte rien.</dd>
     <dt>Clics</dt><dd>Les personnes qui ont cliqué sur l'annonce pour aller sur le site. Google ne fait payer que les clics, à un prix qui dépend des concurrents présents sur la même recherche.</dd>
-    <dt>Demandes</dt><dd>Les formulaires de diagnostic envoyés depuis le site après un clic sur l'annonce, et les appels passés avec le bouton « Appeler » de l'annonce.</dd>
+    <dt>Demandes</dt><dd>Les formulaires de diagnostic envoyés depuis le site après un clic sur l'annonce, et les appels passés avec le bouton « Appeler » de l'annonce ou le numéro de la page d'arrivée.</dd>
     <dt>Coût d'une demande</dt><dd>Le budget dépensé divisé par le nombre de demandes. C'est le chiffre le plus utile pour juger la campagne, à comparer avec ce que rapporte un chantier.</dd>
     <dt>Budget par jour</dt><dd>Google peut dépenser un peu plus certains jours et moins d'autres, mais sur un mois il ne dépasse pas le budget du jour multiplié par 30,4.</dd>
   </dl>
