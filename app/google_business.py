@@ -9,7 +9,7 @@ from datetime import datetime
 
 import requests
 
-from . import image_geotag, ovh_upload
+from . import image_geotag, media_secours, ovh_upload
 
 
 def _lister_tous_les_comptes(identifiants):
@@ -313,6 +313,17 @@ def ajouter_photo(
     return ajouter_media(identifiants, account_id, location_id, url_source, "PHOTO", categorie, legende)
 
 
+# Google telecharge lui-meme le fichier depuis son adresse publique (chez OVH) et echoue parfois (« Fetching image failed », code 1000) alors que le fichier est en ligne
+# (incident du 18/12/2026 : 1 photo sur 51). On reessaie apres ces pauses (en secondes), puis une derniere fois depuis une copie hebergee par la plateforme (media_secours.py).
+ATTENTES_RECUPERATION_GOOGLE = (8, 25)
+
+
+def _recuperation_ratee(reponse) -> bool:
+    """Google n'a pas pu telecharger le media a l'adresse donnee (erreur passagere), par opposition a un refus definitif (format, droits, fiche)."""
+    texte = reponse.text.lower()
+    return reponse.status_code == 400 and "fetching" in texte and "failed" in texte
+
+
 def ajouter_media(
     identifiants, account_id: str, location_id: str, url_source: str,
     format_media: str = "PHOTO", categorie: str = "ADDITIONAL", legende: str = "",
@@ -332,7 +343,22 @@ def ajouter_media(
         corps["description"] = legende.strip()
 
     url = f"https://mybusiness.googleapis.com/v4/accounts/{account_id}/locations/{location_id}/media"
-    reponse = requests.post(url, headers={"Authorization": f"Bearer {identifiants.token}"}, json=corps)
+    entetes = {"Authorization": f"Bearer {identifiants.token}"}
+    reponse = requests.post(url, headers=entetes, json=corps)
+    for pause in ATTENTES_RECUPERATION_GOOGLE:
+        if reponse.status_code in (200, 201) or not _recuperation_ratee(reponse):
+            break
+        time.sleep(pause)
+        reponse = requests.post(url, headers=entetes, json=corps)
+    if reponse.status_code not in (200, 201) and _recuperation_ratee(reponse):
+        try:
+            copie = media_secours.copier(url_source)
+        except Exception:
+            copie = None
+        if copie:
+            reponse_secours = requests.post(url, headers=entetes, json={**corps, "sourceUrl": copie})
+            if reponse_secours.status_code in (200, 201):
+                reponse = reponse_secours
     if reponse.status_code not in (200, 201):
         quoi = "de la vidéo" if format_media == "VIDEO" else "de la photo"
         raise RuntimeError(f"Echec de l'ajout {quoi} (code {reponse.status_code}) : {reponse.text}")
