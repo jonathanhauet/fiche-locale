@@ -95,7 +95,7 @@ SELECT metrics.search_impression_share, metrics.search_budget_lost_impression_sh
 FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}'{filtre}
 """
 REQUETE_VILLES = """
-SELECT segments.geo_target_city, metrics.impressions, metrics.clicks, metrics.cost_micros
+SELECT campaign.id, segments.geo_target_city, metrics.impressions, metrics.clicks, metrics.cost_micros
 FROM user_location_view WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.impressions > 0{filtre}
 """
 REQUETE_ACTIONS = """
