@@ -59,6 +59,7 @@ from . import (
     brevo_email,
     carrousel_visuel,
     chat_site,
+    propositions,
     outil_avis_public,
     outils_gratuits_public,
     citations,
@@ -8882,6 +8883,8 @@ async def lire_pubs_suivi(request: Request, db: Session = Depends(obtenir_sessio
 
 # Chat en direct du site jonathanhauet.com : bulle sur le site, alerte ntfy, reponses depuis /chat (voir chat_site.py)
 app.include_router(chat_site.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
+# Propositions aux clients : page a lien secret /proposition/<slug>, remarques par partie, alerte ntfy, reponses depuis /propositions (voir propositions.py)
+app.include_router(propositions.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 # --- Outils PDF (voir pdf_outils.py et pdf_routes.py) ----------------------------------------------------------------------------------------------
 app.include_router(pdf_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 app.include_router(compression_routes.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
