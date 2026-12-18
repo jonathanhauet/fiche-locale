@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Votre campagne Google Ads · {{ r.nom }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --fonce: {{ c.fonce }}; --nuit: {{ c.nuit }}; --vert: {{ c.vert }}; --vert-fonce: {{ c.vert_fonce }}; --fond: {{ c.fond }}; --bord: {{ c.bord }};
+          --texte: #22304a; --doux: #5f6b7a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Manrope, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--fond); color: var(--texte); line-height: 1.55; }
+  .haut { background: var(--fonce); color: #fff; padding: 28px 20px 70px; }
+  .haut .int { max-width: 1040px; margin: 0 auto; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .haut img { height: 54px; width: auto; }
+  .haut h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.01em; color: #fff; }
+  .haut p { margin: 4px 0 0; color: #d6deeb; font-size: 15px; }
+  main { max-width: 1040px; margin: -48px auto 40px; padding: 0 20px; }
+  .carte { background: #fff; border: 1px solid var(--bord); border-radius: 16px; padding: 24px; margin-bottom: 20px; box-shadow: 0 2px 10px rgba(25,27,50,.04); }
+  h2 { font-size: 20px; margin: 0 0 6px; color: var(--fonce); font-weight: 800; }
+  .sous { margin: 0 0 18px; color: var(--doux); font-size: 14.5px; }
+  .clair { border-left: 5px solid var(--vert); }
+  .clair p { font-size: 17px; margin: 0; color: var(--texte); }
+  .tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .tuile { background: #fff; border: 1px solid var(--bord); border-top: 4px solid var(--fonce); border-radius: 14px; padding: 16px 16px 14px; }
+  .tuile.vert { border-top-color: var(--vert); }
+  .tuile .lib { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--doux); font-weight: 700; }
+  .tuile .val { font-size: 30px; font-weight: 800; color: var(--fonce); margin: 4px 0 2px; }
+  .tuile .exp { font-size: 13px; color: var(--doux); }
+  .barres { display: flex; align-items: flex-end; gap: 4px; height: 190px; padding-top: 24px; border-bottom: 1px solid var(--bord); overflow-x: auto; }
+  .barre { flex: 1 0 22px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; position: relative; }
+  .barre .b { width: 70%; background: var(--fonce); border-radius: 5px 5px 0 0; min-height: 2px; }
+  .barre.auj .b { background: repeating-linear-gradient(45deg, var(--fonce), var(--fonce) 4px, #4b6690 4px, #4b6690 8px); }
+  .barre .n { font-size: 11px; color: var(--doux); margin-bottom: 3px; }
+  .barre .pastille { position: absolute; top: 0; background: var(--vert); color: var(--nuit); font-weight: 800; font-size: 11px; border-radius: 10px; padding: 1px 6px; }
+  .jours { display: flex; gap: 4px; overflow-x: auto; }
+  .jours span { flex: 1 0 22px; text-align: center; font-size: 10.5px; color: var(--doux); padding-top: 4px; }
+  .legende { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--doux); margin-top: 12px; }
+  .legende i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--doux); font-weight: 700; padding: 8px 10px; border-bottom: 2px solid var(--bord); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--bord); }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .tab { overflow-x: auto; }
+  .jauge { height: 16px; border-radius: 8px; background: #e9edf3; display: flex; overflow: hidden; margin: 10px 0 8px; }
+  .jauge span { display: block; height: 100%; }
+  .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 760px) { .deux { grid-template-columns: 1fr; } .haut h1 { font-size: 23px; } .tuile .val { font-size: 26px; } }
+  .journal { list-style: none; margin: 0; padding: 0; }
+  .journal li { padding: 14px 0 14px 22px; border-bottom: 1px solid var(--bord); position: relative; }
+  .journal li:last-child { border-bottom: 0; }
+  .journal li::before { content: ""; position: absolute; left: 0; top: 21px; width: 10px; height: 10px; border-radius: 50%; background: var(--vert); }
+  .journal .d { font-size: 12.5px; color: var(--doux); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  .journal strong { display: block; color: var(--fonce); font-size: 16px; margin: 2px 0; }
+  .journal p { margin: 0; }
+  .etape { background: #f3f8e8; border: 1px solid #d9e8b5; border-radius: 12px; padding: 14px 16px; margin-top: 14px; color: #2c3a12; }
+  .etape strong { color: #2c3a12; }
+  dl { margin: 0; display: grid; grid-template-columns: 210px 1fr; gap: 10px 18px; }
+  dt { font-weight: 800; color: var(--fonce); }
+  dd { margin: 0; }
+  @media (max-width: 760px) { dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 10px; } }
+  .note { font-size: 13.5px; color: var(--doux); }
+  .admin { background: #fff8e1; border: 1px solid #f0d78a; color: #3d3000; border-radius: 12px; padding: 16px; margin-bottom: 20px; font-size: 14px; }
+  .admin input { width: 100%; padding: 8px; font-family: monospace; font-size: 13px; border: 1px solid #d9c27a; border-radius: 6px; background: #fff; color: #222; }
+  .admin a { color: #1B3760; font-weight: 700; }
+  .admin .err { color: #8a1c1c; white-space: pre-wrap; }
+  .vide { color: var(--doux); font-style: italic; }
+  footer { text-align: center; color: var(--doux); font-size: 13px; padding: 10px 20px 30px; }
+</style>
+</head>
+<body>
+<header class="haut">
+  <div class="int">
+    <img src="{{ r.logo }}" alt="{{ r.nom }}">
+    <div>
+      <h1>Votre campagne Google Ads</h1>
+      <p>{{ r.nom }} · {{ r.metier }}{% if maj %} · chiffres lus chez Google le {{ maj }}{% endif %}</p>
+    </div>
+  </div>
+</header>
+<main>
+
+{% if admin %}
+<div class="admin">
+  <strong>Vue de Jonathan</strong> (le client ne voit pas cet encadré).<br>
+  Lien à envoyer à {{ r.nom }} :
+  <input readonly value="{{ lien }}" onclick="this.select()">
+  <p style="margin:10px 0 0"><a href="?relire=1">Relire Google Ads maintenant</a> · compte {{ r.compte[:3] }}-{{ r.compte[3:6] }}-{{ r.compte[6:] }}{% if r.campagne %}, campagne {{ r.campagne }}{% endif %}</p>
+  {% if erreur %}<p class="err"><strong>Dernière lecture en erreur :</strong> {{ erreur }}</p>{% endif %}
+  {% if v and v.erreurs %}{% for nom, texte in v.erreurs.items() %}<p class="err"><strong>Partie « {{ nom }} » non lue :</strong> {{ texte }}</p>{% endfor %}{% endif %}
+  {% if v and v.actions %}
+  <p style="margin:10px 0 4px"><strong>Conversions du compte et leur classement</strong> (à corriger dans <code>RAPPORTS["…"]["actions"]</code> si besoin) :</p>
+  <ul style="margin:0">{% for a in v.actions %}<li>{{ a.nom }} ({{ a.categorie }}) → <strong>{{ a.genre }}</strong>, {{ nombre(a.total) }} en tout, comptées à partir de 28 jours avant le départ</li>{% endfor %}</ul>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if not v %}
+<div class="carte clair"><p>Les chiffres de la campagne sont en cours de lecture chez Google. Revenez dans quelques minutes.</p></div>
+{% else %}
+
+<section class="carte clair">
+  <h2>En clair</h2>
+  <p>{{ v.en_clair }}</p>
+</section>
+
+<div class="tuiles">
+  <div class="tuile"><div class="lib">Budget dépensé</div><div class="val">{{ euros(v.t.cout) }}</div><div class="exp">depuis le {{ v.depart }}{% if v.budget_jour %}, pour un budget de {{ euros(v.budget_jour) }} par jour au plus{% endif %}</div></div>
+  <div class="tuile"><div class="lib">Affichages</div><div class="val">{{ nombre(v.t.affichages) }}</div><div class="exp">fois où l'annonce est apparue sur Google (gratuit)</div></div>
+  <div class="tuile"><div class="lib">Clics</div><div class="val">{{ nombre(v.t.clics) }}</div><div class="exp">personnes venues sur le site{% if v.t.cpc %}, {{ euros(v.t.cpc, 2) }} le clic en moyenne{% endif %}</div></div>
+  <div class="tuile vert"><div class="lib">Demandes</div><div class="val">{{ nombre(v.t.demandes) }}</div><div class="exp">{{ nombre(v.t.formulaires) }} formulaire{{ "s" if v.t.formulaires >= 2 }} de diagnostic, {{ nombre(v.t.appels) }} appel{{ "s" if v.t.appels >= 2 }} depuis l'annonce</div></div>
+  <div class="tuile vert"><div class="lib">Coût d'une demande</div><div class="val">{{ euros(v.t.cout_demande) if v.t.cout_demande else "—" }}</div><div class="exp">budget dépensé divisé par le nombre de demandes</div></div>
+</div>
+
+<section class="carte">
+  <h2>Jour par jour</h2>
+  <p class="sous">Chaque barre = les clics d'une journée. La pastille verte indique les demandes reçues ce jour-là.</p>
+  {% if v.t.clics %}
+  <div class="barres">
+    {% for b in v.barres %}
+    <div class="barre{% if b.aujourd_hui %} auj{% endif %}" title="{{ b.jour }} : {{ b.clics }} clic(s), {{ b.demandes }} demande(s)">
+      {% if b.demandes %}<span class="pastille">{{ b.demandes }}</span>{% endif %}
+      <span class="n">{{ b.clics }}</span><span class="b" style="height: {{ b.hauteur }}%"></span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="jours">{% for b in v.barres %}<span>{{ b.jour }}</span>{% endfor %}</div>
+  <div class="legende"><span><i style="background: var(--fonce)"></i>Clics</span><span><i style="background: var(--vert)"></i>Demandes</span><span><i style="background: repeating-linear-gradient(45deg, #1B3760, #1B3760 3px, #4b6690 3px, #4b6690 6px)"></i>Aujourd'hui (journée en cours)</span></div>
+  {% else %}<p class="vide">Pas encore de clic depuis le {{ v.depart }}.</p>{% endif %}
+</section>
+
+{% if v.semaines and v.t.affichages %}
+<section class="carte">
+  <h2>Semaine par semaine</h2>
+  <p class="sous">La semaine la plus récente en premier.</p>
+  <div class="tab"><table>
+    <tr><th>Semaine</th><th class="n">Affichages</th><th class="n">Clics</th><th class="n">Dépensé</th><th class="n">Demandes</th><th class="n">Coût d'une demande</th></tr>
+    {% for s in v.semaines %}
+    <tr><td>{{ s.libelle }}</td><td class="n">{{ nombre(s.affichages) }}</td><td class="n">{{ nombre(s.clics) }}</td><td class="n">{{ euros(s.cout) }}</td>
+        <td class="n">{{ nombre(s.demandes) }}</td><td class="n">{{ euros(s.cout_demande) if s.cout_demande else "—" }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endif %}
+
+{% if v.avant_apres %}
+<section class="carte">
+  <h2>Avant et après les réglages</h2>
+  <p class="sous">Moyennes des {{ v.avant_apres.nb_avant }} jours d'avant ({{ v.avant_apres.du_avant }} – {{ v.avant_apres.au_avant }}) comparées à celles depuis le {{ v.depart }}.</p>
+  <div class="tab"><table>
+    <tr><th></th><th class="n">Avant</th><th class="n">Depuis le {{ v.depart }}</th></tr>
+    {% for l in v.avant_apres.lignes %}<tr><td>{{ l.libelle }}</td><td class="n">{{ l.avant }}</td><td class="n"><strong>{{ l.depuis }}</strong></td></tr>{% endfor %}
+  </table></div>
+  {% if not r.conversions_avant_fiables %}<p class="note">Avant le {{ v.depart }}, les demandes envoyées par le formulaire n'étaient pas comptées par Google Ads (le suivi était cassé) : on ne peut donc pas comparer le nombre de demandes. C'est justement ce qui a été réparé.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if v.visibilite %}
+<section class="carte">
+  <h2>Sur combien de recherches l'annonce apparaît</h2>
+  <p class="sous">Quand quelqu'un tape une recherche qui correspond à la campagne, dans la zone et aux heures prévues, l'annonce peut apparaître ou non.</p>
+  <div class="jauge">
+    <span style="width: {{ v.visibilite.vue }}%; background: var(--vert)"></span>
+    <span style="width: {{ v.visibilite.budget }}%; background: #f2b84b"></span>
+    <span style="width: {{ v.visibilite.classement }}%; background: #b9c3d3"></span>
+  </div>
+  <div class="legende">
+    <span><i style="background: var(--vert)"></i>Annonce affichée : {{ v.visibilite.vue }} %</span>
+    <span><i style="background: #f2b84b"></i>Manquée faute de budget : {{ v.visibilite.budget }} %</span>
+    <span><i style="background: #b9c3d3"></i>Manquée car un concurrent était mieux placé : {{ v.visibilite.classement }} %</span>
+  </div>
+</section>
+{% endif %}
+
+<div class="deux">
+  <section class="carte">
+    <h2>Ce que les gens ont tapé</h2>
+    <p class="sous">Les recherches Google qui ont amené le plus de clics depuis le {{ v.depart }}. Les recherches inutiles repérées sont exclues au fur et à mesure.</p>
+    {% if v.recherches %}
+    <div class="tab"><table>
+      <tr><th>Recherche</th><th class="n">Clics</th><th class="n">Demandes</th></tr>
+      {% for x in v.recherches %}<tr><td>{{ x.recherche }}</td><td class="n">{{ nombre(x.clics) }}</td><td class="n">{{ nombre(x.demandes) if x.demandes >= 0.5 else "—" }}</td></tr>{% endfor %}
+    </table></div>
+    {% else %}<p class="vide">Pas encore assez de clics pour afficher les recherches.</p>{% endif %}
+  </section>
+  <section class="carte">
+    <h2>D'où cliquent les gens</h2>
+    <p class="sous">Villes des personnes qui ont cliqué, d'après Google, depuis le {{ v.depart }}.</p>
+    {% if v.villes %}
+    <div class="tab"><table>
+      <tr><th>Ville</th><th class="n">Clics</th><th class="n">Dépensé</th></tr>
+      {% for x in v.villes %}<tr><td>{{ x.ville }}</td><td class="n">{{ nombre(x.clics) }}</td><td class="n">{{ euros(x.cout) }}</td></tr>{% endfor %}
+    </table></div>
+    {% else %}<p class="vide">Pas encore assez de clics pour afficher les villes.</p>{% endif %}
+  </section>
+</div>
+{% endif %}
+
+<section class="carte">
+  <h2>Ce qui a été fait sur la campagne</h2>
+  <ul class="journal">
+    {% for e in journal %}<li><span class="d">{{ e.date }}</span><strong>{{ e.titre }}</strong><p>{{ e.texte }}</p></li>{% endfor %}
+  </ul>
+  {% if r.prochaine_etape %}<div class="etape"><strong>Prochaine étape.</strong> {{ r.prochaine_etape }}</div>{% endif %}
+</section>
+
+<section class="carte">
+  <h2>Comment lire ces chiffres</h2>
+  <dl>
+    <dt>Affichages</dt><dd>Le nombre de fois où l'annonce est apparue dans les résultats de Google. Un affichage ne coûte rien.</dd>
+    <dt>Clics</dt><dd>Les personnes qui ont cliqué sur l'annonce pour aller sur le site. Google ne fait payer que les clics, à un prix qui dépend des concurrents présents sur la même recherche.</dd>
+    <dt>Demandes</dt><dd>Les formulaires de diagnostic envoyés depuis le site après un clic sur l'annonce, et les appels passés avec le bouton « Appeler » de l'annonce.</dd>
+    <dt>Coût d'une demande</dt><dd>Le budget dépensé divisé par le nombre de demandes. C'est le chiffre le plus utile pour juger la campagne, à comparer avec ce que rapporte un chantier.</dd>
+    <dt>Budget par jour</dt><dd>Google peut dépenser un peu plus certains jours et moins d'autres, mais sur un mois il ne dépasse pas le budget du jour multiplié par 30,4.</dd>
+  </dl>
+  <p class="note" style="margin-top:16px">À savoir : les chiffres de la journée en cours sont provisoires, Google les complète dans les heures qui suivent. Une partie des demandes n'est pas comptée ici : les visiteurs qui refusent les cookies, et ceux qui reviennent plus tard sans repasser par l'annonce ou qui appellent le numéro affiché sur le site. Le nombre réel de demandes venues de la publicité est donc souvent un peu plus élevé.</p>
+</section>
+
+</main>
+<footer>Rapport mis à jour automatiquement à partir des chiffres de Google Ads · préparé par Jonathan Hauët</footer>
+</body>
+</html>

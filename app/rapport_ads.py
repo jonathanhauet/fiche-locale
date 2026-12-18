@@ -1,0 +1,417 @@
+"""
+Rapport Google Ads pour un client, mis a jour tout seul (demande de Jonathan du 18/12/2026 : « un rapport mis a jour automatiquement a partir
+d'aujourd'hui pour que l'entreprise comprenne la campagne Google Ads », 1er client : French Habitat).
+
+Un client = une entree de RAPPORTS (compte Google Ads, campagne suivie, date de depart, couleurs, journal de ce qui a ete fait).
+- /rapport-ads/<cle>/<jeton> : page publique sans mot de passe, par lien secret (jeton derive de SECRET_KEY et de la cle), noindex ;
+- /rapport-ads/<cle> : la meme page pour Jonathan connecte, avec le lien a partager, les erreurs de lecture et le classement des conversions.
+
+Lecture EN LECTURE SEULE (requetes GAQL « SELECT » uniquement) avec la connexion Google Ads de la plateforme (models.ParametreGoogleAds,
+compte gestionnaire 669-130-6801). Chaque partie est lue a part : une erreur sur l'une (villes, part de visibilite…) n'empeche pas les autres.
+Les chiffres sont gardes en base (RapportAdsCache) et relus au plus toutes les DUREE_CACHE ; une lecture ratee garde les anciens chiffres.
+"""
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import threading
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import Column, DateTime, Integer, String, Text
+from sqlalchemy.orm import Session
+
+from . import google_ads_keywords, models, suivi_ads
+from .database import Base, obtenir_session
+
+RAPPORTS = {
+    "french-habitat": {
+        "nom": "French Habitat", "metier": "traitement de l'humidité", "compte": "2605387280", "campagne": 23843325733,
+        "depart": "2026-12-18",                 # jour des reglages : les chiffres du rapport partent de ce jour
+        "conversions_avant_fiables": False,     # avant le depart, les demandes du formulaire n'etaient pas comptees (faute dans la page merci)
+        "logo": "https://www.french-habitat.fr/wp-content/uploads/2025/10/cropped-Logo-French-Habitat.png",   # logo de l'en-tete du site (fond sombre)
+        "site": "https://www.french-habitat.fr/",
+        "couleurs": {"fonce": "#1B3760", "nuit": "#191B32", "vert": "#93BA39", "vert_fonce": "#5E7F1F", "fond": "#F7F9FC", "bord": "#E5E9F0"},
+        # classement force d'une action de conversion (nom exact -> « demande », « appel » ou « autre ») ; sinon par categorie et par nom
+        "actions": {},
+        "journal": [
+            {"date": "2026-12-18", "titre": "Les demandes sont de nouveau comptées",
+             "texte": "Les demandes de diagnostic envoyées par le formulaire du site n'arrivaient plus jusqu'à Google Ads, à cause d'une faute de frappe "
+                      "dans le code de la page de remerciement. C'est corrigé et testé : chaque demande venue d'une annonce est maintenant comptée."},
+            {"date": "2026-12-18", "titre": "Le budget va aux bonnes recherches",
+             "texte": "Google règle désormais les enchères pour amener le plus de visites possible, avec un plafond de 4 € par clic. "
+                      "24 mots clés qui attiraient surtout des bricoleurs (« comment enlever la moisissure », « vinaigre »…) ou des villes hors zone "
+                      "sont en pause, et 33 types de recherches inutiles sont exclus."},
+            {"date": "2026-12-18", "titre": "La bonne zone et les bons horaires",
+             "texte": "Le Luxembourg, l'Allemagne et la Belgique sont exclus. Le bouton « Appeler » de l'annonce ne s'affiche que quand quelqu'un peut "
+                      "décrocher : du lundi au vendredi, de 9 h à 12 h et de 14 h à 17 h 30."},
+            {"date": "2026-12-18", "titre": "Des annonces et une page d'arrivée plus justes",
+             "texte": "Les annonces, leurs liens et la page « Diagnostic humidité gratuit » disent la même chose que le site : plus de 150 avis Google "
+                      "à 4,9/5, entreprise RGE Qualibat, intervention en Moselle et en Meurthe-et-Moselle, garantie décennale possible selon les travaux."},
+        ],
+        "prochaine_etape": "Après 3 à 4 semaines de demandes bien comptées (vers la mi-janvier), Google aura assez d'exemples pour viser directement "
+                           "les personnes les plus susceptibles de demander un diagnostic, plutôt que de chercher seulement des clics.",
+    },
+}
+DUREE_CACHE = timedelta(hours=3)                # Google Ads met a jour ses chiffres plusieurs fois par jour
+DELAI_APRES_ERREUR = timedelta(minutes=20)
+JOURS_AVANT = 28                                # periode de comparaison juste avant le depart
+NB_RECHERCHES, NB_VILLES = 15, 10
+FUSEAU = ZoneInfo("Europe/Paris")
+ENTETES = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+JOURS_SEMAINE = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+
+CATEGORIES_DEMANDE = {"SUBMIT_LEAD_FORM", "REQUEST_QUOTE", "CONTACT", "BOOK_APPOINTMENT", "QUALIFIED_LEAD", "CONVERTED_LEAD", "IMPORTED_LEAD", "SIGNUP"}
+CATEGORIES_APPEL = {"PHONE_CALL_LEAD"}
+
+REQUETE_CAMPAGNE = """
+SELECT campaign.id, campaign.name, campaign.status, campaign.bidding_strategy_type, campaign_budget.amount_micros
+FROM campaign WHERE campaign.status != 'REMOVED'{filtre}
+"""
+REQUETE_JOURS = """
+SELECT segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros
+FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}'{filtre}
+"""
+REQUETE_APPELS = """
+SELECT segments.date, metrics.phone_calls
+FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}'{filtre}
+"""
+REQUETE_CONVERSIONS = """
+SELECT segments.date, segments.conversion_action_name, segments.conversion_action_category, metrics.all_conversions
+FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.all_conversions > 0{filtre}
+"""
+REQUETE_RECHERCHES = """
+SELECT search_term_view.search_term, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.all_conversions
+FROM search_term_view WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.impressions > 0{filtre}
+"""
+REQUETE_PART = """
+SELECT metrics.search_impression_share, metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share
+FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}'{filtre}
+"""
+REQUETE_VILLES = """
+SELECT segments.geo_target_city, metrics.impressions, metrics.clicks, metrics.cost_micros
+FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.impressions > 0{filtre}
+"""
+
+routeur = APIRouter()
+_templates = Jinja2Templates(directory=os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates"))
+_verrou = threading.Lock()
+
+
+class RapportAdsCache(Base):
+    """Derniers chiffres lus pour un rapport (une ligne par client)."""
+
+    __tablename__ = "rapport_ads_cache"
+
+    id = Column(Integer, primary_key=True)
+    rapport = Column(String, index=True, unique=True)
+    donnees_json = Column(Text, default="")
+    erreur = Column(Text, default="")
+    maj_le = Column(DateTime, nullable=True)                   # derniere lecture reussie
+    essai_le = Column(DateTime, nullable=True)                 # derniere tentative
+
+
+# ---------- acces
+
+def jeton(cle: str) -> str:
+    return hmac.new(os.getenv("SECRET_KEY", "").encode(), f"rapport-ads-{cle}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def _jeton_valide(cle: str, valeur: str) -> bool:
+    return cle in RAPPORTS and bool(os.getenv("SECRET_KEY")) and hmac.compare_digest((valeur or "").encode(), jeton(cle).encode())
+
+
+def _introuvable():
+    return HTMLResponse("Page introuvable.", status_code=404, headers=ENTETES)
+
+
+# ---------- lecture
+
+def _micros(valeur) -> float:
+    return (valeur or 0) / 1_000_000
+
+
+def classer_action(rapport: dict, nom: str, categorie: str) -> str:
+    """« demande » (formulaire, devis…), « appel » ou « autre » (pages vues, clics…), d'apres la configuration, la categorie puis le nom."""
+    force = (rapport.get("actions") or {}).get(nom)
+    if force:
+        return force
+    if categorie in CATEGORIES_APPEL or re.search(r"appel|call|t[ée]l[ée]phone", nom or "", re.I):
+        return "appel"
+    if categorie in CATEGORIES_DEMANDE or re.search(r"formulaire|form|diagnostic|devis|contact|demande|lead|merci", nom or "", re.I):
+        return "demande"
+    return "autre"
+
+
+def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=None) -> dict:
+    """Lit le compte : jours (depuis JOURS_AVANT jours avant le depart), demandes et appels par jour, recherches, villes, part de visibilite.
+    `executer(requete)` renvoie les lignes d'une requete GAQL : par defaut la vraie API (lecture seule) ; injecte dans les tests."""
+    aujourd_hui = aujourd_hui or datetime.now(FUSEAU).date()
+    depart = date.fromisoformat(rapport["depart"])
+    debut = depart - timedelta(days=JOURS_AVANT)
+    if executer is None:
+        if not parametre_ads or not parametre_ads.refresh_token or not parametre_ads.developer_token:
+            raise RuntimeError("La connexion Google Ads de la plateforme n'est pas faite (page Suivi Google Ads).")
+        compte = suivi_ads.normaliser_id(rapport["compte"])
+        service = google_ads_keywords.construire_client(parametre_ads).get_service("GoogleAdsService")
+        executer = lambda requete: list(service.search(customer_id=compte, query=requete))
+    filtre = f" AND campaign.id = {int(rapport['campagne'])}" if rapport.get("campagne") else ""
+    plage = {"du": debut.isoformat(), "au": aujourd_hui.isoformat(), "filtre": filtre}
+    depuis = {"du": depart.isoformat(), "au": aujourd_hui.isoformat(), "filtre": filtre}
+    erreurs = {}
+
+    campagnes = []
+    for l in executer(REQUETE_CAMPAGNE.format(filtre=filtre)):
+        campagnes.append({"nom": l.campaign.name, "statut": l.campaign.status.name, "budget_jour": round(_micros(l.campaign_budget.amount_micros), 2),
+                          "encheres": l.campaign.bidding_strategy_type.name})
+
+    jours = {}
+    def jour(d):
+        return jours.setdefault(d, {"date": d, "affichages": 0, "clics": 0, "cout": 0.0, "demandes": 0.0, "appels_conv": 0.0, "appels": 0})
+    for l in executer(REQUETE_JOURS.format(**plage)):
+        j = jour(l.segments.date)
+        j["affichages"] += int(l.metrics.impressions); j["clics"] += int(l.metrics.clicks); j["cout"] += _micros(l.metrics.cost_micros)
+
+    def partie(nom, fonction):
+        try:
+            return fonction()
+        except Exception as erreur:                            # noqa: BLE001 - une partie en panne n'empeche pas les autres
+            erreurs[nom] = str(erreur)[:400]
+            return None
+
+    def appels():
+        for l in executer(REQUETE_APPELS.format(**plage)):
+            jour(l.segments.date)["appels"] += int(l.metrics.phone_calls)
+    partie("appels", appels)
+
+    actions = {}
+    def conversions():
+        for l in executer(REQUETE_CONVERSIONS.format(**plage)):
+            nom, categorie = l.segments.conversion_action_name or "(sans nom)", l.segments.conversion_action_category.name
+            genre = classer_action(rapport, nom, categorie)
+            a = actions.setdefault(nom, {"nom": nom, "categorie": categorie, "genre": genre, "total": 0.0})
+            n = float(l.metrics.all_conversions)
+            a["total"] += n
+            if genre == "demande":
+                jour(l.segments.date)["demandes"] += n
+            elif genre == "appel":
+                jour(l.segments.date)["appels_conv"] += n
+    partie("conversions", conversions)
+
+    def recherches():
+        cumul = {}
+        for l in executer(REQUETE_RECHERCHES.format(**depuis)):
+            r = cumul.setdefault(l.search_term_view.search_term, {"recherche": l.search_term_view.search_term, "affichages": 0, "clics": 0, "cout": 0.0, "demandes": 0.0})
+            r["affichages"] += int(l.metrics.impressions); r["clics"] += int(l.metrics.clicks)
+            r["cout"] += _micros(l.metrics.cost_micros); r["demandes"] += float(l.metrics.all_conversions)
+        return sorted(cumul.values(), key=lambda r: (-r["clics"], -r["affichages"], r["recherche"]))[:60]
+    liste_recherches = partie("recherches", recherches) or []
+
+    def part():
+        lignes = executer(REQUETE_PART.format(**depuis))
+        if not lignes:
+            return {}
+        m = lignes[0].metrics
+        return {"visibilite": float(m.search_impression_share or 0), "perdue_budget": float(m.search_budget_lost_impression_share or 0),
+                "perdue_classement": float(m.search_rank_lost_impression_share or 0)}
+    part_visibilite = partie("part", part) or {}
+
+    def villes():
+        cumul = {}
+        for l in executer(REQUETE_VILLES.format(**depuis)):
+            ressource = l.segments.geo_target_city
+            if not ressource:
+                continue
+            v = cumul.setdefault(ressource, [0, 0, 0.0])
+            v[0] += int(l.metrics.impressions); v[1] += int(l.metrics.clicks); v[2] += _micros(l.metrics.cost_micros)
+        noms = suivi_ads._noms_par_lots(executer, set(cumul)) if cumul else {}
+        lignes = [{"ville": ((noms.get(r) or {}).get("nom") or r).split(",")[0], "affichages": v[0], "clics": v[1], "cout": round(v[2], 2)} for r, v in cumul.items()]
+        return sorted(lignes, key=lambda x: (-x["clics"], -x["affichages"]))[:30]
+    liste_villes = partie("villes", villes) or []
+
+    for j in jours.values():
+        j["cout"] = round(j["cout"], 2)
+    return {"maj": datetime.utcnow().isoformat(timespec="seconds"), "aujourd_hui": aujourd_hui.isoformat(), "campagnes": campagnes,
+            "jours": sorted(jours.values(), key=lambda j: j["date"]), "actions": sorted(actions.values(), key=lambda a: -a["total"]),
+            "recherches": liste_recherches, "villes": liste_villes, "part": part_visibilite, "erreurs": erreurs}
+
+
+# ---------- cache
+
+def _ligne(db: Session, cle: str, creer: bool = False):
+    ligne = db.query(RapportAdsCache).filter(RapportAdsCache.rapport == cle).first()
+    if not ligne and creer:
+        ligne = RapportAdsCache(rapport=cle)
+    return ligne
+
+
+def donnees(db: Session, cle: str, forcer: bool = False, executer=None) -> tuple:
+    """(chiffres gardes ou relus, erreur de la derniere lecture). Relit si les chiffres ont plus de DUREE_CACHE (20 min apres une erreur)."""
+    ligne = _ligne(db, cle)
+    attente = DELAI_APRES_ERREUR if ligne and ligne.erreur else DUREE_CACHE
+    if forcer or not ligne or not ligne.essai_le or datetime.utcnow() - ligne.essai_le >= attente:
+        with _verrou:
+            ligne = _ligne(db, cle, creer=True)
+            ligne.essai_le = datetime.utcnow()
+            try:
+                parametre = None if executer else db.query(models.ParametreGoogleAds).first()
+                ligne.donnees_json = json.dumps(lire(RAPPORTS[cle], parametre, executer=executer), ensure_ascii=False)
+                ligne.maj_le, ligne.erreur = datetime.utcnow(), ""
+            except Exception as erreur:                        # noqa: BLE001 - affichee a Jonathan seulement ; les anciens chiffres restent
+                ligne.erreur = str(erreur)[:500]
+            db.add(ligne)
+            db.commit()
+    return (json.loads(ligne.donnees_json) if ligne.donnees_json else {}), ligne.erreur or ""
+
+
+# ---------- mise en forme
+
+def _jour_long(d: date) -> str:
+    return f"{d.day if d.day > 1 else '1er'} {MOIS[d.month - 1]} {d.year}"
+
+
+def _jour_court(d: date) -> str:
+    return f"{d.day if d.day > 1 else '1er'} {MOIS[d.month - 1]}"
+
+
+def euros(valeur, decimales: int = 0) -> str:
+    texte = f"{valeur:,.{decimales}f}".replace(",", " ").replace(".", ",")
+    return f"{texte} €"
+
+
+def nombre(valeur) -> str:
+    return f"{round(valeur):,}".replace(",", " ")
+
+
+def _total(jours: list) -> dict:
+    t = {"affichages": sum(j["affichages"] for j in jours), "clics": sum(j["clics"] for j in jours), "cout": sum(j["cout"] for j in jours),
+         "formulaires": sum(j["demandes"] for j in jours), "appels": sum(max(j["appels"], j["appels_conv"]) for j in jours), "nb_jours": len(jours)}
+    t["demandes"] = t["formulaires"] + t["appels"]
+    t["cpc"] = t["cout"] / t["clics"] if t["clics"] else None
+    t["cout_demande"] = t["cout"] / t["demandes"] if t["demandes"] else None
+    t["taux_clic"] = t["clics"] / t["affichages"] if t["affichages"] else None
+    t["taux_demande"] = t["demandes"] / t["clics"] if t["clics"] else None
+    return t
+
+
+def _semaines(jours: list) -> list:
+    semaines = {}
+    for j in jours:
+        d = date.fromisoformat(j["date"])
+        lundi = d - timedelta(days=d.weekday())
+        semaines.setdefault(lundi, []).append(j)
+    resultat = []
+    for lundi, liste in sorted(semaines.items()):
+        premier, dernier = date.fromisoformat(liste[0]["date"]), date.fromisoformat(liste[-1]["date"])
+        libelle = f"du {_jour_court(premier)} au {_jour_court(dernier)}" if premier != dernier else f"le {_jour_court(premier)}"
+        resultat.append(dict(_total(liste), libelle=libelle))
+    return resultat
+
+
+def vue(rapport: dict, d: dict) -> dict:
+    """Tout ce que la page affiche, calcule a partir des chiffres gardes."""
+    depart = date.fromisoformat(rapport["depart"])
+    aujourd_hui = date.fromisoformat(d.get("aujourd_hui") or datetime.now(FUSEAU).date().isoformat())
+    tous = d.get("jours") or []
+    jours_par_date = {j["date"]: j for j in tous}
+    vide = {"affichages": 0, "clics": 0, "cout": 0.0, "demandes": 0.0, "appels_conv": 0.0, "appels": 0}
+    depuis, cur = [], depart
+    while cur <= aujourd_hui:
+        depuis.append({**vide, **jours_par_date.get(cur.isoformat(), {}), "date": cur.isoformat()})
+        cur += timedelta(days=1)
+    avant = [j for j in tous if j["date"] < depart.isoformat()]
+    t, ta = _total(depuis), _total(avant)
+    nb = len(depuis)
+
+    if t["clics"] == 0 and t["affichages"] == 0:
+        en_clair = (f"Les réglages ont été faits le {_jour_long(depart)}. Les premiers chiffres apparaissent ici dans les heures qui suivent : "
+                    "Google les met à jour plusieurs fois par jour.")
+    else:
+        morceaux = [f"Depuis le {_jour_long(depart)} ({nb} jour{'s' if nb > 1 else ''}), la campagne a coûté {euros(t['cout'])}.",
+                    f"L'annonce a été vue {nombre(t['affichages'])} fois sur Google et {nombre(t['clics'])} personne{'s ont' if t['clics'] > 1 else ' a'} cliqué pour venir sur le site."]
+        if t["demandes"]:
+            detail = []
+            if t["formulaires"]:
+                detail.append(f"{nombre(t['formulaires'])} par le formulaire")
+            if t["appels"]:
+                detail.append(f"{nombre(t['appels'])} par téléphone")
+            morceaux.append(f"Cela a donné {nombre(t['demandes'])} demande{'s' if t['demandes'] >= 2 else ''} ({' et '.join(detail)}), "
+                            f"soit environ {euros(t['cout_demande'])} par demande.")
+        else:
+            morceaux.append("Aucune demande n'a encore été comptée : c'est normal les premiers jours, il faut en général 2 à 3 semaines pour juger.")
+        if nb < 14:
+            morceaux.append("Ces premiers chiffres bougent encore beaucoup d'un jour à l'autre : il vaut mieux juger sur plusieurs semaines.")
+        en_clair = " ".join(morceaux)
+
+    avant_apres = None
+    if ta["nb_jours"]:
+        n_avant, n_depuis = ta["nb_jours"], max(nb, 1)
+        avant_apres = {
+            "nb_avant": n_avant, "du_avant": _jour_court(date.fromisoformat(avant[0]["date"])), "au_avant": _jour_court(date.fromisoformat(avant[-1]["date"])),
+            "lignes": [
+                {"libelle": "Clics par jour", "avant": f"{ta['clics'] / n_avant:.1f}".replace(".", ","), "depuis": f"{t['clics'] / n_depuis:.1f}".replace(".", ",") if t["clics"] else "—"},
+                {"libelle": "Budget dépensé par jour", "avant": euros(ta["cout"] / n_avant), "depuis": euros(t["cout"] / n_depuis) if t["cout"] else "—"},
+                {"libelle": "Prix moyen d'un clic", "avant": euros(ta["cpc"], 2) if ta["cpc"] else "—", "depuis": euros(t["cpc"], 2) if t["cpc"] else "—"},
+                {"libelle": "Demandes comptées", "avant": nombre(ta["demandes"]) if rapport.get("conversions_avant_fiables", True) else "non comptées",
+                 "depuis": nombre(t["demandes"])},
+            ],
+        }
+
+    max_clics = max([j["clics"] for j in depuis] + [1])
+    barres = [{"jour": f"{JOURS_SEMAINE[date.fromisoformat(j['date']).weekday()]} {date.fromisoformat(j['date']).day}", "clics": j["clics"],
+               "demandes": round(j["demandes"] + max(j["appels"], j["appels_conv"])), "hauteur": round(100 * j["clics"] / max_clics),
+               "aujourd_hui": j["date"] == aujourd_hui.isoformat()} for j in depuis[-42:]]
+
+    part = d.get("part") or {}
+    visibilite = None
+    if part.get("visibilite"):
+        visibilite = {"vue": round(100 * part["visibilite"]), "budget": round(100 * part.get("perdue_budget", 0)), "classement": round(100 * part.get("perdue_classement", 0))}
+
+    campagne = (d.get("campagnes") or [{}])[0]
+    return {
+        "depart": _jour_long(depart), "nb_jours": nb, "t": t, "en_clair": en_clair, "avant_apres": avant_apres, "barres": barres,
+        "semaines": list(reversed(_semaines(depuis))), "recherches": [r for r in d.get("recherches") or [] if r["clics"] > 0][:NB_RECHERCHES],
+        "villes": [v for v in d.get("villes") or [] if v["clics"] > 0][:NB_VILLES], "visibilite": visibilite,
+        "budget_jour": campagne.get("budget_jour"), "actif": campagne.get("statut") == "ENABLED", "actions": d.get("actions") or [],
+        "erreurs": d.get("erreurs") or {},
+    }
+
+
+def _date_heure(iso: str) -> str:
+    if not iso:
+        return ""
+    local = datetime.fromisoformat(iso).replace(tzinfo=ZoneInfo("UTC")).astimezone(FUSEAU)
+    return f"{_jour_long(local.date())} à {local.hour} h {local.minute:02d}"
+
+
+def _page(request: Request, db: Session, cle: str, admin: bool):
+    rapport = RAPPORTS[cle]
+    d, erreur = donnees(db, cle)
+    lien = str(request.url_for("rapport_ads_public", cle=cle, valeur=jeton(cle))) if admin else ""
+    journal = [dict(e, date=_jour_long(date.fromisoformat(e["date"]))) for e in sorted(rapport.get("journal") or [], key=lambda e: e["date"], reverse=True)]
+    return _templates.TemplateResponse(request, "rapport_ads.html", {
+        "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d else None, "maj": _date_heure(d.get("maj", "")), "journal": journal,
+        "admin": admin, "lien": lien, "erreur": erreur if admin else "", "euros": euros, "nombre": nombre,
+    }, headers=ENTETES)
+
+
+@routeur.get("/rapport-ads/{cle}/{valeur}", response_class=HTMLResponse, name="rapport_ads_public")
+def page_publique(cle: str, valeur: str, request: Request, db: Session = Depends(obtenir_session)):
+    return _page(request, db, cle, admin=False) if _jeton_valide(cle, valeur) else _introuvable()
+
+
+@routeur.get("/rapport-ads/{cle}", response_class=HTMLResponse)
+def page_admin(cle: str, request: Request, db: Session = Depends(obtenir_session)):
+    if not request.session.get("user_id"):
+        return RedirectResponse("/connexion")
+    if cle not in RAPPORTS:
+        return _introuvable()
+    if request.query_params.get("relire") == "1":
+        donnees(db, cle, forcer=True)
+    return _page(request, db, cle, admin=True)

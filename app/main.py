@@ -160,6 +160,7 @@ from . import (
     jsonld_agences,
     audit_photos,
     telechargement_photos,
+    rapport_ads,
     rapport_pdf,
     recap_mensuel,
     search_console,
@@ -570,6 +571,7 @@ app.mount("/static", StaticFiles(directory=os.path.join(DOSSIER_APP, "static")),
 app.include_router(suivi_assorh.routeur)          # journal de bord AssoRH pour Franck (page /assorh/<jeton>, API /api/assorh/...)
 app.include_router(stats_salveo.routeur)          # statistiques Search Console de Salvéo (/salveo/<jeton>, /stats-salveo)
 app.include_router(suivi_site.routeur)            # suivi du site d'un client, générique (Jaëvi : /suivi/jaevi/<jeton>, /suivi-site/jaevi)
+app.include_router(rapport_ads.routeur)           # rapport Google Ads d'un client, mis à jour tout seul (French Habitat : /rapport-ads/french-habitat/<jeton>)
 app.include_router(maquettes.routeur)             # maquettes de sites clients, aperçu public non indexé (/maquettes/<nom>/)
 app.include_router(outil_avis_public.routeur)     # QR code d'avis Google pour l'outil gratuit de jonathanhauet.com (/api/avis-google/...)
 app.include_router(outils_gratuits_public.routeur)  # 3 outils gratuits de jonathanhauet.com : site lisible, recherches Google, réponse de l'IA (/api/outils/...)
