@@ -472,6 +472,11 @@ def _date_heure(iso: str) -> str:
     return f"{_jour_long(local.date())} à {local.hour} h {local.minute:02d}"
 
 
+def _avant_depart(rapport: dict) -> bool:
+    """Campagne pas encore lancee : la page annonce la date de depart (le compte peut encore etre illisible, ex. desactive)."""
+    return datetime.now(FUSEAU).date() < date.fromisoformat(rapport["depart"])
+
+
 def _page(request: Request, db: Session, cle: str, admin: bool):
     rapport = RAPPORTS[cle]
     d, erreur = donnees(db, cle)
@@ -480,7 +485,7 @@ def _page(request: Request, db: Session, cle: str, admin: bool):
     lies = [{"nom": RAPPORTS[k]["nom"], "lien": str(request.url_for("rapport_ads_public", cle=k, valeur=jeton(k)))}
             for k in rapport.get("lies") or [] if k in RAPPORTS]
     return _templates.TemplateResponse(request, "rapport_ads.html", {
-        "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d else None, "maj": _date_heure(d.get("maj", "")), "journal": journal, "lies": lies,
+        "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d or _avant_depart(rapport) else None, "maj": _date_heure(d.get("maj", "")), "journal": journal, "lies": lies,
         "admin": admin, "lien": lien, "erreur": erreur if admin else "", "euros": euros, "nombre": nombre,
     }, headers=ENTETES)
 
