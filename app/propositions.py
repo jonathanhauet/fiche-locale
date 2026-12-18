@@ -5,7 +5,8 @@ réagit partie par partie : « c'est bon pour moi », une remarque, les informat
 validation finale. Chaque réaction arrive à Jonathan en alerte ntfy et par e-mail ; il répond depuis
 /propositions et sa réponse s'affiche sous la partie concernée, sur la page du client.
 
-Les pages sont des fichiers HTML autonomes dans app/propositions/<slug>.html. Le slug contient une partie
+Les pages sont des fichiers HTML autonomes dans app/propositions/<slug>.html, leurs images dans app/propositions/<slug>/
+(servies sous /proposition/<slug>/<fichier>). Le slug contient une partie
 aléatoire : c'est lui qui protège le lien.
 """
 import html
@@ -16,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
@@ -28,6 +29,8 @@ journal = logging.getLogger("propositions")
 DOSSIER = Path(__file__).parent / "propositions"
 SLUG_VALIDE = re.compile(r"^[a-z0-9-]{20,80}$")
 SECTION_VALIDE = re.compile(r"^[a-z0-9-]{1,60}$")
+FICHIER_VALIDE = re.compile(r"^[a-z0-9_-]{1,60}\.(jpg|png|webp)$")
+TYPES_IMAGES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
 AVIS = {"ok": "C'est bon pour moi", "remarque": "Remarque", "infos": "Informations", "valide": "Proposition validée"}
 AVIS_AVEC_TEXTE = {"remarque", "infos"}
 MAX_TEXTE = 4000
@@ -115,6 +118,15 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte) ->
         if not fichier:
             return Response("Proposition introuvable", status_code=404, headers=ENTETES)
         return HTMLResponse(fichier.read_text(encoding="utf-8"), headers=ENTETES)
+
+    @routeur.get("/proposition/{slug}/{nom_fichier}", include_in_schema=False)
+    def image_client(slug: str, nom_fichier: str):
+        """Images de la proposition (visuels, simulations), rangées dans app/propositions/<slug>/."""
+        chemin = DOSSIER / slug / nom_fichier
+        if not fichier_proposition(slug) or not FICHIER_VALIDE.match(nom_fichier) or not chemin.is_file():
+            return Response("Fichier introuvable", status_code=404, headers=ENTETES)
+        type_mime = TYPES_IMAGES[nom_fichier.rsplit(".", 1)[1]]
+        return FileResponse(chemin, media_type=type_mime, headers={**ENTETES, "Cache-Control": "public, max-age=3600"})
 
     @routeur.get("/api/proposition/{slug}/remarques", include_in_schema=False)
     def lire(slug: str, db: Session = Depends(obtenir_session)):

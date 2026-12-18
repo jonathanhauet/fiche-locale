@@ -108,13 +108,26 @@ mark{background:#FEF3C7;color:#7C2D12;padding:0 3px;border-radius:4px}
 .piege{position:absolute;left:-5000px}
 @media (max-width:560px){.chiffres{grid-template-columns:1fr 1fr}.etapes{grid-template-columns:1fr}section{padding:20px 16px 16px}.lot{flex-direction:column;align-items:flex-start}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.visuel{display:block;width:100%;height:auto}
+.simu{display:flex;gap:10px;align-items:flex-start;background:#FEF3C7;color:#78350F;border-radius:12px;padding:11px 13px;font-size:14px;margin:0 0 12px}
+.duo{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start;margin-bottom:12px}
+.duo figure{margin:0}
+.duo img{width:100%;height:auto;border-radius:12px;border:1px solid var(--trait);display:block}
+.duo figcaption{font-size:13px;color:var(--gris);margin-top:5px;text-align:center}
+.repris{border:1px solid var(--trait);border-radius:14px;padding:4px 14px;margin-bottom:14px;background:#FAFBFD}
+.repris div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--trait);font-size:15px}
+.repris div:last-child{border-bottom:0}
+.repris span{color:var(--gris)}
+.repris b{text-align:right}
+.note{background:var(--bleu-clair);color:var(--nuit);border-radius:12px;padding:11px 13px;font-size:14.5px;margin:0 0 12px}
+@media (max-width:560px){.duo{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <header class="haut"><div class="in">
   <span class="etiq">Proposition · Janvier 2027</span>
   <h1>Un concours pour faire grandir Facebook et Instagram</h1>
-  <p>Voici, étape par étape, ce qui va se passer. Prenez le temps de lire : sous chaque partie, dites-moi si c'est bon pour vous ou écrivez votre remarque. Je la reçois tout de suite sur mon téléphone.</p>
+  <p>Salut Greg ! Voici, étape par étape, ce qui va se passer. Prends le temps de lire : sous chaque partie, dis-moi si c'est bon pour toi ou écris ta remarque. Je la reçois tout de suite sur mon téléphone.</p>
   <div class="de">Préparé pour Nico Serrurerie par Jonathan Hauët</div>
 </div></header>
 
@@ -127,21 +140,22 @@ mark{background:#FEF3C7;color:#7C2D12;padding:0 3px;border-radius:4px}
   </div>
 
   <div class="mode">
-    <strong>Comment répondre ?</strong> Sous chaque partie : « 👍 C'est bon pour moi » ou « ✏️ J'ai une remarque ». Mes réponses apparaissent au même endroit : revenez sur cette page quand vous voulez.
-    <label>Votre prénom : <input id="nom" maxlength="60" autocomplete="given-name"></label>
+    <strong>Comment répondre ?</strong> Sous chaque partie : « 👍 C'est bon pour moi » ou « ✏️ J'ai une remarque ». Mes réponses apparaissent au même endroit : reviens sur cette page quand tu veux.
+    <label>Ton prénom : <input id="nom" maxlength="60" autocomplete="given-name"></label>
   </div>
 
   <section id="principe">
     <h2><i>1</i>Le principe</h2>
-    <div class="lot"><div class="ico">🔐</div><div><b>À gagner : un cylindre de sécurité posé chez vous</b><span>Posé gratuitement par vous sur la porte d'entrée du gagnant, déplacement compris.</span></div></div>
+    <div class="lot"><div class="ico">🔐</div><div><b>À gagner : un cylindre de sécurité posé chez le gagnant</b><span>Posé gratuitement par toi sur sa porte d'entrée, déplacement compris.</span></div></div>
     <p><strong>Pour participer, deux gestes seulement :</strong></p>
     <div class="etapes">
-      <div><b>Étape 1</b>S'abonner à votre page Facebook <strong>ou</strong> à votre compte Instagram</div>
+      <div><b>Étape 1</b>S'abonner à ta page Facebook <strong>ou</strong> à ton compte Instagram</div>
       <div><b>Étape 2</b>Écrire le nom de sa commune en commentaire sous la publication du concours</div>
     </div>
+    <p><strong>En plus, facultatif :</strong> identifier en commentaire un proche du coin à qui ça pourrait servir. Ça ne donne pas de chance en plus (voir la partie 2).</p>
     <ul class="points">
       <li>Gratuit, sans achat, 18 ans et plus.</li>
-      <li>Réservé aux habitants de vos communes d'intervention dans le Hainaut.</li>
+      <li>Réservé aux habitants de tes communes d'intervention.</li>
       <li>Une seule participation par personne, même si elle commente sur les deux réseaux.</li>
       <li>Si le gagnant est locataire, il demande l'accord de son propriétaire avant la pose.</li>
     </ul>
@@ -151,10 +165,11 @@ mark{background:#FEF3C7;color:#7C2D12;padding:0 3px;border-radius:4px}
   <section id="pourquoi">
     <h2><i>2</i>Pourquoi ce concours marche</h2>
     <ul class="points">
-      <li><strong>Le lot n'intéresse que les gens de chez vous.</strong> Les « chasseurs de concours » qui jouent partout n'ont rien à faire d'une pose dans le Hainaut : vous gagnez de vrais abonnés de votre zone, de futurs clients.</li>
-      <li><strong>La commune en commentaire</strong> permet de vérifier que la personne est dans votre zone, et les commentaires font monter la publication : Facebook et Instagram la montrent à plus de monde.</li>
+      <li><strong>Le lot n'intéresse que les gens de chez toi.</strong> Les « chasseurs de concours » qui jouent partout n'ont rien à faire d'une pose dans le Hainaut : tu gagnes de vrais abonnés de ta zone, de futurs clients.</li>
+      <li><strong>La commune en commentaire</strong> permet de vérifier que la personne est dans ta zone, et les commentaires font monter la publication : Facebook et Instagram la montrent à plus de monde.</li>
+      <li><strong>Identifier un proche, c'est bon pour la portée :</strong> chaque personne identifiée reçoit une notification, vient voir la publication et souvent participe à son tour. Ses amis sont en général du coin, donc dans ta zone.</li>
+      <li><strong>Mais ça doit rester facultatif et sans chance en plus.</strong> Les règles de Facebook et d'Instagram interdisent « identifie 3 amis pour participer » ou « partage pour une chance en plus » : la publication peut être retirée et la page pénalisée. Une simple invitation, sans récompense, est permise.</li>
       <li><strong>Janvier plutôt qu'avant Noël :</strong> la publicité coûte nettement moins cher après les fêtes, et c'est la saison où les gens pensent aux cambriolages.</li>
-      <li><strong>On ne demande ni de partager ni d'identifier des amis :</strong> Facebook et Instagram l'interdisent pour les concours, la publication pourrait être retirée.</li>
     </ul>
     <div class="retour" data-section="pourquoi"></div>
   </section>
@@ -162,13 +177,13 @@ mark{background:#FEF3C7;color:#7C2D12;padding:0 3px;border-radius:4px}
   <section id="calendrier">
     <h2><i>3</i>Le calendrier</h2>
     <ol class="frise">
-      <li><b>D'ici au 30 décembre</b><span>Vous relisez cette page, vous me donnez les informations de la partie 7, une photo et une petite vidéo.</span></li>
+      <li><b>D'ici au 30 décembre</b><span>Tu relis cette page, tu me donnes les informations de la partie 7 et ta photo avec le cylindre.</span></li>
       <li class="fort"><b>Lundi 4 janvier : lancement</b><span>Publication du concours sur Facebook et Instagram, la publicité démarre. Story le même jour.</span></li>
       <li><b>Mardi 12 janvier</b><span>Deuxième story pour rappeler le concours.</span></li>
       <li><b>Vendredi 15 janvier</b><span>Relance : « Plus que 3 jours ».</span></li>
       <li><b>Dimanche 17 janvier, 23 h 59</b><span>Fin des participations.</span></li>
-      <li class="fort"><b>Lundi 18 janvier : tirage au sort</b><span>Tirage filmé, annonce du gagnant le jour même (prénom, initiale et commune).</span></li>
-      <li><b>Avant le 28 février</b><span>Vous posez le cylindre chez le gagnant et vous filmez la pose (sans montrer la rue ni le numéro de la maison).</span></li>
+      <li class="fort"><b>Lundi 18 janvier : tirage au sort</b><span>Tirage au hasard parmi les participations valables, annonce du gagnant le jour même (prénom, initiale et commune). Pas de vidéo.</span></li>
+      <li><b>Avant le 28 février</b><span>Tu poses le cylindre chez le gagnant et tu prends une courte vidéo de la pose : tes mains et la porte suffisent, pas besoin d'apparaître (et sans la rue ni le numéro de la maison).</span></li>
       <li class="fort"><b>Après la pose</b><span>On publie la vidéo : c'est la preuve que le concours était réel, et c'est elle qui garde les nouveaux abonnés.</span></li>
     </ol>
     <div class="retour" data-section="calendrier"></div>
@@ -176,18 +191,19 @@ mark{background:#FEF3C7;color:#7C2D12;padding:0 3px;border-radius:4px}
 
   <section id="budget">
     <h2><i>4</i>Le budget de 200 €</h2>
-    <div class="barre"><div class="a">160 €</div><div class="b">40 €</div></div>
+    <div class="barre"><div class="a" style="flex:185">185 €</div><div class="b" style="flex:15;font-size:13px">15 €</div></div>
     <div class="leg">
-      <div><span style="background:#1A73E8"></span><strong>160 € pour faire voir le concours</strong> pendant 2 semaines (environ 11 € par jour), sur Facebook et Instagram, aux habitants de vos communes et des alentours (25 à 65 ans).</div>
-      <div><span style="background:#0E1A2B"></span><strong>40 € pour la vidéo de la pose</strong> chez le gagnant, après le concours.</div>
+      <div><span style="background:#1A73E8"></span><strong>185 € pour faire voir le concours</strong> pendant 2 semaines (environ 13 € par jour), sur Facebook et Instagram, aux habitants de tes communes et des alentours (25 à 65 ans).</div>
+      <div><span style="background:#0E1A2B"></span><strong>10 à 15 € pour la vidéo de la pose</strong> chez le gagnant, quelques jours après le concours.</div>
     </div>
-    <p>Je suis les résultats tous les 2 jours : si un réseau marche mieux que l'autre, j'y mets plus de budget. Personne ne peut garantir un nombre d'abonnés ; je vous fais un bilan à la fin.</p>
+    <p>Je suis les résultats tous les 2 jours : si un réseau marche mieux que l'autre, j'y mets plus de budget. Personne ne peut garantir un nombre d'abonnés ; je te fais un bilan à la fin.</p>
     <div class="retour" data-section="budget"></div>
   </section>
 
   <section id="publications">
     <h2><i>5</i>Ce que les gens verront</h2>
-    <p>Aperçu de la publication du concours (la photo sera la vôtre) :</p>
+    <div class="simu"><span>⚠️</span><span><strong>La photo est une simulation</strong> faite par ordinateur pour te montrer le rendu : ce n'est pas toi. La vraie publication utilisera <strong>ta</strong> photo, prise de la même façon : toi qui tiens le cylindre devant la camionnette, en hauteur.</span></div>
+    <p>Aperçu de la publication du concours, aux couleurs de Nico Serrurerie :</p>
     <div class="post">
       <div class="tete"><div class="av">NS</div><div><strong>Nico Serrurerie</strong><small>Sponsorisé · 🌍</small></div></div>
       <div class="txt">🔐 CONCOURS : on vous offre un cylindre de sécurité, posé chez vous !
@@ -198,22 +214,31 @@ Pour tenter votre chance :
 1️⃣ Abonnez-vous à notre page
 2️⃣ Écrivez votre commune en commentaire
 
-C'est tout. Tirage au sort le lundi 18 janvier.
+Vous connaissez quelqu'un du coin à qui ça servirait ? Identifiez-le en commentaire (facultatif, ça ne donne pas de chance en plus).
 
-📍 Réservé aux habitants de notre zone d'intervention dans le Hainaut. Participation gratuite, sans achat, 18 ans et plus.
+Tirage au sort le lundi 18 janvier.
+
+📍 Réservé aux habitants de notre zone d'intervention. Participation gratuite, sans achat, 18 ans et plus.
 Règlement : [lien]
 Ce concours n'est ni organisé ni parrainé par Facebook ou Instagram.</div>
-      <div class="img"><div class="ph">📷 Ici : votre photo, vous qui tenez le cylindre devant la camionnette</div><em>CONCOURS</em><strong>Un cylindre de sécurité posé chez vous</strong></div>
+      <img class="visuel" src="/proposition/nico-serrurerie-concours-gbi2n8q6toki/post.jpg" width="1080" height="1350" alt="Visuel du concours : un serrurier tient un cylindre de sécurité devant une camionnette Nico Serrurerie (simulation)">
       <div class="act"><span>👍 J'aime</span><span>💬 Commenter</span><span>↗ Partager</span></div>
     </div>
-    <details><summary>Story du 4 et du 12 janvier</summary><div class="corps"><blockquote>Un cylindre de sécurité posé chez vous, offert 🔐
+    <div class="duo">
+      <figure><img src="/proposition/nico-serrurerie-concours-gbi2n8q6toki/story.jpg" width="720" height="1280" alt="Story du concours (simulation)" loading="lazy"><figcaption>La story (4 et 12 janvier)</figcaption></figure>
+      <div>
+        <p><strong>Les couleurs</strong> sont celles de ton logo : rouge, noir et blanc. Ton logo est en haut à droite.</p>
+        <p><strong>Aucun texte sur la photo</strong> : il est dans le bandeau noir, pour que ton visage et le cylindre restent bien visibles.</p>
+      </div>
+    </div>
+    <details><summary>Texte de la story</summary><div class="corps"><blockquote>Un cylindre de sécurité posé chez vous, offert 🔐
 Abonnez-vous + votre commune en commentaire.
 (avec un lien vers la publication du concours)</blockquote></div></details>
     <details><summary>Relance du vendredi 15 janvier</summary><div class="corps"><blockquote>Plus que 3 jours pour gagner votre cylindre de sécurité posé chez vous 🔐 Abonnez-vous et écrivez votre commune sous la publication du concours !</blockquote></div></details>
     <details><summary>Annonce du gagnant, lundi 18 janvier</summary><div class="corps"><blockquote>🎉 Le tirage au sort a eu lieu, félicitations à [Prénom + initiale] de [commune] !
 On vous envoie un message pour fixer la pose.
 Merci à tous pour votre participation. Et pour tous les autres : nos conseils pour sécuriser votre porte arrivent chaque semaine sur cette page.</blockquote></div></details>
-    <details><summary>Vidéo après la pose</summary><div class="corps"><p>Vous filmez 30 à 60 secondes : l'ancien cylindre, le nouveau, la pose, la clé qui tourne. Sans la rue ni le numéro de la maison, et avec l'accord du gagnant s'il apparaît.</p><blockquote>Promis, c'est fait ✅ Le cylindre de sécurité de [Prénom] est posé. Voilà la différence entre un cylindre d'origine et un cylindre de sécurité.</blockquote></div></details>
+    <details><summary>Vidéo après la pose</summary><div class="corps"><p>30 à 60 secondes : l'ancien cylindre, le nouveau, la pose, la clé qui tourne. Tes mains et la porte suffisent. Sans la rue ni le numéro de la maison, et avec l'accord du gagnant s'il apparaît.</p><blockquote>Promis, c'est fait ✅ Le cylindre de sécurité de [Prénom] est posé. Voilà la différence entre un cylindre d'origine et un cylindre de sécurité.</blockquote></div></details>
     <div class="retour" data-section="publications"></div>
   </section>
 
@@ -221,8 +246,8 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
     <h2><i>6</i>Le tirage au sort et les données</h2>
     <ul class="points">
       <li>Le 18 janvier, je relève les commentaires des deux réseaux, un numéro par personne.</li>
-      <li>J'écarte les doublons, les communes hors zone et les personnes qui ne sont pas abonnées.</li>
-      <li>Tirage d'un numéro au hasard, en filmant l'écran.</li>
+      <li>J'écarte les doublons, les communes hors zone et les personnes qui ne sont pas abonnées. Un commentaire qui identifie seulement un ami, sans commune, ne compte pas.</li>
+      <li>Tirage d'un numéro au hasard. Pas de vidéo, juste l'annonce du gagnant.</li>
       <li>Message privé au gagnant. Sans réponse sous 7 jours : nouveau tirage.</li>
       <li>On ne demande l'adresse <strong>qu'au gagnant</strong>, seulement pour la pose. Les listes de participants sont effacées un mois après la pose.</li>
     </ul>
@@ -230,19 +255,23 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
   </section>
 
   <section id="infos">
-    <h2><i>7</i>Ce dont j'ai besoin de vous</h2>
-    <p>Ces informations vont dans le règlement. Remplissez ce que vous savez déjà, le reste pourra venir plus tard.</p>
+    <h2><i>7</i>Ce dont j'ai besoin de toi</h2>
+    <p><strong>Ce que j'ai déjà repris</strong> de la Banque-Carrefour des Entreprises pour le règlement (dis-moi si quelque chose est faux) :</p>
+    <div class="repris">
+      <div><span>Organisateur</span><b>Grégory Pankowski, entreprise en personne physique, sous le nom Nico Serrurerie</b></div>
+      <div><span>Numéro d'entreprise</span><b>BE 0734.681.661</b></div>
+      <div><span>Adresse</span><b>Rue d'Havré 9, 7000 Mons (ton établissement de Mons)</b></div>
+    </div>
+    <p class="note">Au passage : la page « Zones » de ton site affiche encore l'ancien numéro <strong>0700.825.889</strong>, une entreprise arrêtée en 2024. Il faudrait le remplacer par le 0734.681.661.</p>
+    <p><strong>Il me manque :</strong></p>
     <div class="champs" id="champs">
       <label>Modèle du cylindre offert<input data-libelle="Modèle du cylindre" placeholder="Marque et modèle"></label>
       <label>Valeur du lot, pose comprise (€ TVAC)<input data-libelle="Valeur du lot (TVAC)" inputmode="decimal" placeholder="Par exemple 180 €"></label>
-      <label>Nom exact de la société<small>Celui qui figure à la Banque-Carrefour des Entreprises</small><input data-libelle="Nom de la société"></label>
-      <label>Adresse du siège<input data-libelle="Adresse du siège"></label>
-      <label>Numéro d'entreprise<small>Votre site en affiche deux : BE0734.681.661 et BE 0700.825.889. Lequel est le bon ?</small><input data-libelle="Numéro d'entreprise" placeholder="BE…"></label>
-      <label>Communes où le concours est ouvert<small>Proposition : Ath, Binche, Boussu, Charleroi, Dour, Frameries, Hensies, La Louvière, Leuze-en-Hainaut, Mons, Mouscron, Nivelles, Péruwelz, Quévy, Saint-Ghislain, Soignies, Tournai</small><textarea data-libelle="Communes" placeholder="Les mêmes, ou dites-moi ce qu'il faut ajouter ou retirer"></textarea></label>
-      <label>Les dates du 4 au 17 janvier vous conviennent ?<select data-libelle="Dates"><option value="">Choisir</option><option>Oui, c'est bon</option><option>Non, je préfère d'autres dates (je précise en remarque)</option></select></label>
-      <label>Si la porte du gagnant ne permet pas ce cylindre<small>Que proposez-vous à la place ?</small><textarea data-libelle="Si la porte ne convient pas"></textarea></label>
+      <label>Communes où le concours est ouvert<small>Proposition : Ath, Binche, Boussu, Charleroi, Dour, Enghien, Frameries, Hensies, La Louvière, Leuze-en-Hainaut, Mons, Mouscron, Nivelles, Péruwelz, Quévy, Saint-Ghislain, Soignies, Tournai</small><textarea data-libelle="Communes" placeholder="Les mêmes, ou dis-moi ce qu'il faut ajouter ou retirer"></textarea></label>
+      <label>Les dates du 4 au 17 janvier te conviennent ?<select data-libelle="Dates"><option value="">Choisir</option><option>Oui, c'est bon</option><option>Non, je préfère d'autres dates (je précise en remarque)</option></select></label>
+      <label>Si la porte du gagnant ne permet pas ce cylindre<small>Que proposes-tu à la place ?</small><textarea data-libelle="Si la porte ne convient pas"></textarea></label>
     </div>
-    <p><strong>Et aussi :</strong> une photo de vous avec le cylindre devant la camionnette (en hauteur), et une vidéo de 10 secondes où vous le montrez en disant « Abonnez-vous et écrivez votre commune en commentaire ». Envoyez-les-moi par WhatsApp ou par e-mail.</p>
+    <p><strong>Et ta photo :</strong> toi avec le cylindre devant la camionnette, en hauteur, comme la simulation de la partie 5. Envoie-la-moi par WhatsApp ou par e-mail.</p>
     <button class="btn pl" type="button" id="envoyer-infos">Envoyer ces informations</button>
     <div class="erreur" id="erreur-infos" hidden></div>
     <div class="retour" data-section="infos" data-sans-ok="1"></div>
@@ -250,14 +279,14 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
 
   <section id="reglement">
     <h2><i>8</i>Le règlement</h2>
-    <p>Il sera mis en ligne sur votre site (page cachée) et le lien sera dans la publication. Les passages <mark>surlignés</mark> seront complétés avec vos réponses de la partie 7.</p>
+    <p>Il sera mis en ligne sur ton site (page cachée) et le lien sera dans la publication. Les passages <mark>surlignés</mark> seront complétés avec tes réponses de la partie 7.</p>
     <details class="reglement"><summary>Lire le règlement complet</summary><div class="corps">
-      <h3>Article 1 : organisateur</h3><p>Le concours est organisé par <mark>nom exact de la société</mark>, dont le siège est situé <mark>adresse</mark>, inscrite à la Banque-Carrefour des Entreprises sous le numéro <mark>numéro d'entreprise</mark>, ci-après « Nico Serrurerie ».</p>
+      <h3>Article 1 : organisateur</h3><p>Le concours est organisé par Grégory Pankowski, entreprise en personne physique exerçant sous le nom « Nico Serrurerie », inscrite à la Banque-Carrefour des Entreprises sous le numéro BE 0734.681.661, établissement Rue d'Havré 9, 7000 Mons, ci-après « Nico Serrurerie ».</p>
       <h3>Article 2 : dates</h3><p>Le concours se déroule du lundi 4 janvier 2027 à 00 h 00 au dimanche 17 janvier 2027 à 23 h 59 (heure belge).</p>
       <h3>Article 3 : qui peut participer</h3><p>Toute personne physique de 18 ans ou plus qui habite dans l'une des communes de la zone d'intervention de Nico Serrurerie : <mark>liste des communes</mark>. Le personnel de Nico Serrurerie et les membres de leur famille ne peuvent pas participer.</p>
-      <h3>Article 4 : comment participer</h3><p>La participation est gratuite et sans obligation d'achat. Il faut : 1. suivre la page Facebook « Nico Serrurerie » ou le compte Instagram « @nico_serrurerie » ; 2. écrire le nom de sa commune en commentaire sous la publication du concours, sur Facebook ou sur Instagram. Une seule participation par personne est prise en compte.</p>
+      <h3>Article 4 : comment participer</h3><p>La participation est gratuite et sans obligation d'achat. Il faut : 1. suivre la page Facebook « Nico Serrurerie » ou le compte Instagram « @nico_serrurerie » ; 2. écrire le nom de sa commune en commentaire sous la publication du concours, sur Facebook ou sur Instagram. Une seule participation par personne est prise en compte. Identifier une autre personne ou partager la publication est facultatif et ne donne aucune chance supplémentaire.</p>
       <h3>Article 5 : le lot</h3><p>Un seul gagnant reçoit un cylindre de sécurité <mark>modèle</mark> d'une valeur de <mark>montant</mark> € TVAC, posé gratuitement sur la porte d'entrée de son logement par Nico Serrurerie, déplacement compris. La pose a lieu sur rendez-vous, au plus tard le 28 février 2027. Si le gagnant est locataire, il obtient l'accord de son propriétaire avant la pose. Si la porte ne permet pas la pose de ce cylindre, Nico Serrurerie propose une solution de valeur équivalente. Le lot ne peut être ni échangé, ni remboursé, ni converti en argent.</p>
-      <h3>Article 6 : tirage au sort</h3><p>Le tirage au sort a lieu le lundi 18 janvier 2027 parmi les participations valables. Une participation n'est pas valable si la personne ne suit pas la page ou le compte au moment du tirage, ou si sa commune n'est pas dans la zone de l'article 3. Le gagnant est annoncé le jour même sur Facebook et sur Instagram (prénom, initiale du nom et commune) et contacté par message privé. Sans réponse de sa part dans les 7 jours, un nouveau tirage au sort est effectué.</p>
+      <h3>Article 6 : tirage au sort</h3><p>Le tirage au sort a lieu le lundi 18 janvier 2027, au hasard, parmi les participations valables. Une participation n'est pas valable si la personne ne suit pas la page ou le compte au moment du tirage, ou si sa commune n'est pas dans la zone de l'article 3. Le gagnant est annoncé le jour même sur Facebook et sur Instagram (prénom, initiale du nom et commune) et contacté par message privé. Sans réponse de sa part dans les 7 jours, un nouveau tirage au sort est effectué.</p>
       <h3>Article 7 : données personnelles</h3><p>Nico Serrurerie utilise le nom du compte et la commune des participants uniquement pour organiser le concours. L'adresse du gagnant lui est demandée par message privé et sert seulement à la pose. Ces données sont supprimées au plus tard un mois après la pose. Chaque participant peut demander l'accès à ses données, leur rectification ou leur suppression en écrivant à info@nicoserrurerie.be, et peut s'adresser à l'Autorité de protection des données.</p>
       <h3>Article 8 : Facebook et Instagram</h3><p>Ce concours n'est ni organisé, ni parrainé, ni géré par Meta, Facebook ou Instagram, qui ne peuvent en aucun cas être tenus responsables. Chaque participant dégage Meta de toute responsabilité liée au concours.</p>
       <h3>Article 9 : modifications et fraude</h3><p>Nico Serrurerie peut écourter, prolonger ou annuler le concours si des circonstances indépendantes de sa volonté l'imposent ; les participants en sont informés sur Facebook et Instagram. Toute participation frauduleuse (faux comptes, participations multiples) est écartée.</p>
@@ -268,7 +297,7 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
 
   <section id="validation" class="final">
     <h2><i>✓</i>On lance ?</h2>
-    <p>Si tout vous convient, validez ici. Je prépare alors la publication et la publicité pour le 4 janvier. Vous pouvez ajouter un dernier mot (facultatif).</p>
+    <p>Si tout te convient, valide ici. Je prépare alors la publication et la publicité pour le 4 janvier. Tu peux ajouter un dernier mot (facultatif).</p>
     <div class="zone ouverte"><textarea id="mot-final" placeholder="Un dernier mot ? (facultatif)"></textarea></div>
     <button class="btn gros" type="button" id="valider">✓ Je valide la proposition</button>
     <div class="erreur" id="erreur-valider" hidden></div>
@@ -276,7 +305,7 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
   </section>
 
   <input class="piege" id="site_web" tabindex="-1" autocomplete="off" aria-hidden="true">
-  <p class="pied">Une question ? Écrivez-la sous n'importe quelle partie, ou appelez-moi.<br>Jonathan Hauët · jonathanhauet.com</p>
+  <p class="pied">Une question ? Écris-la sous n'importe quelle partie, ou appelle-moi.<br>Jonathan Hauët · jonathanhauet.com</p>
 </main>
 
 <script>
@@ -284,7 +313,7 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
   var slug = location.pathname.replace(/\/+$/, "").split("/").pop();
   var api = "/api/proposition/" + encodeURIComponent(slug) + "/remarques";
   var champNom = document.getElementById("nom");
-  try { champNom.value = localStorage.getItem("proposition-nom") || "Nico"; } catch (e) { champNom.value = "Nico"; }
+  try { champNom.value = localStorage.getItem("proposition-nom") || "Greg"; } catch (e) { champNom.value = "Greg"; }
   champNom.addEventListener("change", function () { try { localStorage.setItem("proposition-nom", champNom.value.trim()); } catch (e) {} });
 
   function el(balise, classe, texte) { var n = document.createElement(balise); if (classe) n.className = classe; if (texte != null) n.textContent = texte; return n; }
@@ -301,13 +330,13 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
     var rq = el("button", "btn rq", bloc.dataset.sansOk ? "✏️ Une question, une remarque ?" : "✏️ J'ai une remarque"); rq.type = "button";
     boutons.appendChild(rq);
     var zone = el("div", "zone");
-    var champ = el("textarea"); champ.placeholder = "Votre remarque ou votre question…"; champ.maxLength = 4000;
+    var champ = el("textarea"); champ.placeholder = "Ta remarque ou ta question…"; champ.maxLength = 4000;
     var envoi = el("button", "btn pl", "Envoyer la remarque"); envoi.type = "button";
     zone.appendChild(champ); zone.appendChild(envoi);
     var erreur = el("div", "erreur"); erreur.hidden = true;
     rq.addEventListener("click", function () { zone.classList.toggle("ouverte"); if (zone.classList.contains("ouverte")) champ.focus(); });
     envoi.addEventListener("click", function () {
-      if (!champ.value.trim()) { montrerErreur(erreur, "Écrivez votre remarque avant d'envoyer."); return; }
+      if (!champ.value.trim()) { montrerErreur(erreur, "Écris ta remarque avant d'envoyer."); return; }
       envoyer(section, "remarque", champ.value, envoi, erreur, function () { champ.value = ""; zone.classList.remove("ouverte"); });
     });
     var fil = el("div", "fil"); fil.dataset.fil = section;
@@ -318,7 +347,7 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
     var lignes = [];
     document.querySelectorAll("#champs [data-libelle]").forEach(function (c) { if (c.value.trim()) lignes.push(c.dataset.libelle + " : " + c.value.trim()); });
     var erreur = document.getElementById("erreur-infos");
-    if (!lignes.length) { montrerErreur(erreur, "Remplissez au moins une information."); return; }
+    if (!lignes.length) { montrerErreur(erreur, "Remplis au moins une information."); return; }
     envoyer("infos", "infos", lignes.join("\n"), this, erreur, function () {
       document.querySelectorAll("#champs [data-libelle]").forEach(function (c) { c.value = ""; });
     });
@@ -338,11 +367,11 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
       body: JSON.stringify({ section: section, avis: avis, texte: texte, nom: champNom.value.trim(), site_web: document.getElementById("site_web").value }) })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (res) {
-        if (!res.ok) { montrerErreur(erreur, res.d.erreur || "L'envoi n'a pas marché, réessayez."); return; }
+        if (!res.ok) { montrerErreur(erreur, res.d.erreur || "L'envoi n'a pas marché, réessaie."); return; }
         if (apres) apres();
         afficher(res.d.remarques || []);
       })
-      .catch(function () { montrerErreur(erreur, "Pas de connexion : réessayez dans un instant."); })
+      .catch(function () { montrerErreur(erreur, "Pas de connexion : réessaie dans un instant."); })
       .finally(function () { bouton.disabled = false; });
   }
 
@@ -356,7 +385,7 @@ Merci à tous pour votre participation. Et pour tous les autres : nos conseils p
       if (!fil) return;
       var jonathan = r.auteur === "jonathan";
       var m = el("div", "msg " + (jonathan ? "j" : "c " + r.avis));
-      var qui = jonathan ? "Jonathan" : (r.nom || "Vous");
+      var qui = jonathan ? "Jonathan" : (r.nom || "Toi");
       m.appendChild(el("div", "q", qui + " · " + r.quand));
       var texte = r.texte || (LIBELLES[r.avis] || "");
       if (!jonathan && r.avis === "ok" && r.texte) texte = LIBELLES.ok + "\n" + r.texte;
