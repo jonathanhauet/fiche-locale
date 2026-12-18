@@ -1329,7 +1329,7 @@
 <div class="grille-photos grille-photos-preparation" id="grille-photos-preparation">
   {% for photo in photos_en_preparation %}
   <figure class="carte-photo carte-photo-preparation" data-photo-id="{{ photo.id }}" data-statut="{{ photo.statut }}">
-    <img src="{{ photo.url_image }}" alt="{{ photo.categorie }}">
+    <img src="{{ photo.url_image }}" alt="{{ photo.categorie }}" loading="lazy" decoding="async">
     <figcaption>
       <span class="etiquette-statut etiquette-{{ photo.statut|lower }}">
         {% if photo.statut == "A_PUBLIER" and photo.date_prevue %}Programmée {{ photo.date_prevue.strftime("%d/%m/%Y") }}{% if photo.heure_prevue %} à {{ photo.heure_prevue }}{% endif %}
