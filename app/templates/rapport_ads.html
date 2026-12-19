@@ -69,6 +69,7 @@
   .admin a { color: #1B3760; font-weight: 700; }
   .admin .err { color: #8a1c1c; white-space: pre-wrap; }
   .vide { color: var(--doux); font-style: italic; }
+  .h3 { font-size: 15px; margin: 0 0 8px; color: var(--fonce); font-weight: 800; }
   footer { text-align: center; color: var(--doux); font-size: 13px; padding: 10px 20px 30px; }
 </style>
 </head>
@@ -93,6 +94,7 @@
   <p style="margin:10px 0 0"><a href="?relire=1">Relire Google Ads maintenant</a> · compte {{ r.compte[:3] }}-{{ r.compte[3:6] }}-{{ r.compte[6:] }}{% if r.campagne %}, campagne {{ r.campagne }}{% endif %}</p>
   {% if erreur %}<p class="err"><strong>Dernière lecture en erreur :</strong> {{ erreur }}</p>{% endif %}
   {% if v and v.erreurs %}{% for nom, texte in v.erreurs.items() %}<p class="err"><strong>Partie « {{ nom }} » non lue :</strong> {{ texte }}</p>{% endfor %}{% endif %}
+  {% if s and s.erreurs %}{% for nom, texte in s.erreurs.items() %}<p class="err"><strong>Partie « {{ "site internet" if nom == "site" else "fiche Google" }} » non lue :</strong> {{ texte }}</p>{% endfor %}{% endif %}
   {% if v and v.actions %}
   <p style="margin:10px 0 4px"><strong>Conversions du compte et leur classement</strong> (à corriger dans <code>RAPPORTS["…"]["actions"]</code> si besoin) :</p>
   <ul style="margin:0">{% for a in v.actions %}<li>{{ a.nom }} ({{ a.categorie }}{% if a.principale is defined %}, {{ "principale" if a.principale else "secondaire" }}{% endif %}) → <strong>{{ a.genre }}</strong>, {{ nombre(a.total) }} en tout, comptées à partir de 28 jours avant le départ</li>{% endfor %}</ul>
@@ -215,13 +217,38 @@
 </div>
 {% endif %}
 
+{% if s and s.ga4 %}
 <section class="carte">
-  <h2>Ce qui a été fait sur la campagne</h2>
-  <ul class="journal">
-    {% for e in journal %}<li><span class="d">{{ e.date }}</span><strong>{{ e.titre }}</strong><p>{{ e.texte }}</p></li>{% endfor %}
-  </ul>
-  {% if r.prochaine_etape %}<div class="etape"><strong>Prochaine étape.</strong> {{ r.prochaine_etape }}</div>{% endif %}
+  <h2>Le site internet</h2>
+  <p class="sous">Toutes les visites du site {{ s.periode }}, d'où qu'elles viennent (Google, publicité, accès direct…), d'après Google Analytics.</p>
+  <div class="tuiles" style="margin-bottom:16px">
+    {% for t in s.ga4.tuiles %}<div class="tuile{% if loop.index > 2 %} vert{% endif %}"><div class="lib">{{ t.lib }}</div><div class="val">{{ t.val }}</div><div class="exp">{{ t.exp }}</div></div>{% endfor %}
+  </div>
+  <div class="deux">
+    <div>
+      <h3 class="h3">D'où viennent les visites</h3>
+      {% if s.ga4.canaux %}<div class="tab"><table>{% for c in s.ga4.canaux %}<tr><td>{{ c.nom }}</td><td class="n">{{ c.txt }}</td><td class="n">{{ c.part }} %</td></tr>{% endfor %}</table></div>
+      {% else %}<p class="vide">Pas encore de visite comptée.</p>{% endif %}
+    </div>
+    <div>
+      <h3 class="h3">Pages les plus vues</h3>
+      {% if s.ga4.pages %}<div class="tab"><table>{% for p in s.ga4.pages %}<tr><td>{{ p.nom }}</td><td class="n">{{ p.txt }}</td></tr>{% endfor %}</table></div>
+      {% else %}<p class="vide">Pas encore de page vue comptée.</p>{% endif %}
+    </div>
+  </div>
+  <p class="note" style="margin-top:14px">{% if s.ga4.mobile is not none %}{{ s.ga4.mobile }} % des personnes sont venues avec un téléphone. {% endif %}Google Analytics ne compte que les visiteurs qui acceptent les cookies : les vrais chiffres sont plus élevés.</p>
 </section>
+{% endif %}
+
+{% if s and s.fiche %}
+<section class="carte">
+  <h2>La fiche Google</h2>
+  <p class="sous">Ce que la fiche Google (Maps et résultats de Google) a apporté {{ s.periode }}{% if s.fiche.jusqu_au %}, chiffres disponibles jusqu'au {{ s.fiche.jusqu_au }} (Google les publie avec quelques jours de retard){% endif %}{% if s.fiche.noms|length > 1 %}, {{ s.fiche.noms|length }} fiches additionnées{% endif %}.</p>
+  <div class="tuiles" style="margin-bottom:0">
+    {% for t in s.fiche.tuiles %}<div class="tuile{% if loop.index <= 2 %} vert{% endif %}"><div class="lib">{{ t.lib }}</div><div class="val">{{ t.val }}</div><div class="exp">{{ t.exp }}</div></div>{% endfor %}
+  </div>
+</section>
+{% endif %}
 
 <section class="carte">
   <h2>Comment lire ces chiffres</h2>

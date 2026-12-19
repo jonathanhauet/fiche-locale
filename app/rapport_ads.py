@@ -9,6 +9,13 @@ Un client = une entree de RAPPORTS (compte Google Ads, campagne suivie, date de 
 Lecture EN LECTURE SEULE (requetes GAQL « SELECT » uniquement) avec la connexion Google Ads de la plateforme (models.ParametreGoogleAds,
 compte gestionnaire 669-130-6801). Chaque partie est lue a part : une erreur sur l'une (villes, part de visibilite…) n'empeche pas les autres.
 Les chiffres sont gardes en base (RapportAdsCache) et relus au plus toutes les DUREE_CACHE ; une lecture ratee garde les anciens chiffres.
+
+Frequentation du site et fiche Google (demande de Jonathan du 18/12/2026 : « est-ce qu'on peut avoir d'autres donnees, comme la frequentation
+du site ») : `ga4` (propriete Google Analytics, lue avec la connexion Search Console de l'agence, comme suivi_site.py) et `fiches` (motif du nom
+des clients de la plateforme dont la fiche Google est reliee, toutes additionnees). Lues a chaque relecture, chacune a part (erreur montree
+a Jonathan seulement). Periode : depuis le depart jusqu'a hier, comparee aux 28 jours d'avant le depart ; avant le lancement, les 28 derniers
+jours comparés aux 28 d'avant. La section « Ce qui a ete fait » n'est plus montree (demande de Jonathan du 18/12/2026) : `journal` reste
+comme memoire interne.
 """
 
 import hashlib
@@ -26,7 +33,8 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import google_ads_keywords, models, suivi_ads
+from . import frequentation_assorh, google_ads_keywords, google_oauth, google_performance, models, suivi_ads, suivi_site
+from . import stats_salveo
 from .database import Base, obtenir_session
 
 RAPPORTS = {
@@ -36,6 +44,9 @@ RAPPORTS = {
         "conversions_avant_fiables": False,     # avant le depart, les demandes du formulaire n'etaient pas comptees (faute dans la page merci)
         "logo": "https://www.french-habitat.fr/wp-content/uploads/2025/10/cropped-Logo-French-Habitat.png",   # logo de l'en-tete du site (fond sombre)
         "site": "https://www.french-habitat.fr/",
+        "ga4": "513042487",                     # propriete Google Analytics de french-habitat.fr (Site Kit, compte ARDIGITAL, 18/12/2026)
+        "fiches": "frenchhabitat",              # fiches Google de la plateforme dont le nom contient ce motif (Thionville, Ludres…)
+        "merci": {"/merci-diagnostic-humidite": "Diagnostic humidité"},
         "couleurs": {"fonce": "#1B3760", "nuit": "#191B32", "vert": "#93BA39", "vert_fonce": "#5E7F1F", "fond": "#F7F9FC", "bord": "#E5E9F0"},
         # classement force d'une action de conversion (nom exact -> « demande », « appel » ou « autre ») ; sinon par categorie et par nom
         "actions": {},
@@ -67,6 +78,9 @@ RAPPORTS = {
         "logo": "https://meereen-habitat.lu/wp-content/uploads/2021/07/MEEREEN-HABITAT_logo-noir-1-e1732015188223.png",
         "logo_clair": True,                     # logo noir : pose sur un fond blanc dans l'en-tete sombre
         "site": "https://meereen-habitat.lu/",
+        "ga4": "354091887",                     # propriete Google Analytics de meereen-habitat.lu (Site Kit, 18/12/2026)
+        "fiches": "meereen",
+        "merci": {"/merci-demande-humidite": "Humidité", "/merci-demande-combles": "Combles"},
         "couleurs": {"fonce": "#1F2E4D", "nuit": "#141D31", "vert": "#C8102E", "vert_fonce": "#A30D25", "fond": "#FBFAF7", "bord": "#ECE8E0"},
         "actions": {},
         "lies": ["french-habitat"],
@@ -314,6 +328,74 @@ def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=N
             "recherches": liste_recherches, "villes": liste_villes, "part": part_visibilite, "erreurs": erreurs}
 
 
+# ---------- site (Google Analytics) et fiches Google
+
+NB_JOURS_SITE = 28
+
+
+def periodes(rapport: dict, aujourd_hui: date) -> tuple:
+    """(debut, fin, debut_ref, fin_ref, lance) : jours complets jusqu'a hier."""
+    depart = date.fromisoformat(rapport["depart"])
+    hier = aujourd_hui - timedelta(days=1)
+    if hier >= depart:
+        return depart, hier, depart - timedelta(days=JOURS_AVANT), depart - timedelta(days=1), True
+    debut = hier - timedelta(days=NB_JOURS_SITE - 1)
+    return debut, hier, debut - timedelta(days=NB_JOURS_SITE), debut - timedelta(days=1), False
+
+
+def clients_fiches(db: Session, motif: str) -> list:
+    """Clients de la plateforme avec une fiche Google reliee dont le nom (sans accents, espaces ni ponctuation) contient le motif."""
+    clients = (db.query(models.Client).filter(models.Client.location_id != "", models.Client.compte_google_id.isnot(None))
+               .order_by(models.Client.id).all())
+    return [c for c in clients if motif in re.sub(r"[^a-z]", "", stats_salveo._sans_accents(c.nom or ""))]
+
+
+def lire_fiches(db: Session, rapport: dict, debut: date, fin: date) -> dict:
+    """Appels, itineraires, clics vers le site et vues de toutes les fiches du client, additionnes jour par jour."""
+    clients = clients_fiches(db, rapport["fiches"])
+    if not clients:
+        raise RuntimeError(f"Aucune fiche Google dont le nom contient « {rapport['fiches']} » n'est reliée à la plateforme.")
+    lib = google_performance.LIBELLES
+    jours = {}
+    for client in clients:
+        identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+        if not identifiants:
+            raise RuntimeError(f"La connexion Google qui gère la fiche « {client.nom} » a expiré : reconnecte ce compte (Comptes Google).")
+        for d, valeurs in google_performance.recuperer_statistiques_par_jour(identifiants, client.location_id, debut, fin).items():
+            g = lambda m: int(valeurs.get(lib[m], 0) or 0)
+            j = jours.setdefault(d.isoformat(), {"cle": d.isoformat(), "appels": 0, "itineraires": 0, "site": 0, "vues": 0})
+            j["appels"] += g("CALL_CLICKS"); j["itineraires"] += g("BUSINESS_DIRECTION_REQUESTS"); j["site"] += g("WEBSITE_CLICKS")
+            j["vues"] += sum(g(m) for m in ("BUSINESS_IMPRESSIONS_DESKTOP_MAPS", "BUSINESS_IMPRESSIONS_MOBILE_MAPS",
+                                            "BUSINESS_IMPRESSIONS_DESKTOP_SEARCH", "BUSINESS_IMPRESSIONS_MOBILE_SEARCH"))
+    liste = [jours[c] for c in sorted(jours)]
+    while liste and not any(v for k, v in liste[-1].items() if k != "cle"):
+        liste.pop()                                            # derniers jours pas encore publies par Google (renvoyes a 0)
+    return {"noms": [c.nom for c in clients], "jours": liste}
+
+
+def lire_site(db: Session, rapport: dict, aujourd_hui: date = None) -> dict:
+    """Frequentation du site et fiches Google, chacune lue a part : ne leve jamais d'erreur (elles vont dans « erreurs »)."""
+    aujourd_hui = aujourd_hui or datetime.now(FUSEAU).date()
+    debut, fin, debut_ref, fin_ref, lance = periodes(rapport, aujourd_hui)
+    resultat = {"du": debut.isoformat(), "au": fin.isoformat(), "du_ref": debut_ref.isoformat(), "au_ref": fin_ref.isoformat(),
+                "lance": lance, "erreurs": {}}
+    if rapport.get("ga4"):
+        try:
+            identifiants = frequentation_assorh.identifiants_analytics(db)
+            if not identifiants:
+                raise RuntimeError("Google Analytics n'est pas autorisé sur la connexion Search Console de la plateforme : "
+                                   "reconnecte-la en laissant la case Analytics cochée.")
+            resultat["ga4"] = suivi_site.lire_ga4(identifiants, rapport["ga4"], debut, fin, debut_ref, fin_ref)
+        except Exception as erreur:                            # noqa: BLE001 - montree a Jonathan seulement
+            resultat["erreurs"]["site"] = (f"propriété Analytics {rapport['ga4']} : " + str(erreur))[:500]
+    if rapport.get("fiches"):
+        try:
+            resultat["fiche"] = lire_fiches(db, rapport, debut_ref, fin)
+        except Exception as erreur:                            # noqa: BLE001 - montree a Jonathan seulement
+            resultat["erreurs"]["fiche"] = str(erreur)[:500]
+    return resultat
+
+
 # ---------- cache
 
 def _ligne(db: Session, cle: str, creer: bool = False):
@@ -331,12 +413,19 @@ def donnees(db: Session, cle: str, forcer: bool = False, executer=None) -> tuple
         with _verrou:
             ligne = _ligne(db, cle, creer=True)
             ligne.essai_le = datetime.utcnow()
+            anciens = json.loads(ligne.donnees_json) if ligne.donnees_json else {}
             try:
                 parametre = None if executer else db.query(models.ParametreGoogleAds).first()
-                ligne.donnees_json = json.dumps(lire(RAPPORTS[cle], parametre, executer=executer), ensure_ascii=False)
+                nouveaux = lire(RAPPORTS[cle], parametre, executer=executer)
                 ligne.maj_le, ligne.erreur = datetime.utcnow(), ""
             except Exception as erreur:                        # noqa: BLE001 - affichee a Jonathan seulement ; les anciens chiffres restent
+                nouveaux = {k: v for k, v in anciens.items() if k != "site"}
                 ligne.erreur = str(erreur)[:500]
+            if executer is None:                               # vraie lecture : site et fiches aussi (jamais d'erreur levee)
+                nouveaux["site"] = lire_site(db, RAPPORTS[cle])
+            elif "site" in anciens:
+                nouveaux["site"] = anciens["site"]
+            ligne.donnees_json = json.dumps(nouveaux, ensure_ascii=False) if nouveaux else ""
             db.add(ligne)
             db.commit()
     return (json.loads(ligne.donnees_json) if ligne.donnees_json else {}), ligne.erreur or ""
@@ -465,6 +554,71 @@ def vue(rapport: dict, d: dict) -> dict:
     }
 
 
+def _moyenne(x, nb) -> str:
+    return f"{x / nb:.1f}".replace(".", ",").replace(",0", "") if nb else "—"
+
+
+def vue_site(rapport: dict, s: dict) -> dict:
+    """Parties « Le site internet » et « La fiche Google » ; {} sans aucune donnee."""
+    if not s or not (s.get("ga4") or s.get("fiche")):
+        return {"erreurs": (s or {}).get("erreurs") or {}} if s else {}
+    du, au, du_ref, au_ref = (date.fromisoformat(s[k]) for k in ("du", "au", "du_ref", "au_ref"))
+    lance = s.get("lance")
+    nb, nb_ref = (au - du).days + 1, (au_ref - du_ref).days + 1
+    periode = f"du {_jour_court(du)} au {_jour_court(au)}" if not lance else f"depuis le {_jour_long(du)}"
+
+    def comparer(x, xr, nb_x=nb, nb_r=nb_ref):
+        if lance:
+            return f"soit {_moyenne(x, nb_x)} par jour, contre {_moyenne(xr, nb_r)} par jour les {nb_r} jours avant le lancement"
+        return f"contre {nombre(xr)} les {nb_r} jours d'avant"
+
+    resultat = {"periode": periode, "lance": lance, "erreurs": s.get("erreurs") or {}, "ga4": None, "fiche": None}
+    g = s.get("ga4")
+    if g:
+        a, r = g["actuel"], g["ref"]
+        canal = lambda liste, cle: sum(c["valeur"] for c in liste if c["cle"] in cle)
+        pub, pub_ref = canal(g["canaux"], ("Paid Search", "Cross-network")), canal(g.get("canaux_ref", []), ("Paid Search", "Cross-network"))
+        merci = rapport.get("merci") or {}
+        form = sum(v for c, v in (g.get("merci") or {}).items() if c in merci)
+        form_ref = sum(v for c, v in (g.get("merci_ref") or {}).items() if c in merci)
+        total = sum(c["valeur"] for c in g["canaux"]) or 1
+        canaux = [{"nom": suivi_site.CANAUX.get(c["cle"], c["cle"]), "txt": nombre(c["valeur"]), "part": round(100 * c["valeur"] / total)}
+                  for c in g["canaux"][:6]]
+        pages = {}
+        for p in g.get("pages") or []:
+            chemin = suivi_site.chemin_propre(p["cle"])
+            if chemin not in merci:
+                pages[chemin] = pages.get(chemin, 0) + p["valeur"]
+        pages = [{"nom": stats_salveo.nom_page(c), "txt": nombre(v)} for c, v in sorted(pages.items(), key=lambda x: -x[1])[:6]]
+        total_app = sum(x["valeur"] for x in g.get("appareils") or []) or 0
+        mobile = next((x["valeur"] for x in g.get("appareils") or [] if x["cle"].lower() == "mobile"), 0)
+        resultat["ga4"] = {
+            "tuiles": [
+                {"lib": "Visites du site", "val": nombre(a["visites"]), "exp": comparer(a["visites"], r["visites"])},
+                {"lib": "Personnes", "val": nombre(a["visiteurs"]), "exp": comparer(a["visiteurs"], r["visiteurs"])},
+                {"lib": "Visites venues de la publicité", "val": nombre(pub), "exp": comparer(pub, pub_ref)},
+                {"lib": "Formulaires envoyés", "val": nombre(form), "exp": comparer(form, form_ref)},
+            ],
+            "canaux": canaux, "pages": pages,
+            "mobile": round(100 * mobile / total_app) if total_app else None,
+        }
+    f = s.get("fiche")
+    if f and f.get("jours"):
+        dans = lambda j, d1, d2: d1.isoformat() <= j["cle"] <= d2.isoformat()
+        cur = [j for j in f["jours"] if dans(j, du, au)]
+        ref = [j for j in f["jours"] if dans(j, du_ref, au_ref)]
+        t = {k: sum(j[k] for j in cur) for k in ("appels", "itineraires", "site", "vues")}
+        tr = {k: sum(j[k] for j in ref) for k in ("appels", "itineraires", "site", "vues")}
+        n_cur, n_ref = len(cur) or 1, len(ref) or 1
+        dernier = date.fromisoformat(cur[-1]["cle"]) if cur else None
+        resultat["fiche"] = {
+            "noms": f.get("noms") or [], "jusqu_au": _jour_court(dernier) if dernier and dernier < au else "",
+            "tuiles": [{"lib": lib, "val": nombre(t[k]), "exp": comparer(t[k], tr[k], n_cur, n_ref)} for k, lib in
+                       (("appels", "Appels depuis la fiche"), ("itineraires", "Demandes d'itinéraire"), ("site", "Clics vers le site"), ("vues", "Vues de la fiche"))],
+        } if cur else None
+    return resultat
+
+
 def _date_heure(iso: str) -> str:
     if not iso:
         return ""
@@ -485,7 +639,8 @@ def _page(request: Request, db: Session, cle: str, admin: bool):
     lies = [{"nom": RAPPORTS[k]["nom"], "lien": str(request.url_for("rapport_ads_public", cle=k, valeur=jeton(k)))}
             for k in rapport.get("lies") or [] if k in RAPPORTS]
     return _templates.TemplateResponse(request, "rapport_ads.html", {
-        "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d or _avant_depart(rapport) else None, "maj": _date_heure(d.get("maj", "")), "journal": journal, "lies": lies,
+        "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d.get("maj") or _avant_depart(rapport) else None,
+        "s": vue_site(rapport, d.get("site")), "maj": _date_heure(d.get("maj", "")), "journal": journal, "lies": lies,
         "admin": admin, "lien": lien, "erreur": erreur if admin else "", "euros": euros, "nombre": nombre,
     }, headers=ENTETES)
 
