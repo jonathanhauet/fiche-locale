@@ -305,6 +305,7 @@ section{padding:clamp(64px,9vw,110px) 0}
 .champ textarea{min-height:130px;resize:vertical}
 .champ input:focus,.champ select:focus,.champ textarea:focus{outline:none;border-color:var(--encre);background:var(--papier)}
 .piege{position:absolute;left:-5000px}
+.aide-photos{grid-column:1/-1;font-size:.85rem;color:var(--gris);margin:-4px 0 0}
 .consentement{font-size:.82rem;color:var(--gris);margin:18px 0}
 .message-envoi{display:none;margin-top:18px;padding:16px 18px;border-radius:12px;background:#e7f1e4;color:#1f3a1a;font-weight:600}
 .message-envoi.visible{display:block}
