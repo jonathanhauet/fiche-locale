@@ -1232,26 +1232,25 @@ ENTETES_EXCEL = [
 ]
 
 
-def _periode_en_clair(conge: dict) -> str:
+def periode_en_clair(conge: dict) -> str:
     debut = date.fromisoformat(conge["date"]).strftime("%d/%m/%Y")
     if conge.get("jusqu_au"):
         return f"du {debut} au {date.fromisoformat(conge['jusqu_au']).strftime('%d/%m/%Y')} : {conge['libelle']}"
     return f"{debut} : {conge['libelle']}"
 
 
-def _feuille_fermetures(classeur, entrees: list) -> None:
-    """Recapitulatif demande par GoldUnion : une ligne par agence et par periode fermee ou a horaires exceptionnels."""
+def feuille_fermetures(classeur, agences: list) -> None:
+    """Recapitulatif demande par GoldUnion : une ligne par agence et par periode fermee ou a horaires exceptionnels.
+    agences : (nom, ville, periodes de conges_prevus) ; periodes = None quand la fiche n'a pas ete lue."""
     feuille = classeur.create_sheet("Fermetures à venir")
     feuille.append(["Agence", "Ville", "Du", "Au", "Fermé ou horaires"])
     for cellule in feuille[1]:
         cellule.font = Font(bold=True)
-    for e in entrees:
-        d = e["donnees"]
-        conges = d.get("conges") or []
+    for nom, ville, conges in agences:
         if not conges:
-            feuille.append([e["client"].nom, d.get("ville", ""), "", "", "Aucune fermeture programmée" if d else "Fiche pas encore lue"])
-        for c in conges:
-            feuille.append([e["client"].nom, d.get("ville", ""), date.fromisoformat(c["date"]), date.fromisoformat(c.get("jusqu_au") or c["date"]), c["libelle"]])
+            feuille.append([nom, ville, "", "", "Fiche non lue" if conges is None else "Aucune fermeture programmée"])
+        for c in conges or []:
+            feuille.append([nom, ville, date.fromisoformat(c["date"]), date.fromisoformat(c.get("jusqu_au") or c["date"]), c["libelle"]])
             feuille.cell(feuille.max_row, 3).number_format = "DD/MM/YYYY"
             feuille.cell(feuille.max_row, 4).number_format = "DD/MM/YYYY"
     for lettre, largeur in zip("ABCDE", (34, 22, 12, 12, 34)):
@@ -1275,7 +1274,7 @@ def generer_excel(entrees: list, mots: list) -> bytes:
         feuille.append([
             e["client"].nom, d.get("pays", ""), d.get("ville", ""), d.get("adresse", ""), d.get("telephone", ""), d.get("horaires", ""),
             d.get("statut_ouverture", ""), libelle_date_ouverture(d.get("date_ouverture", "")), {"recente": "Récente", "moyenne": "Moins de 2 ans", "ancienne": "Plus de 2 ans", "inconnue": ""}[e["anciennete"]],
-            " ; ".join(_periode_en_clair(c) for c in d.get("conges", [])),
+            " ; ".join(periode_en_clair(c) for c in d.get("conges", [])),
             "Oui" if fiche.get("creee") else "Non", {True: "Oui", False: "Non"}.get(fiche.get("validee"), ""), fiche.get("groupe", ""), d.get("site", ""),
             (libelles_site.get(etat_site.get("etat"), "") + (f" ({etat_site['detail']})" if etat_site.get("detail") else "")) if etat_site else "",
             avis.get("note", ""), avis.get("total", ""), avis.get("nouveaux_30j", ""), avis.get("sans_reponse", ""), avis.get("negatifs_sans_reponse", ""),
@@ -1288,7 +1287,7 @@ def generer_excel(entrees: list, mots: list) -> bytes:
     for i, largeur in enumerate([34, 6, 18, 40, 16, 40, 16, 12, 14, 40, 10, 10, 22, 34, 26, 10, 10, 12, 12, 14, 16, 16, 12, 8, 10, 10, 10, 14, 14, 16, 16, 34, 16] + [14] * len(mots), start=1):
         feuille.column_dimensions[get_column_letter(i)].width = largeur
     feuille.freeze_panes = "B2"
-    _feuille_fermetures(classeur, entrees)
+    feuille_fermetures(classeur, [(e["client"].nom, e["donnees"].get("ville", ""), e["donnees"].get("conges", []) if e["donnees"] else None) for e in entrees])
     sortie = BytesIO()
     classeur.save(sortie)
     return sortie.getvalue()

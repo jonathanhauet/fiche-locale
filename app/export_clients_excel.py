@@ -23,12 +23,12 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from . import google_business, google_location, google_oauth, google_place_actions, google_reviews
+from . import google_business, google_location, google_oauth, google_place_actions, google_reviews, suivi_goldunion
 
 ENTETES = [
     "Nom", "Nom affiché sur Google", "Nom saisi dans la fiche Google", "Nom différent du gestionnaire", "Prénom", "Email", "Compte Google", "Étiquettes",
     "Téléphone", "Site web", "Adresse", "Catégorie principale",
-    "Statut d'ouverture", "Complétude infos (hors photos)", "Complétude infos + photos", "Éléments manquants (estimation)", "Note moyenne", "Nombre d'avis",
+    "Statut d'ouverture", "Fermetures programmées", "Complétude infos (hors photos)", "Complétude infos + photos", "Éléments manquants (estimation)", "Note moyenne", "Nombre d'avis",
     "Photos sur la fiche", "Posts publiés (plateforme)",
     "Lien RDV / réservation présent", "Lien RDV / réservation", "Lien fiche Google", "Erreur",
 ]
@@ -41,6 +41,7 @@ COLONNE_ADRESSE = ENTETES.index("Adresse")
 COLONNE_CATEGORIE = ENTETES.index("Catégorie principale")
 COLONNE_OUVERTURE = ENTETES.index("Statut d'ouverture")
 COLONNE_LIEN_FICHE = ENTETES.index("Lien fiche Google")
+COLONNE_FERMETURES = ENTETES.index("Fermetures programmées")
 COLONNE_COMPLETUDE_INFOS = ENTETES.index("Complétude infos (hors photos)")
 COLONNE_COMPLETUDE_TOTALE = ENTETES.index("Complétude infos + photos")
 COLONNE_MANQUANTS = ENTETES.index("Éléments manquants (estimation)")
@@ -124,7 +125,7 @@ def preparer(db, clients: list) -> list:
             if not identifiants:
                 ligne[-1] = "Compte Google non valide"
         travaux.append({"ligne": ligne, "identifiants": identifiants, "account_id": client.account_id, "location_id": client.location_id,
-                        "lire": lire and bool(identifiants)})
+                        "lire": lire and bool(identifiants), "fermetures": None, "ville": ""})
     return travaux
 
 
@@ -154,6 +155,9 @@ def _lire_google(travail: dict) -> list:
         ligne[COLONNE_COMPLETUDE_INFOS] = f"{completude['score']}/{completude['total']}"
         total_infos, score_infos = completude["total"], completude["score"]
         ligne[COLONNE_LIEN_FICHE] = (infos.get("metadata") or {}).get("mapsUri", "")
+        travail["ville"] = (infos.get("storefrontAddress") or {}).get("locality", "")
+        travail["fermetures"] = suivi_goldunion.conges_prevus(infos.get("specialHours"))
+        ligne[COLONNE_FERMETURES] = " ; ".join(suivi_goldunion.periode_en_clair(c) for c in travail["fermetures"]) or "Aucune"
     except Exception as erreur:
         erreurs.append(f"Fiche : {erreur}")
 
@@ -206,7 +210,7 @@ def _lire_google(travail: dict) -> list:
     return ligne
 
 
-def construire_classeur(lignes: list) -> bytes:
+def construire_classeur(lignes: list, fermetures: list = None) -> bytes:
     classeur = Workbook()
     feuille = classeur.active
     feuille.title = "Clients"
@@ -216,9 +220,11 @@ def construire_classeur(lignes: list) -> bytes:
     for ligne in lignes:
         feuille.append(ligne)
     for indice, entete in enumerate(ENTETES, start=1):
-        feuille.column_dimensions[get_column_letter(indice)].width = max(14, len(entete) + 2)
+        feuille.column_dimensions[get_column_letter(indice)].width = 60 if indice == COLONNE_FERMETURES + 1 else max(14, len(entete) + 2)
     feuille.freeze_panes = "A2"
     feuille.auto_filter.ref = f"A1:{get_column_letter(len(ENTETES))}{max(2, len(lignes) + 1)}"
+    if fermetures:
+        suivi_goldunion.feuille_fermetures(classeur, fermetures)
     tampon = BytesIO()
     classeur.save(tampon)
     return tampon.getvalue()
@@ -238,7 +244,7 @@ def executer(travaux: list, progression=None) -> bytes:
 
     with ThreadPoolExecutor(max_workers=NB_LECTURES_PARALLELES) as pool:
         lignes = list(pool.map(un_travail, travaux))
-    return construire_classeur(lignes)
+    return construire_classeur(lignes, [(t["ligne"][0], t["ville"], t["fermetures"]) for t in travaux])
 
 
 def generer_export(db, clients: list) -> bytes:
