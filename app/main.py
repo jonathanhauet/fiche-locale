@@ -17682,8 +17682,8 @@ def demo_meta_instagram_connecter(request: Request):
     state = uuid.uuid4().hex
     request.session["instagram_oauth_state"] = state
     request.session["instagram_demo"] = "1"
-    # La page de demonstration redemande toujours l'identifiant Instagram : Meta veut voir la connexion en entier.
-    return RedirectResponse(instagram_oauth.construire_url_autorisation(redirect_uri, state) + "&force_reauth=true")
+    # Pas de force_reauth : avec lui, Instagram revient a l'ecran de connexion apres l'identification (boucle constatee le 21/12/2026).
+    return RedirectResponse(instagram_oauth.construire_url_autorisation(redirect_uri, state))
 
 
 @app.get("/instagram/callback", name="instagram_callback")
