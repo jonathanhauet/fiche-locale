@@ -17639,16 +17639,17 @@ async def demo_meta_instagram_publier(
     request: Request, access_token: str = Form(...), instagram_id: str = Form(...),
     legende: str = Form(""), image: UploadFile = File(...),
 ):
-    contexte = _contexte_demo_meta(access_token, instagram_id)
+    resultat = {}
     try:
         octets = await image.read()
         extension = os.path.splitext(image.filename or "")[1] or ".jpg"
         url_image = ovh_upload.envoyer_octets(octets, f"demo-meta-{uuid.uuid4().hex}{extension}")
-        contexte["resultat_publication"] = instagram_publish.publier_photo(access_token, instagram_id, url_image, legende)
+        resultat["resultat_publication"] = instagram_publish.publier_photo(access_token, instagram_id, url_image, legende)
     except Exception as erreur:
-        contexte["erreur_publication"] = str(erreur)
+        resultat["erreur_publication"] = str(erreur)
 
-    return templates.TemplateResponse(request, "demo_meta_resultat.html", contexte)
+    # Lu APRES la publication : la nouvelle photo doit apparaitre dans la liste des publications (video montree a Meta).
+    return templates.TemplateResponse(request, "demo_meta_resultat.html", _contexte_demo_meta(access_token, instagram_id, **resultat))
 
 
 @app.get("/instagram/connecter")
@@ -17681,7 +17682,8 @@ def demo_meta_instagram_connecter(request: Request):
     state = uuid.uuid4().hex
     request.session["instagram_oauth_state"] = state
     request.session["instagram_demo"] = "1"
-    return RedirectResponse(instagram_oauth.construire_url_autorisation(redirect_uri, state))
+    # La page de demonstration redemande toujours l'identifiant Instagram : Meta veut voir la connexion en entier.
+    return RedirectResponse(instagram_oauth.construire_url_autorisation(redirect_uri, state) + "&force_reauth=true")
 
 
 @app.get("/instagram/callback", name="instagram_callback")
@@ -17694,7 +17696,7 @@ def instagram_callback(request: Request, db: Session = Depends(obtenir_session))
             return redirection
 
     if request.query_params.get("error"):
-        message_erreur = f"Connexion Instagram annulée ou refusée : {request.query_params.get('error_description', '')}"
+        message_erreur = f"Instagram connection cancelled or refused: {request.query_params.get('error_description', '')}" if mode_demo else f"Connexion Instagram annulée ou refusée : {request.query_params.get('error_description', '')}"
         if mode_demo:
             return templates.TemplateResponse(request, "demo_meta.html", {"erreur": message_erreur}, status_code=400)
         return HTMLResponse(message_erreur, status_code=400)
