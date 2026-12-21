@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Votre campagne Google Ads · {{ r.nom }}</title>
+<title>{{ "Vos campagnes publicitaires" if m else "Votre campagne Google Ads" }} · {{ r.nom }}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -26,6 +26,7 @@
   .clair { border-left: 5px solid var(--vert); }
   .clair p { font-size: 17px; margin: 0; color: var(--texte); }
   .tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .carte .tuiles.cinq { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
   .tuile { background: #fff; border: 1px solid var(--bord); border-top: 4px solid var(--fonce); border-radius: 14px; padding: 16px 16px 14px; }
   .tuile.vert { border-top-color: var(--vert); }
   .tuile .lib { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--doux); font-weight: 700; }
@@ -78,8 +79,9 @@
   <div class="int">
     <img src="{{ r.logo }}" alt="{{ r.nom }}"{% if r.logo_clair %} class="clair"{% endif %}>
     <div>
-      <h1>Votre campagne Google Ads</h1>
-      <p>{{ r.nom }} · {{ r.metier }}{% if maj %} · chiffres lus chez Google le {{ maj }}{% endif %}</p>
+      <h1>{{ "Vos campagnes publicitaires" if m else "Votre campagne Google Ads" }}</h1>
+      <p>{{ r.nom }} · {{ r.metier }}{% if maj %} · chiffres lus {{ "" if m else "chez Google " }}le {{ maj }}{% endif %}</p>
+      {% if m %}<p>Sur cette page : <a class="lie" href="#humidite">{{ r.metier }} (Google Ads)</a>{% for p in m.programmes %}, <a class="lie" href="#{{ p.cle }}">{{ p.nom }}</a>{% endfor %}</p>{% endif %}
       {% if lies %}<p>Voir aussi : {% for l in lies %}<a class="lie" href="{{ l.lien }}">la campagne de {{ l.nom }}</a>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
     </div>
   </div>
@@ -95,6 +97,7 @@
   {% if erreur %}<p class="err"><strong>Dernière lecture en erreur :</strong> {{ erreur }}</p>{% endif %}
   {% if v and v.erreurs %}{% for nom, texte in v.erreurs.items() %}<p class="err"><strong>Partie « {{ nom }} » non lue :</strong> {{ texte }}</p>{% endfor %}{% endif %}
   {% if s and s.erreurs %}{% for nom, texte in s.erreurs.items() %}<p class="err"><strong>Partie « {{ "site internet" if nom == "site" else "fiche Google" }} » non lue :</strong> {{ texte }}</p>{% endfor %}{% endif %}
+  {% if erreur_meta %}<p class="err"><strong>Partie « Facebook et Instagram » non lue :</strong> {{ erreur_meta }}</p>{% endif %}
   {% if v and v.actions %}
   <p style="margin:10px 0 4px"><strong>Conversions du compte et leur classement</strong> (à corriger dans <code>RAPPORTS["…"]["actions"]</code> si besoin) :</p>
   <ul style="margin:0">{% for a in v.actions %}<li>{{ a.nom }} ({{ a.categorie }}{% if a.principale is defined %}, {{ "principale" if a.principale else "secondaire" }}{% endif %}) → <strong>{{ a.genre }}</strong>, {{ nombre(a.total) }} en tout, comptées à partir de 28 jours avant le départ</li>{% endfor %}</ul>
@@ -106,8 +109,8 @@
 <div class="carte clair"><p>Les chiffres de la campagne sont en cours de lecture chez Google. Revenez dans quelques minutes.</p></div>
 {% else %}
 
-<section class="carte clair">
-  <h2>En clair</h2>
+<section class="carte clair" id="humidite">
+  <h2>En clair{% if m %} : {{ r.metier }} (Google Ads){% endif %}</h2>
   <p>{{ v.en_clair }}</p>
 </section>
 
@@ -250,8 +253,43 @@
 </section>
 {% endif %}
 
+{% if m %}
+{% for p in m.programmes %}
+<section class="carte" id="{{ p.cle }}">
+  <h2>{{ p.nom }}</h2>
+  <p class="sous">Publicités sur Facebook et Instagram · {{ p.detail }} · {% if m.a_venir %}nouvelles publicités à partir du {{ m.depart }}{% else %}depuis le {{ m.depart }}{% endif %}</p>
+  {% if m.a_venir %}
+  <p style="margin:0">Les {{ p.nb_avant }} derniers jours, avec les anciennes publicités : <strong>{{ euros(p.avant.cout) }}</strong> dépensés et <strong>{{ nombre(p.avant.clics) }}</strong> clics vers le site. Les chiffres des nouvelles publicités s'afficheront ici à partir du {{ m.depart }}.</p>
+  {% else %}
+  <div class="tuiles cinq" style="margin-bottom:16px">
+    <div class="tuile"><div class="lib">Budget dépensé</div><div class="val">{{ euros(p.t.cout) }}</div><div class="exp">soit {{ euros(p.cout_jour) }} par jour, contre {{ euros(p.cout_jour_avant) }} les {{ p.nb_avant }} jours avant</div></div>
+    <div class="tuile"><div class="lib">Affichages</div><div class="val">{{ nombre(p.t.affichages) }}</div><div class="exp">fois où une publicité est apparue sur Facebook ou Instagram</div></div>
+    <div class="tuile"><div class="lib">Clics vers le site</div><div class="val">{{ nombre(p.t.clics) }}</div><div class="exp">{% if p.t.cpc %}{{ euros(p.t.cpc, 2) }} le clic, {% endif %}{{ nombre(p.clics_jour) }} par jour contre {{ nombre(p.clics_jour_avant) }} avant</div></div>
+    <div class="tuile vert"><div class="lib">Demandes</div><div class="val">{{ nombre(p.t.demandes) }}</div><div class="exp">formulaires envoyés sur le site, d'après Meta</div></div>
+    <div class="tuile vert"><div class="lib">Coût d'une demande</div><div class="val">{{ euros(p.t.cout_demande) if p.t.cout_demande else "—" }}</div><div class="exp">budget dépensé divisé par le nombre de demandes</div></div>
+  </div>
+  {% if p.annonces %}
+  <h3 class="h3">Publicité par publicité</h3>
+  <div class="tab"><table>
+    <tr><th>Publicité</th><th class="n">Affichages</th><th class="n">Clics</th><th class="n">Dépensé</th><th class="n">Demandes</th><th class="n">Coût d'une demande</th></tr>
+    {% for a in p.annonces %}
+    <tr><td>{{ a.nom }}</td><td class="n">{{ nombre(a.affichages) }}</td><td class="n">{{ nombre(a.clics) }}</td><td class="n">{{ euros(a.cout) }}</td>
+        <td class="n">{{ nombre(a.demandes) }}</td><td class="n">{{ euros(a.cout_demande) if a.cout_demande else "—" }}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% endif %}
+  {% if m.nb < 14 %}<p class="note" style="margin-top:14px">Ces premiers chiffres bougent encore beaucoup d'un jour à l'autre : il vaut mieux juger sur plusieurs semaines.</p>{% endif %}
+  {% endif %}
+</section>
+{% endfor %}
 <section class="carte">
-  <h2>Comment lire ces chiffres</h2>
+  <h2>Comment lire les chiffres de Facebook et Instagram</h2>
+  <p style="margin:0">Une demande est comptée quand une personne envoie le formulaire du site après avoir vu ou touché une publicité, d'après Meta, l'entreprise qui gère Facebook et Instagram. Ce compte est une estimation : il peut différer du nombre de demandes que vous recevez par e-mail, qui reste la référence. Avant le {{ m.depart }}, Meta comptait certaines demandes plusieurs fois : elles ne sont donc pas affichées ici.</p>
+</section>
+{% endif %}
+
+<section class="carte">
+  <h2>Comment lire ces chiffres{% if m %} (Google Ads){% endif %}</h2>
   <dl>
     <dt>Affichages</dt><dd>Le nombre de fois où l'annonce est apparue dans les résultats de Google. Un affichage ne coûte rien.</dd>
     <dt>Clics</dt><dd>Les personnes qui ont cliqué sur l'annonce pour aller sur le site. Google ne fait payer que les clics, à un prix qui dépend des concurrents présents sur la même recherche.</dd>
@@ -264,6 +302,6 @@
 </section>
 
 </main>
-<footer>Rapport mis à jour automatiquement à partir des chiffres de Google Ads · préparé par Jonathan Hauët</footer>
+<footer>Rapport mis à jour automatiquement à partir des chiffres de Google Ads{{ " et de Meta" if m }} · préparé par Jonathan Hauët</footer>
 </body>
 </html>

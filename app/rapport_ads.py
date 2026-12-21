@@ -16,6 +16,9 @@ des clients de la plateforme dont la fiche Google est reliee, toutes additionnee
 a Jonathan seulement). Periode : depuis le depart jusqu'a hier, comparee aux 28 jours d'avant le depart ; avant le lancement, les 28 derniers
 jours comparés aux 28 d'avant. La section « Ce qui a ete fait » n'est plus montree (demande de Jonathan du 18/12/2026) : `journal` reste
 comme memoire interne.
+
+Campagnes Facebook et Instagram (demande de Jonathan du 21/12/2026 : Clos des Camellias et Les Amandiers, « le meme client ») : cle `meta`,
+lue par meta_ads.py (lecture seule). La partie n'apparait chez le client qu'une fois Meta lu ; le refus eventuel est montre a Jonathan seulement.
 """
 
 import hashlib
@@ -33,7 +36,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import frequentation_assorh, google_ads_keywords, google_oauth, google_performance, models, suivi_ads, suivi_site
+from . import frequentation_assorh, google_ads_keywords, google_oauth, google_performance, meta_ads, models, suivi_ads, suivi_site
 from . import liens_publics, stats_salveo
 from .database import Base, obtenir_session
 
@@ -68,6 +71,18 @@ RAPPORTS = {
         "prochaine_etape": "Après 3 à 4 semaines de demandes bien comptées (vers la mi-janvier), Google aura assez d'exemples pour viser directement "
                            "les personnes les plus susceptibles de demander un diagnostic, plutôt que de chercher seulement des clics.",
         "lies": ["meereen-habitat"],            # rapports des memes dirigeants, lies entre eux (lien en haut de page)
+        # programmes immobiliers du meme client, annonces sur Facebook et Instagram (compte publicitaire « Meereen Habitat ») ;
+        # depart = nouvelles pubs et suivi des demandes repare ; toute nouvelle campagne s'ajoute a la liste de son programme
+        "meta": {
+            "compte": "944204241463866", "depart": "2026-12-22",
+            "programmes": [
+                {"cle": "camellias", "nom": "Clos des Caméllias", "detail": "maisons neuves à Hettange-Grande", "site": "https://closdescamellias.com/",
+                 "campagnes": ["120243507112280123"]},
+                {"cle": "amandiers", "nom": "Résidence Les Amandiers", "detail": "appartements neufs à Apach", "site": "https://residence-les-amandiers.com/",
+                 "campagnes": ["120243506688280123", "120253314890440123"]},
+            ],
+            "annonces": {"Proximite": "Proximité du Luxembourg", "Dernieres maisons": "Dernières maisons"},    # noms lisibles des pubs
+        },
     },
     # Meereen Habitat (demande de Jonathan du 18/12/2026) : societe soeur de French Habitat au Luxembourg, deux campagnes (humidite, combles),
     # budget total de 1 500 EUR du 10 au 31/01/2027. Toutes les campagnes du compte sont suivies (pas de "campagne").
@@ -419,12 +434,14 @@ def donnees(db: Session, cle: str, forcer: bool = False, executer=None) -> tuple
                 nouveaux = lire(RAPPORTS[cle], parametre, executer=executer)
                 ligne.maj_le, ligne.erreur = datetime.utcnow(), ""
             except Exception as erreur:                        # noqa: BLE001 - affichee a Jonathan seulement ; les anciens chiffres restent
-                nouveaux = {k: v for k, v in anciens.items() if k != "site"}
+                nouveaux = {k: v for k, v in anciens.items() if k not in ("site", "meta")}
                 ligne.erreur = str(erreur)[:500]
             if executer is None:                               # vraie lecture : site et fiches aussi (jamais d'erreur levee)
                 nouveaux["site"] = lire_site(db, RAPPORTS[cle])
-            elif "site" in anciens:
-                nouveaux["site"] = anciens["site"]
+                if RAPPORTS[cle].get("meta"):
+                    nouveaux["meta"] = meta_ads.lire_ou_garder(db, RAPPORTS[cle]["meta"], anciens.get("meta"), datetime.now(FUSEAU).date())
+            else:
+                nouveaux.update({k: anciens[k] for k in ("site", "meta") if k in anciens})
             ligne.donnees_json = json.dumps(nouveaux, ensure_ascii=False) if nouveaux else ""
             db.add(ligne)
             db.commit()
@@ -638,7 +655,11 @@ def _page(request: Request, db: Session, cle: str, admin: bool):
     journal = [dict(e, date=_jour_long(date.fromisoformat(e["date"]))) for e in sorted(rapport.get("journal") or [], key=lambda e: e["date"], reverse=True)]
     lies = [{"nom": RAPPORTS[k]["nom"], "lien": liens_publics.lien(request, f"/rapport-ads/{k}/{jeton(k)}")}
             for k in rapport.get("lies") or [] if k in RAPPORTS]
+    m = meta_ads.vue(rapport.get("meta"), d.get("meta"))
+    if m:
+        m["depart"] = _jour_long(m["depart"])
     return _templates.TemplateResponse(request, "rapport_ads.html", {
+        "m": m, "erreur_meta": (d.get("meta") or {}).get("erreur", "") if admin else "",
         "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d.get("maj") or _avant_depart(rapport) else None,
         "s": vue_site(rapport, d.get("site")), "maj": _date_heure(d.get("maj", "")), "journal": journal, "lies": lies,
         "admin": admin, "lien": lien, "erreur": erreur if admin else "", "euros": euros, "nombre": nombre,
