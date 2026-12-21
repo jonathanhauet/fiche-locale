@@ -1,7 +1,7 @@
 """
 Adresse des liens que Jonathan partage (demande du 21/12/2026 : afficher jonathanhauet au lieu de web-production-….up.railway.app).
 
-Variable Railway URL_PARTAGE (https://www.jonathanhauet.fr, domaine de Jonathan qui menait jusque-la au .com) : tous les liens a copier (page client, audit, video, suivi, rapport,
+Variable Railway URL_PARTAGE (https://pro.jonathanhauet.fr, choix de Jonathan du 21/12/2026 : adresse neutre) : tous les liens a copier (page client, audit, video, suivi, rapport,
 proposition...) utilisent cette adresse. Sans elle, rien ne change : l'adresse est celle de la page ouverte. Les anciens liens Railway
 marchent toujours. L'administration reste sur l'adresse Railway, car les connexions Google, Meta, LinkedIn... y sont declarees : sur
 l'adresse de partage, l'accueil renvoie vers jonathanhauet.com et la page de connexion vers l'adresse Railway.
