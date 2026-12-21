@@ -3,7 +3,7 @@ Campagnes Facebook et Instagram (Meta) dans le rapport d'un client (demande de J
 ajouter le Clos des Camellias et les Amandiers, car ca reste le meme client »). Utilise par rapport_ads.py, cle `meta` d'un rapport.
 
 LECTURE SEULE : uniquement des GET sur /act_<compte>/insights (API Marketing), avec les connexions Meta de la plateforme (models.CompteMeta),
-essayees l'une apres l'autre. Il faut l'autorisation `ads_read` ET que la connexion ait acces au compte publicitaire.
+essayees de la plus recente a la plus ancienne. Il faut l'autorisation `ads_read` ET que la connexion ait acces au compte publicitaire.
 Le jeton part dans l'en-tete Authorization, jamais dans l'adresse : une erreur reseau ne peut donc pas le recopier dans un message.
 
 Demandes = evenement Prospect (Lead) du pixel, tel que Meta l'attribue a ses pubs. Avant `depart`, il etait compte plusieurs fois
@@ -82,13 +82,13 @@ def lire(meta: dict, tokens: list, aujourd_hui: date, appel=appeler) -> dict:
         raise ErreurMetaAds("Aucun compte Meta n'est connecté à la plateforme (page Comptes Meta).")
     depart = date.fromisoformat(meta["depart"])
     programme_de = {c: p["cle"] for p in meta["programmes"] for c in p["campagnes"]}
-    refus = []
+    refus = {}                                                  # motif -> connexions (la plateforme en a beaucoup, souvent avec le meme refus)
     for nom, token in tokens:
         try:
             lignes = _insights(appel, token, meta["compte"], list(programme_de), depart - timedelta(days=JOURS_AVANT), aujourd_hui,
                                level="campaign", time_increment=1, fields=CHAMPS)
         except ErreurMetaAds as erreur:
-            refus.append(f"« {nom} » : {erreur}{_droit_manquant(appel, token)}")
+            refus.setdefault(f"{erreur}{_droit_manquant(appel, token)}", []).append(nom)
             continue
         jours = {p["cle"]: {} for p in meta["programmes"]}
         for l in lignes:
@@ -108,7 +108,8 @@ def lire(meta: dict, tokens: list, aujourd_hui: date, appel=appeler) -> dict:
         return {"aujourd_hui": aujourd_hui.isoformat(), "maj": datetime.utcnow().isoformat(timespec="seconds"), "erreur": erreur_annonces,
                 "programmes": {p["cle"]: {"jours": [jours[p["cle"]][d] for d in sorted(jours[p["cle"]])],
                                           "annonces": sorted(annonces[p["cle"]].values(), key=lambda a: -a["cout"])} for p in meta["programmes"]}}
-    raise ErreurMetaAds(f"compte publicitaire {meta['compte']} illisible. " + " ; ".join(refus))
+    raise ErreurMetaAds(f"compte publicitaire {meta['compte']} illisible. " + " ; ".join(
+        f"« {noms[0]} »{f' et {len(noms) - 1} autre(s) connexion(s)' if len(noms) > 1 else ''} : {motif}" for motif, noms in refus.items()))
 
 
 def _droit_manquant(appel, token: str) -> str:
@@ -126,7 +127,7 @@ def _droit_manquant(appel, token: str) -> str:
 
 def lire_ou_garder(db, meta: dict, anciens: dict, aujourd_hui: date) -> dict:
     """Jamais d'erreur levee : en cas de refus, les anciens chiffres restent et « erreur » est montree a Jonathan seulement."""
-    comptes = db.query(models.CompteMeta).order_by(models.CompteMeta.id).all()
+    comptes = db.query(models.CompteMeta).order_by(models.CompteMeta.id.desc()).all()
     try:
         return lire(meta, [(c.libelle or f"compte {c.id}", c.access_token) for c in comptes if c.access_token], aujourd_hui)
     except Exception as erreur:                                # noqa: BLE001 - une source en panne n'empeche pas le reste du rapport
