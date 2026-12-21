@@ -21,6 +21,7 @@ Jonathan travaille sur son PC fixe, son portable et claude.ai/code. Dépôt priv
 - Jamais de secret dans le dépôt (`.env`, clés d'API, mots de passe) : les valeurs de production sont dans les variables Railway.
 
 ## Travaux en attente
+- **Contrôle d'application Meta (préparé le 21/12/2026, à envoyer par Jonathan)** : demande `submission_id=1382244510766836`, 6 autorisations (`instagram_business_basic`, `instagram_business_content_publish`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `business_management`). **Commentaires et statistiques Instagram ne sont pas demandés** (décision de Jonathan : la plateforme ne s'en sert que sur `/demo-meta`). Sous-traitants déclarés : Railway, OVHcloud, Anthropic (les photos Instagram sont copiées chez OVH et décrites par l'IA). Vidéos dans `videos_meta/` du dépôt racine (non versionnées, sur le PC fixe). Au refus de septembre : Meta veut le parcours complet filmé, sous-titré en anglais.
 - Branche `brouillon-onglet-pubs` (non publiée) : onglet « Pubs » de la page GoldUnion des responsables (pubs Google Ads croisées avec la visibilité et la note). À terminer, tester puis fusionner dans `main`.
 
 ## Règles de Jonathan
