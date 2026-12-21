@@ -144,7 +144,7 @@ section{padding:clamp(64px,9vw,110px) 0}
 .carte{grid-column:span 2;background:var(--papier);border-radius:20px;overflow:hidden;display:flex;flex-direction:column;text-decoration:none;color:var(--encre-2);border:1px solid var(--ligne);transition:transform .3s,box-shadow .3s}
 .carte:nth-child(1),.carte:nth-child(2){grid-column:span 3}
 .carte:hover{transform:translateY(-4px);box-shadow:var(--ombre);color:var(--encre-2)}
-.carte .vignette{aspect-ratio:16/10;overflow:hidden}
+.carte .vignette{position:relative;aspect-ratio:16/10;overflow:hidden}
 .carte .vignette img{width:100%;height:100%;object-fit:cover;transition:transform .6s}
 .carte:hover .vignette img{transform:scale(1.04)}
 .carte .corps{padding:24px 26px 26px;display:flex;flex-direction:column;flex:1}
@@ -324,6 +324,34 @@ section{padding:clamp(64px,9vw,110px) 0}
 .drapeau{display:inline-block;flex:none;width:22px;height:15px;border-radius:2px;vertical-align:-2px;margin-right:9px;background:linear-gradient(90deg,#002395 0 33.34%,#fff 33.34% 66.67%,#ed2939 66.67%);box-shadow:0 0 0 1px rgba(27,23,19,.22)}
 .confiance .drapeau{margin-right:0}
 
+/* Poses de parquet : cartes, photos d'illustration, vignettes */
+.cadre-photo{position:relative;overflow:hidden;border-radius:14px}
+.cadre-photo img{width:100%;height:100%;object-fit:cover}
+.illus{position:absolute;left:10px;bottom:10px;background:rgba(27,23,19,.8);color:#f6f0e7;font-size:.72rem;font-weight:600;line-height:1.3;padding:4px 9px;border-radius:7px}
+.tete-page .photo{position:relative}
+.note-illus{font-size:.82rem;margin:18px 0 0;color:var(--gris)}
+.sombre .note-illus,.sombre figcaption{color:#cfc4b5}
+.bloc.avec-photo .cadre-photo{aspect-ratio:16/11;margin-bottom:20px}
+.poses{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:44px}
+.pose-carte{background:var(--papier);border:1px solid var(--ligne);border-radius:22px;padding:18px 18px 24px;color:var(--encre-2)}
+.pose-carte h3{margin:18px 6px .4em}
+.pose-carte p,.pose-carte ul{margin:0 6px}
+.pose-carte ul{padding-left:1.1em;margin-top:12px;font-size:.94rem}
+.duo{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;height:250px}
+.duo .cadre-photo{height:100%;min-height:0}
+.duo .schema-pose{height:100%;min-height:0;margin:0;border-radius:14px}
+.schema-pose.coupe{margin:0;border:1px solid var(--ligne);background:#fffcf7}
+.deux-photos{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:32px}
+.deux-photos figure{margin:0}
+.deux-photos .cadre-photo{aspect-ratio:4/3}
+.deux-photos figcaption{font-size:.88rem;margin-top:10px}
+.vignettes-poses{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.vignettes-poses a{position:relative;display:block;aspect-ratio:3/3.9;border-radius:18px;overflow:hidden}
+.vignettes-poses img{width:100%;height:100%;object-fit:cover;transition:transform .6s}
+.vignettes-poses a:hover img{transform:scale(1.05)}
+.vignettes-poses a span{position:absolute;left:0;right:0;bottom:0;padding:46px 16px 15px;font-weight:700;line-height:1.25;color:#fffcf7;background:linear-gradient(transparent,rgba(20,17,14,.88) 62%)}
+.liste-coches.en-ligne{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 26px;margin:30px 0 26px}
+
 /* Pied de page */
 .pied{background:#14110e;color:#d9cfc1;padding:72px 0 0;margin-top:clamp(64px,9vw,110px)}
 .pied .colonnes{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:36px}
@@ -367,6 +395,10 @@ section{padding:clamp(64px,9vw,110px) 0}
   .carte,.carte:nth-child(1),.carte:nth-child(2){grid-column:auto}
   .mosaique{grid-template-columns:1fr 1fr;grid-auto-rows:160px}
   .trois,.trois.deux{grid-template-columns:1fr}
+  .poses,.deux-photos,.liste-coches.en-ligne{grid-template-columns:1fr}
+  .vignettes-poses{grid-template-columns:1fr 1fr;gap:10px}
+  .duo{height:auto;grid-template-columns:1fr 1fr}
+  .duo .cadre-photo,.duo .schema-pose{height:200px}
   .etapes.e3{grid-template-columns:1fr}
   .appel .boutons{justify-content:flex-start}
   .tete-page .photo{aspect-ratio:4/3}
