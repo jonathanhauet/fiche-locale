@@ -33,7 +33,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import frequentation_assorh, google_oauth, models, search_console
+from . import frequentation_assorh, google_oauth, liens_publics, models, search_console
 from . import stats_salveo as moteur
 from .database import Base, SessionLocal, obtenir_session
 
@@ -444,7 +444,7 @@ def _page(request: Request, db: Session, cle: str, admin: bool, message: str = "
     seule_ga4 = "" if v else f"Du {moteur._jour(debut.isoformat())} au {moteur._jour(fin.isoformat())} ({(fin - debut).days + 1} jours), comparé à {textes['ref']}."
     fiche = _ligne(db, cle, "fiche")
     client = client_fiche(db, cle) if admin else None
-    lien = str(request.url_for("suivi_site_public", cle=cle, valeur=jeton(cle))) if admin else ""
+    lien = liens_publics.lien(request, f"/suivi/{cle}/{jeton(cle)}") if admin else ""
     base = f"/suivi/{cle}/{jeton(cle)}"
     return _templates.TemplateResponse(request, "suivi_site.html", {
         "s": site, "cle": cle, "v": v, "f": moteur.vue_fiche(_donnees(fiche), v.get("du", ""), v.get("au", ""), comparer_choisi, site["nom"]),

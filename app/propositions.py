@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import brevo_email, chat_site
+from . import brevo_email, chat_site, liens_publics
 from .database import Base, obtenir_session
 
 journal = logging.getLogger("propositions")
@@ -196,7 +196,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte) ->
         db.commit()
         return templates.TemplateResponse(request, "propositions_detail.html", {
             "slug": slug, "titre": titre_proposition(fichier), "sections": sections,
-            "lien": f"{chat_site.URL_PLATEFORME}/proposition/{slug}"})
+            "lien": (liens_publics.adresse_partage() or chat_site.URL_PLATEFORME) + f"/proposition/{slug}"})
 
     @routeur.post("/propositions/{slug}/repondre")
     def repondre(slug: str, request: Request, section: str = Form(""), texte: str = Form(""), db: Session = Depends(obtenir_session)):

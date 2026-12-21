@@ -10,7 +10,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import audit_fiche, audit_fiche_pdf, audit_prospect, models
+from . import audit_fiche, audit_fiche_pdf, audit_prospect, liens_publics, models
 
 journal = logging.getLogger("audit_fiche")
 ENTETES_PRIVES = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"}
@@ -170,7 +170,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, se
         audit = lire(audit_id)
         if not audit:
             return HTMLResponse("Audit introuvable.", status_code=404)
-        lien = f"{request.headers.get('x-forwarded-proto') or request.url.scheme}://{request.headers.get('host') or request.url.netloc}/audit/{audit.token}"
+        lien = liens_publics.lien(request, f"/audit/{audit.token}")
         return templates.TemplateResponse(request, "audit_fiche.html", {"page_actuelle": "audits", "public": False, "lien_public": lien, **contexte_audit(audit)}, headers=ENTETES_PRIVES)
 
     @routeur.get("/audits/{audit_id}/etat")
@@ -208,7 +208,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, se
     def _lien_public(request: Request, audit) -> str:
         if not audit.partage_actif:
             return ""
-        return f"{request.headers.get('x-forwarded-proto') or request.url.scheme}://{request.headers.get('host') or request.url.netloc}/audit/{audit.token}"
+        return liens_publics.lien(request, f"/audit/{audit.token}")
 
     @routeur.get("/audits/{audit_id}/synthese.pdf")
     def synthese_pdf(audit_id: int, request: Request):

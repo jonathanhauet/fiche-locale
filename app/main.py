@@ -48,6 +48,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from . import (
     acces_masse,
     affiche_visuel,
+    liens_publics,
     photos_posts,
     audit_backlinks,
     audit_prospect,
@@ -567,6 +568,7 @@ if not CLE_SESSION:
         "Ajoutez une longue chaine aleatoire (voir .env.example)."
     )
 app.add_middleware(SessionMiddleware, secret_key=CLE_SESSION)
+app.add_middleware(liens_publics.AdressePartage)   # adresse des liens partages (URL_PARTAGE), voir liens_publics.py
 
 app.mount("/static", StaticFiles(directory=os.path.join(DOSSIER_APP, "static")), name="static")
 
@@ -4124,8 +4126,7 @@ NOMS_RESEAUX_PAGE_CLIENT = {
 def _lien_page_client(request: Request, client) -> str:
     if not client.token_page_client:
         return ""
-    protocole = request.headers.get("x-forwarded-proto") or request.url.scheme
-    return f"{protocole}://{request.headers.get('host') or request.url.netloc}/p/{client.token_page_client}"
+    return liens_publics.lien(request, f"/p/{client.token_page_client}")
 
 
 @app.post("/clients/{client_id}/page-client/creer")
@@ -8221,8 +8222,7 @@ def medias_complets_fiche(client_id: int, request: Request, db: Session = Depend
 
 
 def _lien_enregistrement(request: Request, token: str) -> str:
-    protocole = request.headers.get("x-forwarded-proto") or request.url.scheme
-    return f"{protocole}://{request.headers.get('host') or request.url.netloc}/v/{token}"
+    return liens_publics.lien(request, f"/v/{token}")
 
 
 def _logo_client_enregistrement(client) -> str:
@@ -8630,8 +8630,7 @@ def _mois_reporting_depuis_requete(request: Request):
 def _url_page_goldunion(request: Request, parametre) -> str:
     if not parametre.token:
         return ""
-    protocole = request.headers.get("x-forwarded-proto") or request.url.scheme
-    return f"{protocole}://{request.headers.get('host') or request.url.netloc}/goldunion/{parametre.token}"
+    return liens_publics.lien(request, f"/goldunion/{parametre.token}")
 
 
 def _url_suivi_goldunion(pays: str, message: str = "") -> str:

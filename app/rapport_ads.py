@@ -34,7 +34,7 @@ from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
 from . import frequentation_assorh, google_ads_keywords, google_oauth, google_performance, models, suivi_ads, suivi_site
-from . import stats_salveo
+from . import liens_publics, stats_salveo
 from .database import Base, obtenir_session
 
 RAPPORTS = {
@@ -634,9 +634,9 @@ def _avant_depart(rapport: dict) -> bool:
 def _page(request: Request, db: Session, cle: str, admin: bool):
     rapport = RAPPORTS[cle]
     d, erreur = donnees(db, cle)
-    lien = str(request.url_for("rapport_ads_public", cle=cle, valeur=jeton(cle))) if admin else ""
+    lien = liens_publics.lien(request, f"/rapport-ads/{cle}/{jeton(cle)}") if admin else ""
     journal = [dict(e, date=_jour_long(date.fromisoformat(e["date"]))) for e in sorted(rapport.get("journal") or [], key=lambda e: e["date"], reverse=True)]
-    lies = [{"nom": RAPPORTS[k]["nom"], "lien": str(request.url_for("rapport_ads_public", cle=k, valeur=jeton(k)))}
+    lies = [{"nom": RAPPORTS[k]["nom"], "lien": liens_publics.lien(request, f"/rapport-ads/{k}/{jeton(k)}")}
             for k in rapport.get("lies") or [] if k in RAPPORTS]
     return _templates.TemplateResponse(request, "rapport_ads.html", {
         "r": rapport, "c": rapport["couleurs"], "v": vue(rapport, d) if d.get("maj") or _avant_depart(rapport) else None,

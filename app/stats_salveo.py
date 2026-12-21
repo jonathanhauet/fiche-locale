@@ -40,7 +40,7 @@ from google.oauth2.credentials import Credentials
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session
 
-from . import actus_salveo, google_oauth, google_performance, models, search_console
+from . import actus_salveo, google_oauth, google_performance, liens_publics, models, search_console
 from .database import Base, SessionLocal, obtenir_session
 
 URL_SITE = "https://salveo-forme-detente.fr/"
@@ -1556,7 +1556,7 @@ def _page(request: Request, db: Session, admin: bool, message: str = ""):
         "sms_individuels": (json.loads(sms.donnees_json).get("individuels", 0) if sms and sms.donnees_json else 0) if admin else 0,
         "archivees": (json.loads(brevo.donnees_json).get("archivees", 0) if brevo and brevo.donnees_json else 0) if admin else 0,
         "brevo_cle": bool(actus_salveo.cle_brevo()), "erreur_brevo": (brevo.erreur if brevo else "") if admin else "", "maj": maj, "en_lecture": en_lecture, "admin": admin, "jeton": jeton(), "url_site": URL_SITE, "nb_jours": NB_JOURS,
-        "lien": str(request.url_for("stats_salveo_publique", valeur=jeton())) if admin else "",
+        "lien": liens_publics.lien(request, f"/salveo/{jeton()}") if admin else "",
         "compte": connexion.libelle if admin and connexion else "", "erreur": (ligne.erreur if ligne else "") if admin else "",
         "message": message if admin else "",
     }, headers=ENTETES)
