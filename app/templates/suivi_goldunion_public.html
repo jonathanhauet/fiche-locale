@@ -342,7 +342,7 @@
           {% if d.get("date_ouverture") %}<div class="gu-doux">Ouverte depuis le {{ libelle_date_ouverture(d.date_ouverture) }}</div>{% elif d %}<div class="gu-doux">Date d'ouverture non renseignée</div>{% endif %}
           {% if d.get("conges") %}
           <ul class="gu-liste">
-            {% for c in d.conges %}<li><span class="gu-puce {{ 'gu-attention' if c.libelle == 'Fermé' else 'gu-neutre' }}">{{ c.date[8:10] }}/{{ c.date[5:7] }}{% if c.get("jusqu_au") %} → {{ c.jusqu_au[8:10] }}/{{ c.jusqu_au[5:7] }}{% endif %}</span> {{ c.libelle }}</li>{% endfor %}
+            {% for c in d.conges %}<li><span class="gu-puce {{ 'gu-attention' if c.libelle == 'Fermé' else 'gu-neutre' }}">{{ c.date[8:10] }}/{{ c.date[5:7] }}/{{ c.date[2:4] }}{% if c.get("jusqu_au") %} → {{ c.jusqu_au[8:10] }}/{{ c.jusqu_au[5:7] }}/{{ c.jusqu_au[2:4] }}{% endif %}</span> {{ c.libelle }}</li>{% endfor %}
           </ul>
           {% elif d %}<div class="gu-doux">Aucune fermeture prévue</div>{% endif %}
         </td>
