@@ -329,8 +329,9 @@ def resumer_horaires(regular_hours: dict) -> str:
     return " ; ".join(morceaux)
 
 
-def conges_prevus(special_hours: dict, aujourdhui: date = None, maximum: int = 8) -> list:
-    """Dates exceptionnelles a venir : [{"date": "AAAA-MM-JJ", "libelle": "Fermé" | "9h30–12h30, 14h–19h"}], les plus proches d'abord."""
+def conges_prevus(special_hours: dict, aujourdhui: date = None) -> list:
+    """Toutes les dates exceptionnelles a venir : [{"date": "AAAA-MM-JJ", "libelle": "Fermé" | "9h30–12h30, 14h–19h"}], les plus proches
+    d'abord. Des jours qui se suivent avec le meme horaire forment une seule periode ("jusqu_au")."""
     aujourdhui = aujourdhui or date.today()
     jours = {}
     for periode in (special_hours or {}).get("specialHourPeriods", []):
@@ -355,11 +356,17 @@ def conges_prevus(special_hours: dict, aujourdhui: date = None, maximum: int = 8
     for jour in sorted(jours):
         entree = jours[jour]
         libelle = "Fermé" if entree["ferme"] or not entree["creneaux"] else ", ".join(entree["creneaux"])
+        precedent = resultat[-1] if resultat else None
+        if precedent and precedent["libelle"] == libelle and jour <= date.fromisoformat(precedent.get("jusqu_au") or precedent["date"]) + timedelta(days=1):
+            fin_periode = max(entree["jusqu_au"], date.fromisoformat(precedent.get("jusqu_au") or precedent["date"]))
+            if fin_periode > date.fromisoformat(precedent["date"]):
+                precedent["jusqu_au"] = fin_periode.isoformat()
+            continue
         item = {"date": jour.isoformat(), "libelle": libelle}
         if entree["jusqu_au"] > jour:
             item["jusqu_au"] = entree["jusqu_au"].isoformat()
         resultat.append(item)
-    return resultat[:maximum]
+    return resultat
 
 
 def geocoder_adresse(adresse: str) -> tuple:
@@ -1225,6 +1232,34 @@ ENTETES_EXCEL = [
 ]
 
 
+def _periode_en_clair(conge: dict) -> str:
+    debut = date.fromisoformat(conge["date"]).strftime("%d/%m/%Y")
+    if conge.get("jusqu_au"):
+        return f"du {debut} au {date.fromisoformat(conge['jusqu_au']).strftime('%d/%m/%Y')} : {conge['libelle']}"
+    return f"{debut} : {conge['libelle']}"
+
+
+def _feuille_fermetures(classeur, entrees: list) -> None:
+    """Recapitulatif demande par GoldUnion : une ligne par agence et par periode fermee ou a horaires exceptionnels."""
+    feuille = classeur.create_sheet("Fermetures à venir")
+    feuille.append(["Agence", "Ville", "Du", "Au", "Fermé ou horaires"])
+    for cellule in feuille[1]:
+        cellule.font = Font(bold=True)
+    for e in entrees:
+        d = e["donnees"]
+        conges = d.get("conges") or []
+        if not conges:
+            feuille.append([e["client"].nom, d.get("ville", ""), "", "", "Aucune fermeture programmée" if d else "Fiche pas encore lue"])
+        for c in conges:
+            feuille.append([e["client"].nom, d.get("ville", ""), date.fromisoformat(c["date"]), date.fromisoformat(c.get("jusqu_au") or c["date"]), c["libelle"]])
+            feuille.cell(feuille.max_row, 3).number_format = "DD/MM/YYYY"
+            feuille.cell(feuille.max_row, 4).number_format = "DD/MM/YYYY"
+    for lettre, largeur in zip("ABCDE", (34, 22, 12, 12, 34)):
+        feuille.column_dimensions[lettre].width = largeur
+    feuille.freeze_panes = "B2"
+    feuille.auto_filter.ref = feuille.dimensions
+
+
 def generer_excel(entrees: list, mots: list) -> bytes:
     classeur = Workbook()
     feuille = classeur.active
@@ -1240,7 +1275,7 @@ def generer_excel(entrees: list, mots: list) -> bytes:
         feuille.append([
             e["client"].nom, d.get("pays", ""), d.get("ville", ""), d.get("adresse", ""), d.get("telephone", ""), d.get("horaires", ""),
             d.get("statut_ouverture", ""), libelle_date_ouverture(d.get("date_ouverture", "")), {"recente": "Récente", "moyenne": "Moins de 2 ans", "ancienne": "Plus de 2 ans", "inconnue": ""}[e["anciennete"]],
-            " ; ".join(f"{c['date']} : {c['libelle']}" for c in d.get("conges", [])),
+            " ; ".join(_periode_en_clair(c) for c in d.get("conges", [])),
             "Oui" if fiche.get("creee") else "Non", {True: "Oui", False: "Non"}.get(fiche.get("validee"), ""), fiche.get("groupe", ""), d.get("site", ""),
             (libelles_site.get(etat_site.get("etat"), "") + (f" ({etat_site['detail']})" if etat_site.get("detail") else "")) if etat_site else "",
             avis.get("note", ""), avis.get("total", ""), avis.get("nouveaux_30j", ""), avis.get("sans_reponse", ""), avis.get("negatifs_sans_reponse", ""),
@@ -1253,6 +1288,7 @@ def generer_excel(entrees: list, mots: list) -> bytes:
     for i, largeur in enumerate([34, 6, 18, 40, 16, 40, 16, 12, 14, 40, 10, 10, 22, 34, 26, 10, 10, 12, 12, 14, 16, 16, 12, 8, 10, 10, 10, 14, 14, 16, 16, 34, 16] + [14] * len(mots), start=1):
         feuille.column_dimensions[get_column_letter(i)].width = largeur
     feuille.freeze_panes = "B2"
+    _feuille_fermetures(classeur, entrees)
     sortie = BytesIO()
     classeur.save(sortie)
     return sortie.getvalue()
