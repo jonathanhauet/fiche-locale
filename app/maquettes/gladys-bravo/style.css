@@ -1,0 +1,57 @@
+@font-face{font-family:Fraunces;src:url(polices/fraunces-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Manrope;src:url(polices/manrope-normal.woff2) format("woff2");font-weight:200 800;font-display:swap}
+:root{--nuit:#143436;--encre:#1d3233;--ecume:#eaf1ef;--or:#d9c48f;--trait:#c3d2ce;--doux:#476062}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:var(--encre);font:400 1.0625rem/1.65 Manrope,system-ui,sans-serif}
+img{display:block;max-width:100%;height:auto}
+h1,h2,dt,.grand,.marque{font-family:Fraunces,Georgia,serif;font-weight:400;text-wrap:balance}
+h1{font-size:clamp(2.5rem,5.2vw,4.4rem);line-height:1.06;letter-spacing:-.02em;margin:0 0 24px}
+h2{font-size:clamp(1.9rem,3.4vw,2.8rem);line-height:1.15;letter-spacing:-.01em;margin:0 0 24px}
+p{margin:0 0 18px;max-width:62ch}
+.bloc{max-width:1160px;margin:0 auto;padding:clamp(56px,8vw,104px) 24px}
+.tete{background:var(--nuit);color:#fff;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px max(24px,calc((100vw - 1160px)/2 + 24px))}
+.marque{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none;font-size:1.3rem;white-space:nowrap}
+.marque img{width:38px}
+.bouton{display:inline-block;border:0;border-radius:6px;padding:15px 26px;font:700 1rem/1.2 Manrope,system-ui,sans-serif;text-decoration:none;text-align:center;cursor:pointer;transition:background .15s}
+.or{background:var(--or);color:var(--nuit)}.or:hover{background:#ead9ac}
+.clair{padding:11px 18px;font-size:.94rem;color:#fff;box-shadow:inset 0 0 0 1px #7d9695;white-space:nowrap}.clair:hover{background:#1f484a}
+:focus-visible{outline:3px solid #3a8f8b;outline-offset:3px}
+.ouverture,.inscription{background:var(--nuit);color:#fff}
+.ouverture{display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:clamp(32px,5vw,72px);padding-left:max(24px,calc((100vw - 1160px)/2 + 24px))}
+.mots{padding:56px 0}.mots p{font-size:1.15rem;color:#dbe7e4;margin-bottom:32px}
+.portrait{width:100%;height:100%;max-height:640px;object-fit:cover;object-position:50% 25%}
+.metier{display:grid;grid-template-columns:1fr 1.5fr;gap:24px 64px}
+.grand{font-size:clamp(1.4rem,2.3vw,1.8rem);line-height:1.35}
+.soins{background:var(--ecume)}
+.grille{display:grid;grid-template-columns:1fr 1.1fr;gap:clamp(28px,5vw,64px);align-items:stretch}
+.grille img{width:100%;height:100%;object-fit:cover;border-radius:6px}
+dl{margin:0}dl div{padding:20px 0;border-top:1px solid var(--trait)}dl div:last-child{border-bottom:1px solid var(--trait)}
+dt{font-size:1.45rem;line-height:1.2;margin-bottom:6px}dd{margin:0}
+.note{margin:32px 0 0;color:var(--doux);font-size:.98rem}
+.parcours{display:grid;grid-template-columns:1.1fr 1fr;gap:clamp(32px,6vw,80px);align-items:center}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+figure{margin:0}figure img{border-radius:6px;width:100%}
+figcaption{font-size:.88rem;line-height:1.45;color:var(--doux);margin-top:10px}
+.inscription .bloc{display:grid;grid-template-columns:1fr 1.25fr;gap:clamp(32px,6vw,80px);align-items:start}
+.inscription p{color:#dbe7e4}
+form{background:#fff;color:var(--encre);border-radius:8px;padding:clamp(22px,3vw,36px);display:grid;grid-template-columns:1fr 1fr;gap:18px}
+label{font-weight:700;font-size:.95rem;min-width:0}label span{font-weight:400;color:var(--doux)}
+input,select{display:block;width:100%;margin-top:6px;padding:12px 13px;font:400 1rem/1.4 Manrope,system-ui,sans-serif;color:var(--encre);background:#fff;border:1px solid #7f9694;border-radius:6px}
+.large{grid-column:1/-1}
+.case{display:flex;gap:12px;align-items:flex-start}.case input{width:20px;height:20px;flex:none;margin:2px 0 0;accent-color:#1f5a5c}.case span{color:var(--encre);line-height:1.5}
+form .petit{font-size:.88rem;color:var(--doux);margin:0}
+form .retour{background:var(--ecume);color:var(--encre);border-radius:6px;padding:14px 16px;margin:0;font-weight:600}
+[hidden]{display:none!important}
+.questions{display:grid;grid-template-columns:1fr 1.8fr;gap:24px 64px}
+details{border-top:1px solid var(--trait)}details:last-child{border-bottom:1px solid var(--trait)}
+summary{cursor:pointer;padding:18px 0;font-weight:700;font-size:1.08rem}
+footer{background:var(--nuit);color:#dbe7e4;display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-between;padding:28px max(24px,calc((100vw - 1160px)/2 + 24px))}
+footer a{color:var(--or)}
+@media(max-width:820px){
+.ouverture,.metier,.grille,.parcours,.inscription .bloc,.questions{grid-template-columns:1fr}
+.ouverture{padding:0;gap:0}.mots{padding:40px 24px}.portrait{max-height:440px}
+.grille img{aspect-ratio:3/2}
+}
+@media(max-width:480px){form{grid-template-columns:1fr}.mots .bouton{display:block}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
