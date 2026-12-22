@@ -76,13 +76,15 @@
       <p>L'inscription est gratuite et ne vous engage à rien.</p>
     </div>
     <form id="formulaire" action="" method="post">
-      <label>Prénom<input name="PRENOM" autocomplete="given-name" required></label>
+      <label>Prénom<input name="PRENOM" maxlength="200" autocomplete="given-name" required></label>
       <label>E-mail<input name="EMAIL" type="email" autocomplete="email" required></label>
       <label>Téléphone <span>facultatif</span><input name="TELEPHONE" type="tel" autocomplete="tel"></label>
-      <label>Commune<input name="COMMUNE" autocomplete="address-level2" placeholder="Royan, Vaux-sur-Mer, Saujon…"></label>
+      <label>Commune<input name="COMMUNE" maxlength="200" autocomplete="address-level2" placeholder="Royan, Vaux-sur-Mer, Saujon…"></label>
       <label class="large">Le soin qui vous attire
         <select name="SOIN"><option>Je ne sais pas encore</option><option>Visagym</option><option>Visalift</option><option>Gua Sha Éclat</option><option>Lâcher prise</option><option>Un autre soin</option></select></label>
       <label class="large case"><input type="checkbox" name="ACCORD" value="oui" required><span>J'accepte que Gladys Bravo me contacte au sujet de l'ouverture et de ses soins à Royan.</span></label>
+      <input class="piege" name="email_address_check" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <input type="hidden" name="locale" value="fr">
       <button class="bouton or large" type="submit">Me prévenir de l'ouverture</button>
       <p class="large petit">Vos coordonnées servent uniquement à cela. Vous pouvez vous désinscrire à tout moment. <a href="mentions-legales/#donnees">En savoir plus sur vos données</a></p>
       <p class="large retour" role="status" hidden></p>

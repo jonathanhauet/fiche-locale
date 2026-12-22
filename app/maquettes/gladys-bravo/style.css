@@ -58,3 +58,5 @@ footer a{color:var(--or)}
 .legal h1{font-size:clamp(2.1rem,4vw,3.2rem)}.legal h2{font-size:1.7rem;margin:44px 0 12px}
 .legal h3{font-size:1.06rem;margin:24px 0 4px}
 form a{color:#1f5a5c}
+.piege{position:absolute;left:-9999px}
+button:disabled{opacity:.6;cursor:wait}
