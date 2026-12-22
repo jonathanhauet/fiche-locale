@@ -55,3 +55,6 @@ footer a{color:var(--or)}
 }
 @media(max-width:480px){form{grid-template-columns:1fr}.mots .bouton{display:block}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.legal h1{font-size:clamp(2.1rem,4vw,3.2rem)}.legal h2{font-size:1.7rem;margin:44px 0 12px}
+.legal h3{font-size:1.06rem;margin:24px 0 4px}
+form a{color:#1f5a5c}
