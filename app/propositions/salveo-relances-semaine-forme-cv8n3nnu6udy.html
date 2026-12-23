@@ -125,6 +125,8 @@ mark{background:#FEF3C7;color:#7C2D12;padding:0 3px;border-radius:4px}
 @media (max-width:560px){.duo{grid-template-columns:1fr}}
 
 .haut p{color:#DCEBE9}.haut .de{color:#B9D5D2}
+.chiffres,.page .chiffres{grid-template-columns:repeat(3,1fr)}
+.final .msg.valide{color:#fff}.msg.valide .q{opacity:1}
 .fiche{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 14px;font-size:15.5px}
 .fiche dt{color:var(--gris)}.fiche dd{margin:0;font-weight:600}
 .vues{display:flex;gap:6px;justify-content:center;margin:0 0 10px}
@@ -146,7 +148,6 @@ mark{background:#FEF3C7;color:#7C2D12;padding:0 3px;border-radius:4px}
 <main class="page">
   <div class="chiffres">
     <div><b>3</b><span>mails</span></div>
-    <div><b>2 569</b><span>destinataires</span></div>
     <div><b>29 déc.</b><span>premier envoi</span></div>
     <div><b>11 janv.</b><span>début de la semaine</span></div>
   </div>
@@ -292,17 +293,6 @@ Vous recevez cet e-mail car vous avez été membre de Salvéo ou demandé des re
     <div class="retour" data-section="calendrier"></div>
   </section>
 
-  <section id="infos">
-    <h2><i>6</i>Deux points à me confirmer</h2>
-    <div class="champs" id="champs">
-      <label>Les 50 % sur le Pack Intégration<small>Le deuxième mail les annonce à tous les participants. Un ancien membre qui revient y a-t-il droit aussi ?</small><select data-libelle="50 % sur le Pack Intégration pour les anciens membres"><option value="">Choisir</option><option>Oui, pour tout le monde</option><option>Non, seulement pour les nouveaux</option></select></label>
-      <label>Les appels aux inscrits<small>Les mails sont signés Amélie et disent « je vous appelle ». Est-ce qu'elle peut rappeler les inscrits dès le 29 décembre ?</small><select data-libelle="Amélie signe les mails et rappelle les inscrits dès le 29 décembre"><option value="">Choisir</option><option>Oui</option><option>Non, je précise en remarque</option></select></label>
-    </div>
-    <button class="btn pl" type="button" id="envoyer-infos">Envoyer mes réponses</button>
-    <div class="erreur" id="erreur-infos" hidden></div>
-    <div class="retour" data-section="infos" data-sans-ok="1"></div>
-  </section>
-
   <section id="validation" class="final">
     <h2><i>✓</i>On les envoie ?</h2>
     <p>Si tout te convient, valide ici : je programme les trois mails aux dates prévues, avec tes corrections s'il y en a.</p>
@@ -351,15 +341,6 @@ Vous recevez cet e-mail car vous avez été membre de Salvéo ou demandé des re
     bloc.appendChild(boutons); bloc.appendChild(zone); bloc.appendChild(erreur); bloc.appendChild(fil);
   });
 
-  document.getElementById("envoyer-infos").addEventListener("click", function () {
-    var lignes = [];
-    document.querySelectorAll("#champs [data-libelle]").forEach(function (c) { if (c.value.trim()) lignes.push(c.dataset.libelle + " : " + c.value.trim()); });
-    var erreur = document.getElementById("erreur-infos");
-    if (!lignes.length) { montrerErreur(erreur, "Remplis au moins une information."); return; }
-    envoyer("infos", "infos", lignes.join("\n"), this, erreur, function () {
-      document.querySelectorAll("#champs [data-libelle]").forEach(function (c) { c.value = ""; });
-    });
-  });
 
   document.getElementById("valider").addEventListener("click", function () {
     var mot = document.getElementById("mot-final");
