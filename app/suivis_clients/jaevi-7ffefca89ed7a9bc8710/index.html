@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Suivi Jaëvi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1626);--soft:light-dark(#F4F6EC,#17223a);--ink:light-dark(#13233F,#eef1f6);--mute:light-dark(#46526a,#b7c0d0);--line:light-dark(#dfe3d2,#2a3757);--navy:#13233F;--anis:#C6D63A;--anisd:light-dark(#5f6b0e,#C6D63A);--warn:light-dark(#9a5b00,#f1b450)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Poppins,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.in{max-width:1100px;margin:0 auto}
+.top{background:var(--navy);color:#fff}
+.top h1{font-size:clamp(30px,4.6vw,46px);line-height:1.08;letter-spacing:-.02em;margin:0 0 14px;font-weight:700;text-wrap:balance}
+.top p{margin:0;max-width:62ch;font-size:17px;color:#dfe5f0}
+.top .date{color:var(--anis);font-weight:600;margin-bottom:10px;font-size:15px}
+.top strong{color:#fff}
+h2{font-size:clamp(22px,3vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 6px}
+.lead{color:var(--mute);margin:0 0 24px}
+.bars{display:grid;gap:14px}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 5.5em;gap:16px;align-items:center}
+.bar b{display:block;font-weight:600;line-height:1.3}
+.bar small{color:var(--mute);font-size:14px}
+.track{height:22px;border-radius:999px;background:var(--soft);border:1px solid var(--line);overflow:hidden}
+.fill{height:100%;background:var(--anis);border-radius:999px}
+.num{text-align:right;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.time{position:relative;height:96px;margin-top:58px}
+.axis{position:absolute;left:0;right:0;top:46px;height:4px;background:var(--line);border-radius:2px}
+.range{position:absolute;top:38px;height:20px;background:var(--anis);border-radius:6px}
+.mk{position:absolute;top:0;transform:translateX(-50%);text-align:center;font-size:13px;line-height:1.25;white-space:nowrap}
+.mk i{display:block;width:12px;height:12px;border-radius:50%;background:var(--ink);margin:34px auto 0;border:3px solid var(--bg);box-sizing:content-box}
+.mk.today i{background:var(--anis);width:16px;height:16px}
+.mk span{display:block;position:absolute;left:50%;transform:translateX(-50%);top:-6px}
+.mk em{font-style:normal;display:block;position:absolute;left:50%;transform:translateX(-50%);top:66px;color:var(--mute)}
+.alt span{top:-32px}.alt em{display:none}
+.l span,.l em{left:-6px;transform:none}
+.r span,.r em{left:auto;right:-6px;transform:none}
+.mk.l i,.mk.r i{margin-left:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.card{background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:22px 22px 18px}
+.card h3{margin:0 0 2px;font-size:19px;line-height:1.25}
+.card .meta{color:var(--mute);font-size:14px;margin:0 0 12px}
+ul.st{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+ul.st li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;line-height:1.45}
+.ic{width:20px;height:20px;border-radius:50%;margin-top:2px;display:grid;place-items:center;font-size:12px;font-weight:700}
+.ok .ic{background:var(--anis);color:#13233F}
+.cours .ic{background:transparent;border:2px solid var(--warn);color:var(--warn)}
+.todo .ic{background:transparent;border:2px solid var(--line)}
+ul.st li small{display:block;color:var(--mute);font-size:14px}
+.legend{display:flex;flex-wrap:wrap;gap:18px;font-size:14px;color:var(--mute);margin:0 0 18px}
+.legend span{display:inline-flex;gap:8px;align-items:center}
+.note{background:var(--navy);color:#fff;border-radius:18px;padding:22px 24px}
+.note h3{margin:0 0 8px;font-size:19px;color:var(--anis)}
+.note p{margin:0 0 8px;color:#e4e9f2}.note p:last-child{margin:0}
+footer{color:var(--mute);font-size:14px}
+.aa{display:grid;gap:22px}
+.paire{background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:22px}
+.paire h3{margin:0 0 4px;font-size:19px;line-height:1.25}
+.paire .pq{color:var(--mute);margin:0 0 16px;font-size:15px;max-width:75ch}
+.cotes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.cotes.duo{grid-template-columns:minmax(0,3.3fr) minmax(0,1fr)}
+.cotes figure{margin:0;display:grid;gap:8px}
+.tag{justify-self:start;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 12px}
+.av .tag{background:light-dark(#f3e1dc,#3a2420);color:light-dark(#8a2e1c,#f2b8a8)}
+.ap .tag{background:var(--anis);color:#13233F}
+.cotes img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#fff}
+.cotes a{display:block;border-radius:10px}
+.cotes figcaption{font-size:14px;color:var(--mute);line-height:1.45}
+.ancien{background:#fff;color:#13233F;border:1px solid var(--line);border-radius:10px;padding:16px 18px;font-size:14px;line-height:1.5}
+.ancien q{display:block;font-style:italic;color:#46526a;quotes:"« " " »"}
+.ancien b{display:block;margin-top:4px}
+.ancien .sep{border-top:1px dashed #c9cdbd;margin:12px 0}
+.vide{border:2px dashed var(--line);border-radius:10px;padding:26px 18px;color:var(--mute);font-size:15px;text-align:center}
+table.av-ap{width:100%;border-collapse:collapse;font-size:15px;background:var(--bg);border-radius:12px;overflow:hidden}
+table.av-ap th,table.av-ap td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+table.av-ap th{font-size:13px;color:var(--mute);font-weight:600}
+table.av-ap td:first-child{font-weight:600;width:22%}
+table.av-ap .x{color:light-dark(#8a2e1c,#f2b8a8)}
+.ads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:0 0 22px}
+.ad{margin:0;display:grid;gap:8px;align-content:start}
+.ad figcaption{font-size:14px;color:var(--mute);font-weight:500}
+.adbox{background:light-dark(#fff,#1f1f1f);color:light-dark(#202124,#e8eaed);border:1px solid var(--line);border-radius:14px;padding:16px 18px;font-family:Arial,system-ui,sans-serif;font-size:14px;line-height:1.5;box-shadow:0 1px 3px light-dark(rgba(19,35,63,.08),rgba(0,0,0,.3))}
+.adbox .spon{display:block;font-weight:700;font-size:12px;margin-bottom:2px}
+.adbox .url{display:block;font-size:12px;color:light-dark(#4d5156,#bdc1c6);margin-bottom:6px;overflow-wrap:anywhere}
+.adbox .adt{display:block;color:light-dark(#1a0dab,#8ab4f8);font-weight:400;font-size:18px;line-height:1.3;margin-bottom:6px}
+.adbox p{margin:0;color:light-dark(#4d5156,#bdc1c6)}
+.lists .card{background:var(--soft)}
+.sub{margin:14px 0 6px;font-size:13px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
+ul.chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+ul.chips li{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:14px;line-height:1.4}
+ul.txt li{display:block;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:15px}
+.fine{margin:14px 0 0;font-size:13px;color:var(--mute)}
+@media(max-width:900px){.ads{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.cotes,.cotes.duo{grid-template-columns:minmax(0,1fr)}table.av-ap td:first-child{width:auto}table.av-ap,table.av-ap tbody,table.av-ap tr,table.av-ap td{display:block}table.av-ap tr:first-child{display:none}table.av-ap td{border:0;padding:4px 12px}table.av-ap tr{border-bottom:1px solid var(--line);padding:8px 0}}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr) 4.5em}.bar .track{grid-column:1/-1;grid-row:2}.mk{font-size:12px}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="in">
+<div class="date">Point au 23 décembre 2026</div>
+<h1>Jaëvi : où en est-on ?</h1>
+<p>Karine, depuis le dernier point, <strong>la page des portes ouvertes est en ligne</strong> avec tes retours (le carton d'invitation à retirer au club, la nouvelle devanture, les frais d'inscription offerts), et <strong>la campagne Google est prête</strong> : elle démarre toute seule le 31 décembre. Le site a aussi été nettoyé : horaires, fautes, anciennes pages d'offres. <strong>J'ai besoin de toi avant le 31 décembre</strong> pour valider les annonces : elles sont plus bas.</p>
+</div></header>
+
+<section class="band"><div class="in">
+<h2>Avancement par mission</h2>
+<p class="lead">Nombre d'étapes terminées sur le total prévu pour chaque mission.</p>
+<div class="bars" id="bars"></div>
+<div class="time" id="time" aria-label="Frise des dates clés"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+<h2>Avant / après : ce qui a changé sur les sites</h2>
+<p class="lead">Les captures « avant » datent de l'audit de novembre, les captures « après » ont été prises les 14 et 23 décembre. Cliquez sur une image pour l'agrandir.</p>
+<div class="aa">
+<article class="paire"><h3>La page des portes ouvertes</h3><p class="pq">C'est la page qui s'ouvre quand on clique sur les annonces Google. Le formulaire est visible tout de suite, avec les frais d'inscription offerts. Elle est en ligne : <a href="https://www.jaevi.fr/portes-ouvertes/" target="_blank" rel="noopener">voir la page complète</a>.</p><div class="cotes duo"><figure class="ap"><span class="tag">Sur ordinateur</span><a href="img/apres_portes_ouvertes.jpg" target="_blank" rel="noopener"><img src="img/apres_portes_ouvertes.jpg" alt="Page des portes ouvertes du 4 au 14 janvier : Janvier, c'est le bon moment pour vous y remettre, frais d'inscription offerts et formulaire de réservation des 2 séances" loading="lazy"></a></figure><figure class="ap"><span class="tag">Sur téléphone</span><a href="img/apres_portes_ouvertes_mobile.jpg" target="_blank" rel="noopener"><img src="img/apres_portes_ouvertes_mobile.jpg" alt="La même page sur téléphone, avec le bouton Réserver mes 2 séances" loading="lazy"></a></figure></div></article>
+<article class="paire"><h3>Le formulaire de séance découverte</h3><p class="pq">Le texte légal prenait plus de place que les champs à remplir. Le consentement est toujours là, en une phrase, avec un lien pour le détail.</p><div class="cotes"><figure class="av"><span class="tag">Avant</span><a href="img/avant_formulaire.jpg" target="_blank" rel="noopener"><img src="img/avant_formulaire.jpg" alt="Ancien formulaire : quatre champs puis un long texte de consentement sur quatre lignes" loading="lazy"></a></figure><figure class="ap"><span class="tag">Après</span><a href="img/apres_formulaire.jpg" target="_blank" rel="noopener"><img src="img/apres_formulaire.jpg" alt="Nouveau formulaire : quatre champs, une phrase courte à cocher et le bouton Je veux en bénéficier" loading="lazy"></a></figure></div></article>
+<article class="paire"><h3>Après l'envoi d'une demande</h3><p class="pq">Toutes les demandes menaient à la même page, qui parlait de « vos invités ». Chaque formulaire a maintenant sa page (séance découverte, tarifs, contact) avec les prochaines étapes et le numéro du club.</p><div class="cotes"><figure class="av"><span class="tag">Avant</span><a href="img/avant_merci.jpg" target="_blank" rel="noopener"><img src="img/avant_merci.jpg" alt="Ancienne page Merci qui parle de contacter vos invités" loading="lazy"></a></figure><figure class="ap"><span class="tag">Après</span><a href="img/apres_merci.jpg" target="_blank" rel="noopener"><img src="img/apres_merci.jpg" alt="Nouvelle page : Merci, votre demande de séance découverte est bien arrivée, puis trois étapes et le bouton Appeler le club" loading="lazy"></a></figure></div></article>
+<article class="paire"><h3>L'e-mail reçu juste après une demande</h3><p class="pq">Il confirme que la demande est bien arrivée et explique la suite. Il est maintenant aux couleurs du club, pour les portes ouvertes, la séance découverte, les tarifs, le contact et l'École Aqua.</p><div class="cotes"><figure class="av"><span class="tag">Avant</span><div class="ancien">Bonjour Camille,<br><br>Merci, votre demande pour les portes ouvertes est bien arrivée.<br><br>Et maintenant ?<br>L'accueil vous appelle très vite au 06 39 98 00 01 pour vous inviter à passer au club retirer votre carton d'invitation. […]<br><br>Pour vos séances, pensez à prendre :<br>- une tenue de sport et des baskets propres ;<br>- une serviette ;<br>- un maillot de bain si vous voulez tester l'aqua.<br><br>[…]<br><br>À très vite,<br>L'équipe Jaëvi</div><figcaption>Du texte simple, sans logo ni bouton (extrait).</figcaption></figure><figure class="ap"><span class="tag">Après</span><a href="img/apres_confirmation.jpg" target="_blank" rel="noopener"><img src="img/apres_confirmation.jpg" alt="E-mail de confirmation des portes ouvertes avec le logo Jaëvi, les affaires à prendre et le bouton Appeler le club" loading="lazy"></a><figcaption>Exemple avec un prénom et un numéro fictifs.</figcaption></figure></div></article>
+<article class="paire"><h3>Les avis affichés sur le site</h3><p class="pq">Sur toutes les pages, des témoignages d'exemple du thème n'avaient jamais été remplacés, à côté d'une note figée. Ce sont maintenant les vrais avis Google, mis à jour tout seuls.</p><div class="cotes"><figure class="av"><span class="tag">Avant</span><div class="ancien"><q>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Vivamus tempus consectetur mi nec hendrerit. Integer id est massa.</q><b>Docteur Who · Ostéopathe</b><div class="sep"></div><q>Lorem ipsum dolor sit amet…</q><b>Docteur Strange · Kinésithérapeute</b><div class="sep"></div>Note moyenne Jaëvi Club <b style="display:inline">4.8/5</b>, « calculé sur 154 avis », chiffre écrit à la main</div><figcaption>Texte relevé sur l'ancienne page d'accueil.</figcaption></figure><figure class="ap"><span class="tag">Après</span><a href="img/apres_avis.jpg" target="_blank" rel="noopener"><img src="img/apres_avis.jpg" alt="Encart Google : Excellent, 243 avis, et un avis récent de Mohssine Saknati" loading="lazy"></a><figcaption>La vraie note : 4,5/5 sur 243 avis, avec les derniers avis.</figcaption></figure></div></article>
+<article class="paire"><h3>Le plan d'accès</h3><p class="pq">La carte affichait « Impossible de charger Google Maps correctement » sur toutes les pages. Elle est remplacée par la carte de la fiche Google : plus de clé à gérer, un clic ouvre l'itinéraire.</p><div class="cotes"><figure class="av"><span class="tag">Avant</span><a href="img/avant_carte.jpg" target="_blank" rel="noopener"><img src="img/avant_carte.jpg" alt="Ancienne carte grisée avec le message d'erreur de Google Maps" loading="lazy"></a></figure><figure class="ap"><span class="tag">Après</span><a href="img/apres_carte.jpg" target="_blank" rel="noopener"><img src="img/apres_carte.jpg" alt="Nouvelle carte Google qui montre Jaëvi au Carrefour de l'Europe avec sa note" loading="lazy"></a></figure></div></article>
+<article class="paire"><h3>Une personne demande une séance découverte, puis plus rien</h3><p class="pq">Si l'accueil n'arrivait pas à la joindre, elle n'avait plus de nouvelles. Depuis le 10 décembre, un e-mail part tout seul 3 jours après sa demande (un autre existe pour les demandes de tarifs). Les parents pré-inscrits à l'École Aqua ont aussi le leur depuis le 23 décembre.</p><div class="cotes"><figure class="av"><span class="tag">Avant</span><div class="vide">Aucun message après la demande</div></figure><figure class="ap"><span class="tag">Après</span><a href="img/apres_relance.jpg" target="_blank" rel="noopener"><img src="img/apres_relance.jpg" alt="E-mail de relance : Bonjour Camille, avez-vous pu fixer le jour avec l'accueil, avec le bouton Appeler le club" loading="lazy"></a><figcaption>Séance découverte, exemple avec un prénom fictif.</figcaption><a href="img/apres_relance_aqua.jpg" target="_blank" rel="noopener"><img src="img/apres_relance_aqua.jpg" alt="E-mail de relance aux parents : L'accueil a-t-il pu confirmer la place de votre enfant, avec le bouton Appeler le club" loading="lazy"></a><figcaption>Parents de l'École Aqua.</figcaption></figure></div></article>
+<article class="paire"><h3>Inscrire son enfant à l'École Aqua</h3><p class="pq">Il fallait imprimer le bulletin, le remplir à la main et l'apporter à l'accueil. Les parents pré-inscrivent maintenant leur enfant en ligne, sur leur téléphone ; l'accueil les rappelle pour confirmer la place.</p><div class="cotes"><figure class="av"><span class="tag">Avant</span><a href="img/avant_aqua.jpg" target="_blank" rel="noopener"><img src="img/avant_aqua.jpg" alt="Ancien bulletin d'inscription papier de l'École Aqua 2026-2027" loading="lazy"></a></figure><figure class="ap"><span class="tag">Après</span><a href="img/apres_aqua_haut.jpg" target="_blank" rel="noopener"><img src="img/apres_aqua_haut.jpg" alt="Nouvelle page École aquatique pour enfants à Mâcon, avec le bouton Pré-inscrire mon enfant" loading="lazy"></a><a href="img/apres_aqua_formulaire.jpg" target="_blank" rel="noopener"><img src="img/apres_aqua_formulaire.jpg" alt="Formulaire en ligne : prénom de l'enfant, date de naissance, créneau du mercredi et pack de séances" loading="lazy"></a></figure></div></article>
+<article class="paire"><h3>Le site d'Aväa</h3><p class="pq">Les quatre corrections prévues, faites et vérifiées en ligne le 14 décembre.</p>
+<table class="av-ap"><tr><th>Où</th><th>Avant</th><th>Après</th></tr>
+<tr><td>Téléphone dans la FAQ (Le concept)</td><td class="x">07 56 46 82, numéro incomplet</td><td>07 56 46 26 82</td></tr>
+<tr><td>Délai d'annulation (Planning)</td><td class="x">12 h, alors que la page Tarifs et les conditions de vente disent 24 h</td><td>24 h partout</td></tr>
+<tr><td>Avis (Tarifs, Offre découverte, Votre commande)</td><td class="x">Le même avis de « Karine » affiché trois fois</td><td>Trois vrais avis Google : Floriane, Nathalie et Momsi</td></tr>
+<tr><td>Titre dans Google (accueil)</td><td class="x">Aväa Studio - Pilates reformer Mâcon - Aväa Studio - Pilates reformer</td><td>Pilates Reformer à Mâcon | Aväa Studio</td></tr>
+</table></article>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+<h2>Le détail</h2>
+<div class="legend"><span><i class="ic" style="background:var(--anis);color:#13233F;display:inline-grid">✓</i>Fait</span><span><i class="ic" style="border:2px solid var(--warn);color:var(--warn);display:inline-grid">…</i>En cours</span><span><i class="ic" style="border:2px solid var(--line);display:inline-grid"></i>À venir</span></div>
+<div class="grid" id="cards"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+<div class="note">
+<h3>Ce que j'ai découvert en route</h3>
+<p>Le compte Google Ads est relié à un compte de fiches Google qui contient aussi <strong>l'établissement Waterform de Montbéliard</strong> : sans réglage, les annonces pouvaient afficher son adresse. La campagne des portes ouvertes est limitée à la fiche de Jaëvi. J'ai aussi coupé les « recommandations appliquées automatiquement » : Google ajoutait seul des mots-clés et changeait des réglages sur le compte, sans prévenir.</p>
+<p>Les demandes envoyées depuis le site <strong>n'arrivaient plus toutes par e-mail</strong> : Microsoft a coupé l'ancienne méthode d'envoi, une option désactivée bloquait les e-mails de certains formulaires, et le formulaire « Séance découverte » envoyait ses e-mails sous l'adresse du visiteur, ce que les messageries rejettent souvent. Tout passe maintenant par Brevo, avec l'adresse du club comme expéditeur.</p>
+<p>La note Google affichée sur le site était de 4,8/5 sur 154 avis. C'est maintenant la vraie note, mise à jour toute seule : <strong>4,5/5 sur 243 avis</strong>. La carte Google, qui ne s'affichait plus, est réparée sur toutes les pages.</p>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0" id="annonces"><div class="in">
+<h2>Les annonces Google à valider</h2>
+<p class="lead">Elles s'affichent quand quelqu'un cherche une salle de sport, de l'aquagym ou des cours collectifs, à 20 km autour du club. Google assemble lui-même les titres et les textes ci-dessous : chaque recherche peut montrer une combinaison différente. Le premier titre parle toujours des portes ouvertes. Aucune date n'y figure, pour qu'elles restent justes pendant la prolongation. Voici trois exemples (aperçu indicatif).</p>
+<div class="ads">
+<figure class="ad"><figcaption>Recherche « salle de sport mâcon »</figcaption><div class="adbox"><span class="spon">Sponsorisé</span><span class="url">Jaëvi · jaevi.fr › portes-ouvertes › macon</span><b class="adt">Portes ouvertes chez Jaëvi | Salle de sport à Mâcon | Sans engagement</b><p>Découvrez gratuitement notre club au travers de 2 séances découvertes. Sans engagement. Frais d'inscription offerts selon formule si vous adhérez pendant les portes ouvertes.</p></div></figure>
+<figure class="ad"><figcaption>Recherche « aquagym mâcon »</figcaption><div class="adbox"><span class="spon">Sponsorisé</span><span class="url">Jaëvi · jaevi.fr › portes-ouvertes › macon</span><b class="adt">2 séances découvertes offertes | Aquagym à Mâcon | Aquabike et aqua jump</b><p>Frais d'inscription offerts selon formule si vous adhérez pendant les portes ouvertes. Laissez vos coordonnées : l'accueil vous appelle pour vous inviter à passer au club.</p></div></figure>
+<figure class="ad"><figcaption>Recherche « pilates mâcon »</figcaption><div class="adbox"><span class="spon">Sponsorisé</span><span class="url">Jaëvi · jaevi.fr › portes-ouvertes › macon</span><b class="adt">Portes ouvertes en janvier | Cours collectifs à Mâcon | Pilates, yoga et Les Mills</b><p>Découvrez gratuitement notre club au travers de 2 séances découvertes. Sans engagement. Piscine, plateau cardio, cours collectifs et sport santé, au Carrefour de l'Europe.</p></div></figure>
+</div>
+<div class="grid lists">
+<div class="card"><h3>Tous les titres possibles</h3><p class="meta">30 caractères au plus chacun, règle de Google</p>
+<p class="sub">Toujours en premier (un des trois)</p><ul class="chips"><li>Portes ouvertes chez Jaëvi</li><li>2 séances découvertes offertes</li><li>Portes ouvertes en janvier</li></ul>
+<p class="sub">Ensuite</p><ul class="chips"><li>Club sport et santé à Mâcon</li><li>Réservez vos 2 séances</li><li>Sans engagement</li><li>Au Carrefour de l'Europe</li><li>Janvier, le bon moment</li><li>Remettez-vous au sport</li><li>L'accueil vous appelle</li><li>Découvrez le club gratuitement</li><li>Venez essayer le club</li></ul>
+<p class="sub">Selon la recherche</p><ul class="chips"><li>Salle de sport à Mâcon</li><li>Fitness, aqua et cardio</li><li>Piscine, cardio et cours</li><li>Aquagym et aquabike à Mâcon</li><li>Aquagym à Mâcon</li><li>Aquabike et aqua jump</li><li>Cours collectifs à Mâcon</li><li>Pilates, yoga et Les Mills</li></ul></div>
+<div class="card"><h3>Les textes</h3><p class="meta">Deux s'affichent sous les titres</p>
+<ul class="st txt"><li>Découvrez gratuitement notre club au travers de 2 séances découvertes. Sans engagement.</li><li>Frais d'inscription offerts selon formule si vous adhérez pendant les portes ouvertes.</li><li>Laissez vos coordonnées : l'accueil vous appelle pour vous inviter à passer au club.</li><li>Piscine, plateau cardio, cours collectifs et sport santé, au Carrefour de l'Europe.</li></ul>
+<p class="sub">Petites mentions sous l'annonce</p><ul class="chips"><li>2 séances découvertes</li><li>Sans engagement</li><li>Piscine et aquagym</li><li>Aquabike et aqua jump</li><li>Plateau cardio</li><li>Cours collectifs</li><li>Sport santé</li></ul>
+<p class="sub">Liens sous l'annonce</p><ul class="chips"><li>Les activités aqua</li><li>Cours collectifs</li><li>Cardio et musculation</li><li>Plannings des cours</li></ul>
+<p class="fine">Google ne permet pas l'astérisque : « selon formule » le remplace. Le numéro du club (03 85 20 25 49) peut aussi s'afficher.</p></div>
+</div>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="in">Jonathan Hauët · mis à jour le 23 décembre 2026</div></footer>
+
+<script>
+{
+const M=[
+ {t:"Portes ouvertes de janvier",s:"Google Ads · mission 1",items:[
+  ["ok","Accès au compte Google Ads et budget validé","650 à 750 € pour janvier, payés directement à Google"],
+  ["ok","Page des portes ouvertes en ligne","Avec tes retours du 17 décembre, tes photos et une vidéo du club. Elle passe toute seule à « prolongées jusqu'au 23 janvier » le 15 janvier"],
+  ["ok","Mesure des demandes dans Google Ads","Chaque formulaire envoyé et chaque appel venu d'une annonce sont comptés"],
+  ["ok","Campagne Google préparée","Recherches Google à 20 km autour du club, du 31 décembre au 23 janvier, 672 € au plus. La campagne de décembre s'arrête le 30"],
+  ["cours","Demandes des portes ouvertes envoyées dans Pipedrive","Branché ; il reste un essai complet à faire avant le 31 décembre"],
+  ["cours","Ta validation des annonces","Avant le 31 décembre, voir plus bas"],
+  ["todo","Lancement le 31 décembre et suivi","Chaque jour ouvré la première semaine, puis trois fois par semaine, jusqu'au 23 janvier"],
+  ["todo","Bilan chiffré","Début février : coût par demande, comparé aux campagnes passées"]]},
+ {t:"Plus de contacts sur jaevi.fr",s:"Site · mission 2",items:[
+  ["ok","E-mails des formulaires rétablis","Envoi par Brevo, au nom du club"],
+  ["ok","Case de consentement courte","Une seule phrase au lieu du long texte, sur Séance découverte, Tarifs et Contact"],
+  ["ok","Une page de remerciement par formulaire","Séance découverte, Tarifs, Contact, avec les prochaines étapes et le numéro du club"],
+  ["ok","Vrais avis Google et carte réparée","Sur toutes les pages qui affichaient l'ancien encart"],
+  ["ok","E-mail de confirmation pour chaque visiteur","Portes ouvertes, Séance découverte, Tarifs, Contact et École Aqua, aux couleurs du club depuis le 23 décembre"],
+  ["ok","Relance automatique 3 jours après","Un e-mail aux personnes qui ont demandé une séance découverte ou les tarifs, en place depuis le 10 décembre"],
+  ["ok","Horaires, fautes et anciennes pages d'offres","Fait le 17 décembre avec tes réponses : horaires de la page Contact, hammam retiré, fautes corrigées sur 13 pages et 35 activités, 47 anciennes offres redirigées vers la séance découverte"]]},
+ {t:"Pré-inscription à l'École Aqua",s:"Mission 3",items:[
+  ["ok","Page École Aqua en ligne","Niveaux, tarifs, photos, questions fréquentes, plan d'accès"],
+  ["ok","Formulaire de pré-inscription pour les parents","Enfant, date de naissance, créneau, pack"],
+  ["ok","Page de remerciement et e-mails","Un e-mail à l'accueil, un e-mail de confirmation au parent"],
+  ["cours","Demandes envoyées dans Pipedrive","Branché ; il reste à confirmer un essai complet"],
+  ["ok","Relance des parents 3 jours après","Un e-mail aux parents pré-inscrits, au cas où l'accueil n'aurait pas réussi à les joindre. Testé et actif depuis le 23 décembre"]]},
+ {t:"Corrections du site d'Aväa",s:"Mission 5",items:[
+  ["ok","Numéro de téléphone complet dans la FAQ","07 56 46 26 82"],
+  ["ok","Délai d'annulation : 24 h partout","Comme la page Tarifs et les conditions de vente"],
+  ["ok","Trois vrais avis Google à la place de l'avis répété","Pages Tarifs, Offre découverte et Votre commande"],
+  ["ok","Titre propre dans Google","« Pilates Reformer à Mâcon | Aväa Studio » ; Google peut mettre quelques jours à l'afficher"]]}
+];
+const ICON={ok:"✓",cours:"…",todo:""};
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+document.getElementById('bars').innerHTML=M.map(m=>{const d=m.items.filter(i=>i[0]==="ok").length,n=m.items.length,p=Math.round(d/n*100);return `<div class="bar"><div><b>${esc(m.t)}</b><small>${esc(m.s)}</small></div><div class="track" role="img" aria-label="${d} étapes sur ${n}"><div class="fill" style="width:${p}%"></div></div><div class="num">${d} sur ${n}</div></div>`}).join('');
+document.getElementById('cards').innerHTML=M.map(m=>{const d=m.items.filter(i=>i[0]==="ok").length;return `<article class="card"><h3>${esc(m.t)}</h3><p class="meta">${esc(m.s)} · ${d} étape${d>1?"s":""} sur ${m.items.length}</p><ul class="st">${m.items.map(i=>`<li class="${i[0]}"><span class="ic">${ICON[i[0]]}</span><span>${esc(i[1])}${i[2]?`<small>${esc(i[2])}</small>`:""}</span></li>`).join('')}</ul></article>`}).join('');
+const T0=new Date(2026,11,1),T1=new Date(2027,0,31),span=T1-T0,pos=d=>((d-T0)/span*100).toFixed(2)+'%';
+const today=new Date(2026,11,23);
+const MK=[[new Date(2026,11,4),"4 déc. · accord","",1,"l"],[today,"23 déc.","aujourd'hui",0,"today"],[new Date(2026,11,31),"31 déc. · début des annonces","",1,""],[new Date(2027,0,4),"4 janv.","portes ouvertes",0,""],[new Date(2027,0,23),"23 janv.","fin",0,"r"]];
+document.getElementById('time').innerHTML=`<div class="axis"></div><div class="range" style="left:${pos(new Date(2027,0,4))};width:calc(${pos(new Date(2027,0,23))} - ${pos(new Date(2027,0,4))})" title="Portes ouvertes du 4 au 23 janvier"></div>`+MK.map(m=>`<div class="mk ${m[3]?"alt":""} ${m[4]}" style="left:${pos(m[0])}"><span>${m[1]}</span><i></i>${m[2]?`<em>${m[2]}</em>`:""}</div>`).join('');
+}
+</script>
+</body>
+</html>

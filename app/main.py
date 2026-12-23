@@ -157,6 +157,7 @@ from . import (
     pipette_routes,
     suivi_ads,
     suivi_assorh,
+    suivis_clients,
     maquettes,
     reporting_sheet,
     jsonld_agences,
@@ -585,6 +586,7 @@ app.include_router(stats_salveo.routeur)          # statistiques Search Console 
 app.include_router(suivi_site.routeur)            # suivi du site d'un client, générique (Jaëvi : /suivi/jaevi/<jeton>, /suivi-site/jaevi)
 app.include_router(rapport_ads.routeur)           # rapport Google Ads d'un client, mis à jour tout seul (French Habitat : /rapport-ads/french-habitat/<jeton>)
 app.include_router(maquettes.routeur)             # maquettes de sites clients, aperçu public non indexé (/maquettes/<nom>/)
+app.include_router(suivis_clients.routeur)        # page de suivi de mission partagée avec un client (/suivi-client/<slug>/)
 app.include_router(outil_avis_public.routeur)     # QR code d'avis Google pour l'outil gratuit de jonathanhauet.com (/api/avis-google/...)
 app.include_router(outils_gratuits_public.routeur)  # 3 outils gratuits de jonathanhauet.com : site lisible, recherches Google, réponse de l'IA (/api/outils/...)
 templates = Jinja2Templates(directory=os.path.join(DOSSIER_APP, "templates"))
