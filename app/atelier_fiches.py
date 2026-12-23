@@ -35,6 +35,7 @@ MIN_PREUVE = 8                              # une citation plus courte ne prouve
 MAX_CONTEXTE = 14000
 MAX_QUESTIONS = 5
 MAX_ENVOIS_AFFICHES = 5
+LANGUES_PAYS = {"US": "en", "GB": "en", "IE": "en", "IT": "it", "ES": "es", "DE": "de", "AT": "de"}
 
 
 class ErreurAtelier(RuntimeError):
@@ -133,6 +134,11 @@ def categories_de(infos: dict) -> list:
     categories = (infos or {}).get("categories") or {}
     toutes = [categories.get("primaryCategory") or {}] + list(categories.get("additionalCategories") or [])
     return [{"id": c["name"], "nom": c.get("displayName") or c["name"]} for c in toutes if c.get("name")]
+
+
+def langue_du_pays(infos: dict) -> str:
+    """Langue declaree a Google pour un nouveau service quand la fiche n'en a encore aucun : celle du pays de l'adresse, le francais sinon."""
+    return LANGUES_PAYS.get(((infos or {}).get("storefrontAddress") or {}).get("regionCode", ""), "fr")
 
 
 def cle_titre(titre: str) -> str:
@@ -471,7 +477,7 @@ def _nouveaux_services(identifiants, infos: dict, nouveaux: list, controler) -> 
     libelles = libelles_des_types(identifiants, infos)
     deja = {cle_titre(n) for n in (nom_service(item, libelles) for _, item in services_avec_cles(infos)) if n}
     standards = types_standard(identifiants, infos)
-    langue = next((l for l in (((s.get("freeFormServiceItem") or {}).get("label") or {}).get("languageCode") for s in infos.get("serviceItems") or []) if l), "fr")
+    langue = next((l for l in (((s.get("freeFormServiceItem") or {}).get("label") or {}).get("languageCode") for s in infos.get("serviceItems") or []) if l), langue_du_pays(infos))
     resultat = []
     for nouveau in nouveaux:
         titre = " ".join(str(nouveau.get("titre") or "").split())
