@@ -402,11 +402,12 @@ def descriptions_du_groupe(db: Session, client) -> list:
 
 # ---------- Envoi sur Google ----------
 
-def appliquer(db: Session, client, description, services: dict, retour: bool = False, nouveaux: list = None, retirer: list = None) -> dict:
+def appliquer(db: Session, client, description, services: dict, retour: bool = False, nouveaux: list = None, retirer: list = None, remettre: list = None) -> dict:
     """
     Envoie sur Google la description (None : inchangee), les descriptions de services {cle: texte} et les nouveaux services
     [{"titre", "description", "categorie"}]. La fiche est relue juste avant : seul ce qui est demande change.
-    retour : on remet des textes d'avant (ils peuvent etre vides et ne sont pas controles) et on retire les services ajoutes (retirer : leurs cles).
+    retirer : cles de services a enlever de la fiche (gardes en entier dans l'historique). retour : on remet des textes d'avant (ils peuvent etre vides
+    et ne sont pas controles), on retire les services ajoutes et on remet tels quels ceux qui avaient ete retires (remettre).
     """
     identifiants, infos = lire_fiche(db, client)
     donnees, champs, avant, apres = {}, [], {}, {}
@@ -429,7 +430,7 @@ def appliquer(db: Session, client, description, services: dict, retour: bool = F
             donnees["profile"] = {"description": nouveau}
             champs.append("profile.description")
             avant["description"], apres["description"] = description_de(infos), nouveau
-    if services or nouveaux or retirer:
+    if services or nouveaux or retirer or remettre:
         infos_services = copy.deepcopy(infos)
         presents = dict(services_avec_cles(infos_services))
         absents = [cle for cle in services or {} if cle not in presents]
@@ -445,6 +446,7 @@ def appliquer(db: Session, client, description, services: dict, retour: bool = F
                 modifies[cle] = (ancien, nouveau)
         retires = [presents[cle] for cle in retirer or [] if cle in presents]
         ajoutes = _nouveaux_services(identifiants, infos, nouveaux or [], controler)
+        ajoutes += [copy.deepcopy(item) for cle, item in services_avec_cles({"serviceItems": remettre or []}) if cle not in presents]
         liste = [item for item in infos_services.get("serviceItems") or [] if not any(item is r for r in retires)] + ajoutes
         if modifies or retires or ajoutes:
             donnees["serviceItems"] = liste      # Google attend la liste entiere : les autres services sont renvoyes tels quels
@@ -455,7 +457,7 @@ def appliquer(db: Session, client, description, services: dict, retour: bool = F
         if ajoutes:
             avant["ajoutes"] = apres["ajoutes"] = [cle for cle, item in services_avec_cles({"serviceItems": liste}) if any(item is a for a in ajoutes)]
         if retires:
-            apres["retires"] = len(retires)
+            avant["retires"], apres["retires"] = retires, len(retires)
     if not champs:
         raise ErreurAtelier("Rien à changer : c'est déjà sur la fiche.")
     try:
@@ -640,14 +642,16 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
 
     @routeur.post("/{client_id}/appliquer")
     def application(client_id: int, request: Request, donnees: dict = Body(default={}), db: Session = Depends(obtenir_session)):
-        """Envoie sur Google ce que Jonathan a coche. Corps : description (texte ou null), services {cle: texte}, nouveaux [{titre, description, categorie}]."""
+        """Envoie sur Google ce que Jonathan a coche. Corps : description (texte ou null), services {cle: texte}, nouveaux [{titre, description, categorie}],
+        retirer [cles de services]."""
         client, erreur = client_ou_erreur(request, db, client_id)
         if erreur:
             return erreur
         description = donnees.get("description")
         services = donnees.get("services") if isinstance(donnees.get("services"), dict) else {}
         nouveaux = [n for n in donnees["nouveaux"] if isinstance(n, dict)] if isinstance(donnees.get("nouveaux"), list) else []
-        return envoyer(db, client, description if isinstance(description, str) else None, {str(k): str(v) for k, v in services.items()}, nouveaux=nouveaux)
+        return envoyer(db, client, description if isinstance(description, str) else None, {str(k): str(v) for k, v in services.items()}, nouveaux=nouveaux,
+                       retirer=[str(c) for c in donnees["retirer"]] if isinstance(donnees.get("retirer"), list) else [])
 
     @routeur.post("/{client_id}/revenir/{envoi_id}")
     def revenir(client_id: int, envoi_id: int, request: Request, db: Session = Depends(obtenir_session)):
@@ -658,6 +662,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if not envoi or envoi.client_id != client.id:
             return JSONResponse({"erreur": "Envoi introuvable."}, status_code=404)
         avant = json.loads(envoi.avant or "{}")
-        return envoyer(db, client, avant.get("description"), avant.get("services") or {}, retour=True, retirer=avant.get("ajoutes") or [])
+        return envoyer(db, client, avant.get("description"), avant.get("services") or {}, retour=True, retirer=avant.get("ajoutes") or [],
+                       remettre=avant.get("retires") or [])
 
     return routeur
