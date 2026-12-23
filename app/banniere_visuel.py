@@ -258,7 +258,7 @@ def _pastilles(image: Image.Image, prestations: list, x0: int, x1: int, y0: int,
         for ligne in lignes:
             d.text((x + diametre + 14, y_texte), ligne, font=police, fill=(255, 255, 255), anchor="lm")
             y_texte += interligne
-        picto = _picto(prestation["icone"], diametre, marque, barre)
+        picto = _picto(prestation["icone"], diametre, marque, barre and prestation["icone"].startswith("nuisible-"))     # on ne barre que les nuisibles, jamais « Diagnostic » ou « Matelas »
         image.alpha_composite(picto, (int(x), int(y + haut / 2 - diametre / 2)))
         d = ImageDraw.Draw(image)
 
