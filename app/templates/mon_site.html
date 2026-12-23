@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% set page_actuelle = "mon_site" %}
+{% block titre %}Mon site : quoi faire maintenant{% endblock %}
+{% macro evo(e) %}{% if e %}<span class="ms-evo {{ e.lecture }}">{{ e.texte }}</span>{% endif %}{% endmacro %}
+{% macro tableau(lignes) %}
+<div class="ms-defile"><table class="ms-tab"><thead><tr><th>Page</th><th>État</th><th class="n">Clics Google</th><th class="n">Avant</th><th class="n">Affichages</th><th class="n">Position</th><th class="n">Visites</th><th class="n">Demandes</th></tr></thead><tbody>
+{% for l in lignes %}<tr><td><a href="{{ l.url }}" target="_blank" rel="noopener">{{ l.nom }}</a></td><td><span class="ms-etat {{ l.lecture }}">{{ l.verdict }}</span></td><td class="n"><strong>{{ l.clics }}</strong></td><td class="n">{{ l.avant }}</td><td class="n">{{ l.affichages }}</td><td class="n">{{ l.position }}</td><td class="n">{{ l.visites }}</td><td class="n">{{ l.demandes }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endmacro %}
+{% block contenu %}
+<style>
+.ms{max-width:1120px}
+.ms h2{margin:2.2rem 0 .3rem;font-size:1.2rem}
+.ms-tete{display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:flex-start}
+.ms-tete h1{margin:0 0 .3rem}
+.ms-outils{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ms-outils form{margin:0}
+.ms .discret{color:var(--texte-discret);font-size:.9rem;margin:0 0 1rem;line-height:1.5}
+.ms-choix{display:inline-flex;border:1px solid var(--carte-bordure);border-radius:10px;overflow:hidden;background:var(--carte)}
+.ms-choix a{padding:8px 14px;font-size:.88rem;font-weight:600;text-decoration:none;color:var(--texte)}
+.ms-choix a.actif{background:var(--bouton-fond);color:#fff}
+.ms-carte{background:var(--carte);border:1px solid var(--carte-bordure);border-radius:var(--rayon);box-shadow:var(--ombre);padding:18px 20px;margin-bottom:14px;min-width:0}
+.ms-note{background:var(--attention-clair);border:1px solid var(--attention);color:var(--texte);border-radius:var(--rayon);padding:12px 16px;margin:14px 0;line-height:1.5;font-size:.93rem}
+.ms-actions{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.ms-action{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:4px 16px;align-items:start}
+.ms-num{width:32px;height:32px;border-radius:50%;background:var(--accent-clair);color:var(--accent);font-weight:800;display:flex;align-items:center;justify-content:center}
+.ms-action h3{margin:3px 0 6px;font-size:1.05rem}
+.ms-action p{margin:0 0 8px;line-height:1.5;font-size:.94rem}
+.ms-faire{border-left:3px solid var(--accent);padding-left:12px}
+.ms-gain{text-align:right;white-space:nowrap;font-size:.8rem;color:var(--texte-discret);line-height:1.35}
+.ms-gain strong{display:block;font-size:1.35rem;color:var(--texte)}
+.ms-action details{font-size:.88rem;color:var(--texte-discret)}
+.ms-action details ul{margin:6px 0 0;padding-left:18px;line-height:1.6}
+.ms-action summary{cursor:pointer}
+.ms-tuiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+.ms-tuile{margin:0;display:flex;flex-direction:column;gap:4px}
+.ms-tuile .t{font-size:.85rem;font-weight:600;color:var(--texte-discret)}
+.ms-tuile .v{font-size:1.9rem;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.ms-tuile small{color:var(--texte-discret);line-height:1.4;font-size:.78rem}
+.ms-evo{align-self:flex-start;font-size:.78rem;font-weight:700;border-radius:999px;padding:2px 9px;background:var(--fond);color:var(--texte)}
+.ms-evo.bon{background:var(--succes-clair);color:var(--texte)}.ms-evo.mauvais{background:var(--danger-clair);color:var(--texte)}
+.ms-deux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.ms-carte h3{margin:0 0 6px;font-size:1rem}
+.ms-barres{display:flex;gap:2px;align-items:flex-end;height:180px;border-bottom:1px solid var(--carte-bordure);margin-top:14px}
+.ms-barre{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-width:0;position:relative}
+.ms-barre i{display:block;width:min(24px,80%);background:var(--accent);border-radius:4px 4px 0 0;min-height:1px}
+.ms-barre:hover i,.ms-barre:focus-visible i{filter:brightness(.85)}
+.ms-barre.repere::before{content:"";position:absolute;top:0;bottom:0;left:0;border-left:2px dashed var(--texte-discret)}
+.ms-barre b{font-size:.74rem;font-weight:600;color:var(--texte-discret);margin-bottom:3px}
+.ms-axe{display:flex;gap:2px}.ms-axe small{flex:1;text-align:center;font-size:.72rem;color:var(--texte-discret);padding-top:5px;min-width:0}
+.ms-reperes{margin:12px 0 0;padding:0;list-style:none;font-size:.86rem;color:var(--texte-discret);line-height:1.6}
+.ms-defile{overflow-x:auto}
+.ms-tab{width:100%;border-collapse:collapse;font-size:.9rem}
+.ms-tab th{text-align:left;font-size:.76rem;color:var(--texte-discret);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--carte-bordure);white-space:nowrap}
+.ms-tab td{padding:9px 10px;border-bottom:1px solid var(--carte-bordure);vertical-align:middle}
+.ms-tab tr:last-child td{border-bottom:0}
+.ms-tab .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ms-etat{display:inline-block;white-space:nowrap;font-size:.78rem;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--fond);color:var(--texte)}
+.ms-etat.mal{background:var(--danger-clair)}.ms-etat.attention{background:var(--attention-clair)}.ms-etat.bien{background:var(--succes-clair)}
+.ms-bulle{position:fixed;z-index:50;display:none;max-width:280px;background:var(--texte);color:var(--carte);font-size:.82rem;line-height:1.4;border-radius:8px;padding:8px 11px;pointer-events:none}
+@media(max-width:900px){.ms-tuiles{grid-template-columns:repeat(2,minmax(0,1fr))}.ms-deux{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.ms-carte{padding:15px}.ms-action{grid-template-columns:36px minmax(0,1fr)}.ms-gain{grid-column:2;text-align:left}.ms-gain strong{display:inline;font-size:1.05rem}.ms-barre b{display:none}.ms-axe small:nth-child(even){visibility:hidden}.ms-axe small{white-space:nowrap}}
+</style>
+<div class="ms">
+  <div class="ms-tete">
+    <div><h1>Mon site : quoi faire maintenant</h1>
+      <p class="discret">jonathanhauet.com, d'après Search Console et Google Analytics.{% if v %} Du {{ v.du }} au {{ v.au }}, comparé aux {{ v.nb }} jours d'avant.{% endif %}{% if maj %} Lu le {{ maj }}.{% endif %}</p></div>
+    <div class="ms-outils">
+      <span class="ms-choix">{% for p in periodes %}<a href="/mon-site?periode={{ p }}"{% if p == nb %} class="actif" aria-current="page"{% endif %}>{{ p }} jours</a>{% endfor %}</span>
+      <form method="post" action="/mon-site/actualiser"><button class="bouton-secondaire"{% if en_lecture %} disabled{% endif %}>{{ "Lecture en cours…" if en_lecture else "↻ Actualiser" }}</button></form>
+      <a class="bouton-secondaire" href="/suivi-site/jonathan">Tous les chiffres</a>
+    </div>
+  </div>
+  {% if erreur %}<p class="message-erreur">Lecture impossible : {{ erreur }}</p>{% endif %}
+  {% if not v %}<p class="ms-note">{% if en_lecture %}Première lecture des chiffres chez Google : une minute environ. La page se recharge toute seule.{% else %}Les chiffres ne sont pas encore disponibles.{% endif %}</p>
+  {% else %}
+  {% for nom, texte in v.erreurs.items() %}<p class="message-erreur">{{ {"analytics": "Google Analytics", "inspection": "Présence des pages dans Google"}[nom] }} : {{ texte }}</p>{% endfor %}
+  {% if v.refonte and not v.refonte.fini %}<p class="ms-note"><strong>Trop tôt pour juger la refonte.</strong> Google a donné {{ v.refonte.jours }} jour{{ "s" if v.refonte.jours > 1 }} sur {{ v.refonte.sur }} depuis le {{ v.date_refonte }}. Verdict possible à partir du {{ v.refonte.pret }}. D'ici là, évite de rechanger ces pages, sauf pour les actions ci-dessous.</p>{% endif %}
+
+  <h2>À faire, dans cet ordre</h2>
+  <p class="discret">Les pages qui amènent des clients passent devant les articles. Les gains sont des ordres de grandeur, pas des promesses.</p>
+  {% if v.actions %}<ol class="ms-actions">{% for a in v.actions %}
+    <li class="ms-carte ms-action" style="margin:0"><span class="ms-num">{{ loop.index }}</span>
+      <div><h3>{{ a.titre }}</h3><p>{{ a.pourquoi }}</p><p class="ms-faire">{{ a.faire }}</p>
+        {% if a.preuves %}<details><summary>Voir les chiffres</summary><ul>{% for p in a.preuves %}<li>{{ p }}</li>{% endfor %}</ul></details>{% endif %}
+        {% if a.url %}<a href="{{ a.url }}" target="_blank" rel="noopener">Ouvrir la page</a>{% endif %}</div>
+      <div class="ms-gain">{% if a.gain >= 1 %}<strong>≈ +{{ a.gain }}</strong> clic{{ "s" if a.gain > 1 }} par mois{% endif %}</div></li>{% endfor %}</ol>
+  {% else %}<p class="ms-carte">Rien d'urgent sur cette période. Regarde aussi sur 90 jours : les petits signaux y sont plus visibles.</p>{% endif %}
+
+  <h2>Les chiffres qui comptent</h2>
+  <div class="ms-tuiles">{% for t in v.tuiles %}<div class="ms-carte ms-tuile"><span class="t">{{ t.titre }}</span><span class="v">{{ t.valeur }}</span>{{ evo(t.evo) }}{% if t.vs %}<small>{{ t.vs }}</small>{% endif %}<small>{{ t.source }}</small></div>{% endfor %}</div>
+
+  <div class="ms-carte"><h3>Clics depuis Google, semaine par semaine</h3>
+    <p class="discret" style="margin:0">Semaines complètes seulement. Les traits marquent ce qui a changé sur le site.</p>
+    <div class="ms-barres">{% for s in v.semaines %}<div class="ms-barre{{ ' repere' if s.reperes }}" tabindex="0" data-bulle="{{ s.bulle }}" aria-label="{{ s.bulle }}">{% if loop.last or s.hauteur == 100 %}<b>{{ s.clics }}</b>{% endif %}<i style="height:{{ s.hauteur * 0.88 }}%"></i></div>{% endfor %}</div>
+    <div class="ms-axe" aria-hidden="true">{% for s in v.semaines %}<small>{{ s.court }}</small>{% endfor %}</div>
+    {% if v.semaines|selectattr("reperes")|list %}<ul class="ms-reperes">{% for s in v.semaines if s.reperes %}<li><strong>{{ s.nom }}</strong> : {{ s.reperes|join(", ")|lower }}</li>{% endfor %}</ul>{% endif %}
+    <details><summary class="discret">Voir le tableau</summary><table class="ms-tab"><tr><th>Semaine</th><th class="n">Clics</th><th class="n">Affichages</th></tr>{% for s in v.semaines|reverse %}<tr><td>{{ s.nom }}</td><td class="n">{{ s.clics }}</td><td class="n">{{ s.affichages }}</td></tr>{% endfor %}</table></details>
+    {% if v.refonte %}<p class="discret" style="margin:12px 0 0">Clics par jour : <strong>{{ v.refonte.avant }}</strong> sur les 4 semaines avant la refonte, <strong>{{ v.refonte.apres }}</strong> sur {{ v.refonte.jours }} jour{{ "s" if v.refonte.jours > 1 }} depuis. {{ evo(v.refonte.evo) }} {{ v.refonte.saison or "" }}</p>{% endif %}</div>
+
+  <h2>Tes pages qui amènent des clients</h2>
+  <p class="discret">Clics, affichages et position : Search Console. Visites commencées sur la page et demandes : Google Analytics, donc seulement les visiteurs qui acceptent les cookies.</p>
+  <div class="ms-carte">{{ tableau(v.cles) }}</div>
+  <h2>Tes articles et autres pages</h2>
+  <div class="ms-carte">{% if v.autres %}{{ tableau(v.autres) }}{% else %}Aucune pour l'instant.{% endif %}</div>
+
+  {% if v.ga %}<h2>D'où viennent les visites</h2>
+  <p class="ms-note"><strong>À lire avec prudence.</strong> Sur cette période, Google a envoyé {{ v.clics }} clics et Analytics en a vu {{ v.google }}. Il ne compte que les visiteurs qui acceptent les cookies.{% if not v.comparable %} Le bandeau date du {{ v.date_refonte }} : comparer Analytics avec la période d'avant donnerait une fausse baisse, la page ne le fait donc pas encore.{% endif %} Pour savoir si ton site monte ou descend, fie-toi aux clics de la Search Console.</p>
+  <div class="ms-deux">
+    <div class="ms-carte"><h3>{{ v.visites }} visites mesurées</h3><table class="ms-tab"><tr><th>Provenance</th><th class="n">Visites</th><th class="n">Part</th></tr>{% for c in v.canaux %}<tr><td>{{ c.nom }} {{ evo(c.evo) }}</td><td class="n">{{ c.nb }}</td><td class="n">{{ c.part }} %</td></tr>{% endfor %}</table>
+      <p class="discret" style="margin:12px 0 0">{% if v.ia %}Depuis les assistants IA : {% for nom, n in v.ia %}{{ nom }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}.{% else %}Aucune visite mesurée depuis un assistant IA (ChatGPT, Gemini, Perplexity…).{% endif %}</p></div>
+    <div class="ms-carte"><h3>Ce que les visiteurs font</h3><table class="ms-tab"><tr><th>Action</th><th class="n">Nombre</th></tr>{% for nom, n in v.usages %}<tr><td>{{ nom }}</td><td class="n">{{ n }}</td></tr>{% endfor %}</table>
+      <p class="discret" style="margin:12px 0 0">Compté depuis le 17 décembre 2026.</p></div>
+  </div>{% endif %}
+  {% endif %}
+</div>
+<div class="ms-bulle" id="ms-bulle" role="tooltip"></div>
+<script>
+(function(){
+  var b=document.getElementById('ms-bulle');
+  document.querySelectorAll('.ms [data-bulle]').forEach(function(e){
+    function voir(){b.textContent=e.dataset.bulle;b.style.display='block';var r=e.getBoundingClientRect();b.style.left=Math.min(Math.max(8,r.left+r.width/2-b.offsetWidth/2),innerWidth-b.offsetWidth-8)+'px';b.style.top=Math.max(8,r.top-b.offsetHeight-6)+'px';}
+    function cacher(){b.style.display='none';}
+    e.addEventListener('mouseenter',voir);e.addEventListener('focus',voir);e.addEventListener('mouseleave',cacher);e.addEventListener('blur',cacher);});
+  {% if en_lecture %}var n=0,t=setInterval(function(){if(++n>60){clearInterval(t);return;}fetch('/mon-site/etat').then(function(r){return r.json()}).then(function(d){if(!d.en_lecture){clearInterval(t);location.reload();}}).catch(function(){});},4000);{% endif %}
+})();
+</script>
+{% endblock %}

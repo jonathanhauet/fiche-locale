@@ -147,6 +147,7 @@ from . import (
     actus_salveo,
     atelier_fiches,
     faq_clients,
+    mon_site,
     stories,
     publications_serie,
     mois_google,
@@ -8956,6 +8957,7 @@ app.include_router(actus_salveo.creer_routeur(templates, lambda request: utilisa
 # Atelier fiches : ce qui manque aux fiches Google, textes proposes par l'IA, envoyes seulement au clic de Jonathan (voir atelier_fiches.py)
 app.include_router(atelier_fiches.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id)))
+app.include_router(mon_site.creer_routeur(templates))   # page de decision du site de Jonathan (/mon-site, privee)
 # FAQ d'apres les vraies questions des internautes : reponses ecrites par l'IA d'apres ce que le client a confirme, a copier sur son site (voir faq_clients.py)
 app.include_router(faq_clients.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: _contexte_ia_client(client), lambda db, etiquette_id: _resoudre_espace_et_clients(db, etiquette_id)))

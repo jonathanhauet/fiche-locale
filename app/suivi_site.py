@@ -49,6 +49,16 @@ SITES = {
         # bleu nuit et anis de jaevi.fr ; l'anis ne sert que de fond (boutons, part du cercle), jamais de couleur de texte
         "couleurs": {"nuit": "#1B2B45", "vert": "#1B2B45", "barre": "#3A5A8C", "menthe": "#2E5590", "or": "#C7D540", "jauge": "#eef1e3"},
     },
+    # Le site de Jonathan : detail de la page de decision /mon-site (mon_site.py). « prive » : pas de lien public.
+    "jonathan": {
+        "nom": "Jonathan Hauët", "nom_long": "jonathanhauet.com", "url": "https://www.jonathanhauet.com/", "prive": True, "mot": "site",
+        "ga4": os.getenv("JONATHAN_GA4_PROPRIETE", "365214593"),        # propriete « Jonathan Hauet - GA4 »
+        "marque": ("hauet", "hauett", "jonathanh"), "fiche": "jonathanhauet", "exemple": "expert google business",
+        "logo": "https://www.jonathanhauet.com/wp-content/uploads/2026/12/logo-jonathan-hauet.png",
+        "merci": {"/confirmation-demande": "Formulaire"}, "merci_debut": "/confirmation-demande",
+        "cookies": "Google Analytics ne compte que les visiteurs qui acceptent les cookies, et le bandeau date du 16 décembre 2026 : une comparaison avec avant cette date montre une fausse baisse.",
+        "couleurs": {"nuit": "#0B1626", "vert": "#0E1A2B", "barre": "#1A73E8", "menthe": "#1A73E8", "or": "#FFD21F", "jauge": "#e8f0fe"},
+    },
 }
 DUREE_CACHE = timedelta(hours=12)
 DELAI_APRES_ERREUR = timedelta(minutes=30)
@@ -193,7 +203,7 @@ def chemin_propre(chemin: str) -> str:
     return chemin.rstrip("/") or "/"
 
 
-def lire_ga4(identifiants, propriete: str, debut: date, fin: date, debut_ref: date, fin_ref: date) -> dict:
+def lire_ga4(identifiants, propriete: str, debut: date, fin: date, debut_ref: date, fin_ref: date, merci_debut: str = "/merci") -> dict:
     """Tout ce que la partie « Visites du site » affiche, pour la periode et sa periode de comparaison (9 lectures)."""
     plage = lambda d, f: {"startDate": d.isoformat(), "endDate": f.isoformat()}
     metriques = [{"name": "activeUsers"}, {"name": "sessions"}, {"name": "screenPageViews"}, {"name": "engagedSessions"}]
@@ -211,7 +221,7 @@ def lire_ga4(identifiants, propriete: str, debut: date, fin: date, debut_ref: da
     def merci(d, f):
         lignes = _ga4(identifiants, propriete, {
             "dateRanges": [plage(d, f)], "dimensions": [{"name": "pagePath"}], "metrics": [{"name": "sessions"}],
-            "dimensionFilter": {"filter": {"fieldName": "pagePath", "stringFilter": {"matchType": "BEGINS_WITH", "value": "/merci"}}}, "limit": 100})
+            "dimensionFilter": {"filter": {"fieldName": "pagePath", "stringFilter": {"matchType": "BEGINS_WITH", "value": merci_debut}}}, "limit": 100})
         total = {}
         for dims, m in lignes:
             c = chemin_propre(dims[0])
@@ -337,7 +347,7 @@ def _lire_ga4_periode(db: Session, cle: str, debut: date, fin: date, comparer: s
     if not identifiants:
         raise RuntimeError("Google Analytics n'est pas autorisé sur la connexion Search Console de la plateforme : reconnecte-la en laissant la case Analytics cochée.")
     debut_ref, fin_ref = moteur.periode_reference(debut, fin, comparer)
-    return lire_ga4(identifiants, SITES[cle]["ga4"], debut, fin, debut_ref, fin_ref)
+    return lire_ga4(identifiants, SITES[cle]["ga4"], debut, fin, debut_ref, fin_ref, SITES[cle].get("merci_debut", "/merci"))
 
 
 def rafraichir(db: Session, cle: str, aujourd_hui: date = None) -> str:
@@ -438,6 +448,8 @@ def _page(request: Request, db: Session, cle: str, admin: bool, message: str = "
             db.rollback()
             erreur_ga4 = str(erreur)[:400]
     v = moteur.vue(donnees, None, site["nom"], est_marque(cle))
+    if v and site.get("mot") and v["clair"].get("marque"):
+        v["clair"]["marque"] = v["clair"]["marque"].replace("le club", f"le {site['mot']}")
     if v:
         debut, fin, comparer = date.fromisoformat(v["du"]), date.fromisoformat(v["au"]), v.get("comparer", "an")
     textes = moteur._textes_comparaison(comparer, (fin - debut).days + 1, *moteur.periode_reference(debut, fin, comparer))
@@ -459,7 +471,7 @@ def _page(request: Request, db: Session, cle: str, admin: bool, message: str = "
 
 @routeur.get("/suivi/{cle}/{valeur}", response_class=HTMLResponse, name="suivi_site_public")
 def page_publique(cle: str, valeur: str, request: Request, db: Session = Depends(obtenir_session)):
-    return _page(request, db, cle, admin=False) if _jeton_valide(cle, valeur) else _introuvable()
+    return _page(request, db, cle, admin=False) if _jeton_valide(cle, valeur) and not SITES[cle].get("prive") else _introuvable()
 
 
 @routeur.get("/suivi/{cle}/{valeur}/etat")

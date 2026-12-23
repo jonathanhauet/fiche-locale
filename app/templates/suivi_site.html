@@ -228,8 +228,8 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
       {% if erreur_mots %}<p class="petit">Fiche Google : les recherches qui font voir la fiche n'ont pas pu être lues ({{ erreur_mots }}).</p>{% endif %}
       <div class="carte"><h3>Réglages (visibles par toi seul)</h3>
         <p class="petit">Sources lues avec les connexions de la plateforme : Search Console et Google Analytics (propriété {{ s.ga4 }}){% if fiche_reliee %}, fiche Google du client « {{ fiche_reliee }} »{% endif %}.</p>
-        <span class="petit">Lien à donner au client : il ouvre la page sans mot de passe.</span>
-        <div class="lien"><input id="lien" readonly value="{{ lien }}" aria-label="Lien à partager"><button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('lien').value);this.textContent='Copié'">Copier</button></div>
+        {% if s.prive %}<p class="petit">Page réservée à toi. <a href="/mon-site">Revenir à « quoi faire maintenant »</a></p>{% else %}<span class="petit">Lien à donner au client : il ouvre la page sans mot de passe.</span>
+        <div class="lien"><input id="lien" readonly value="{{ lien }}" aria-label="Lien à partager"><button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('lien').value);this.textContent='Copié'">Copier</button></div>{% endif %}
       </div></div>{% endif %}
 
     <div class="entete">
@@ -254,7 +254,7 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     {% if a %}
     <h2 id="visites"><span class="pictos visites">{{ ico("barres") }}</span>Visites et demandes</h2>
     <p class="petit">Toutes les visites du site, d'où qu'elles viennent : Google, publicité, réseaux sociaux, e-mails, adresse tapée.</p>
-    <p class="note-cookies">Google Analytics ne compte que les visiteurs qui acceptent les cookies : les vrais chiffres sont un peu plus hauts. Les comparaisons restent justes.</p>
+    <p class="note-cookies">{{ s.cookies or "Google Analytics ne compte que les visiteurs qui acceptent les cookies : les vrais chiffres sont un peu plus hauts. Les comparaisons restent justes." }}</p>
     {% if a.clair.resume %}<p class="phrase"><strong>En clair :</strong> {{ a.clair.resume }}</p>{% endif %}
     <div class="chiffres quatre">{% for t in a.tuiles %}<div class="chiffre"><strong>{{ t.valeur }}</strong><span class="titre">{{ t.titre }}</span>{% if t.evo %}{{ evo(t.evo) }}<span class="vs">{{ t.vs }}</span>{% endif %}<span class="expl">{{ t.aide }}</span></div>{% endfor %}</div>
     <div class="carte"><h3>Les demandes envoyées par le site</h3>
@@ -325,12 +325,12 @@ dl{margin:10px 0 0}dt{font-weight:700}dd{margin:0 0 8px;color:var(--gris)}
     {% macro recherches(liste, vide) %}<div class="defile"><table class="tab"><tr><th>Recherche</th><th class="n">Clics</th><th class="n">Affich.</th><th class="n facultatif">Position</th></tr>
       {% for r in liste %}<tr><td class="jauge"><i style="width:{{ r.largeur }}%"></i><span>{{ r.cle }}</span></td><td class="n">{{ r.clics_txt }}</td><td class="n">{{ r.affichages_txt }}</td><td class="n facultatif">{{ r.position_txt }}</td></tr>{% else %}<tr><td colspan="4">{{ vide }}</td></tr>{% endfor %}</table></div>{% endmacro %}
     <div class="deux">
-      <div class="carte"><h3>Sans le nom {{ s.nom }}</h3>{{ aide("les mots tapés par des gens qui n'ont pas écrit le nom du club. Certains n'ont rien à voir avec " ~ s.nom ~ " : Google l'affiche quand même.", "« Affich. » = nombre d'affichages. Beaucoup d'affichages et peu de clics : " ~ s.nom ~ " est trop bas dans la page, ou la recherche ne correspond pas.", "repérer les activités que les gens cherchent.", "") }}{{ recherches(v.decouverte, "Aucune recherche de ce type pour l'instant.") }}</div>
-      <div class="carte"><h3>Avec le nom {{ s.nom }}</h3>{{ aide("les mots tapés par des gens qui connaissent déjà le nom.", "une position proche de 1 est normale pour son propre nom. Plus bas, c'est que d'autres sites ou entreprises portent le même nom.", "voir ce que veulent les gens qui connaissent le club : les tarifs, l'adresse, les suites…", "") }}{{ recherches(v.marque, "Aucune recherche de ce type pour l'instant.") }}</div>
+      <div class="carte"><h3>Sans le nom {{ s.nom }}</h3>{{ aide("les mots tapés par des gens qui n'ont pas écrit le nom " ~ s.nom ~ ". Certains n'ont rien à voir avec " ~ s.nom ~ " : Google l'affiche quand même.", "« Affich. » = nombre d'affichages. Beaucoup d'affichages et peu de clics : " ~ s.nom ~ " est trop bas dans la page, ou la recherche ne correspond pas.", "repérer les activités que les gens cherchent.", "") }}{{ recherches(v.decouverte, "Aucune recherche de ce type pour l'instant.") }}</div>
+      <div class="carte"><h3>Avec le nom {{ s.nom }}</h3>{{ aide("les mots tapés par des gens qui connaissent déjà le nom.", "une position proche de 1 est normale pour son propre nom. Plus bas, c'est que d'autres sites ou entreprises portent le même nom.", "voir ce que veulent les gens qui connaissent " ~ s.nom ~ " : les tarifs, l'adresse, les suites…", "") }}{{ recherches(v.marque, "Aucune recherche de ce type pour l'instant.") }}</div>
     </div>
 
     <h2 id="progresser">Où progresser</h2>
-    <div class="carte"><h3>Recherches à portée de main</h3>{{ aide("les recherches où " ~ s.nom ~ " apparaît déjà, mais entre la 4e et la 20e place. La plupart des gens cliquent plus haut.", "sous chaque recherche, la page du site que Google affiche. En haut du tableau, les recherches les plus vues.", "ce sont les pages à améliorer en premier : un titre plus clair, plus de détails. Laissez de côté les recherches sans rapport avec le club.", v.clair.portee) }}
+    <div class="carte"><h3>Recherches à portée de main</h3>{{ aide("les recherches où " ~ s.nom ~ " apparaît déjà, mais entre la 4e et la 20e place. La plupart des gens cliquent plus haut.", "sous chaque recherche, la page du site que Google affiche. En haut du tableau, les recherches les plus vues.", "ce sont les pages à améliorer en premier : un titre plus clair, plus de détails. Laissez de côté les recherches sans rapport avec le " ~ (s.mot or "club") ~ ".", v.clair.portee) }}
       <div class="defile"><table class="tab"><tr><th>Recherche et page affichée</th><th class="n">Affich.</th><th class="n">Clics</th><th class="n">Position</th></tr>
       {% for r in v.portee %}<tr><td>{{ r.cle }}{% if r.page %}<a class="sous" href="{{ r.url }}" target="_blank" rel="noopener">{{ r.page }}</a>{% endif %}</td><td class="n">{{ r.affichages_txt }}</td><td class="n">{{ r.clics_txt }}</td><td class="n">{{ r.position_txt }}</td></tr>{% else %}<tr><td colspan="4">Aucune recherche dans ce cas pour l'instant.</td></tr>{% endfor %}</table></div></div>
 
