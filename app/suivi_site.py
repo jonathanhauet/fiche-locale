@@ -189,8 +189,8 @@ def _ga4(identifiants, propriete: str, corps: dict) -> list:
     """Lignes d'un rapport GA4 : [(dimensions, metriques)], metriques en nombres."""
     reponse = requests.post(URL_GA4.format(propriete), headers={"Authorization": f"Bearer {identifiants.token}"}, json=corps, timeout=30)
     if reponse.status_code == 403:
-        raise RuntimeError("Accès refusé par Google Analytics : le compte Google connecté à la plateforme n'a pas accès à cette propriété "
-                           "(ou l'autorisation Analytics n'a pas été donnée lors de la connexion Search Console).")
+        raise RuntimeError(f"Accès refusé par Google Analytics : le compte Google connecté à la plateforme n'a pas accès à la propriété {propriete}. "
+                           "Dans Google Analytics : Administration › Gestion des accès à la propriété › + › ajoute ce compte en « Lecteur ».")
     if reponse.status_code != 200:
         raise RuntimeError(f"Échec de Google Analytics (code {reponse.status_code}) : {reponse.text[:300]}")
     return [([d.get("value", "") for d in l.get("dimensionValues", [])], [float(m.get("value") or 0) for m in l.get("metricValues", [])])
