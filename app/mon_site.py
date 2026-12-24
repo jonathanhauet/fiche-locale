@@ -421,7 +421,7 @@ def _verdict(p: dict, r: dict, indexee) -> tuple:
     if net and p["clics"] - r["clics"] >= max(5, .3 * r["clics"]):
         return "En hausse", "bien"
     if p["position"] > 10:
-        return "En 2e page ou plus loin", "attention"
+        return "Souvent en 2e page ou plus loin", "attention"
     return "Stable", "neutre"
 
 
