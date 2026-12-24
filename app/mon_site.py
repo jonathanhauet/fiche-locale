@@ -345,6 +345,8 @@ def actions(d: dict, nb: int, est_marque) -> list:
     for c, r in ref.items():
         n = pages.get(c, {"clics": 0, "affichages": 0, "position": 0.0})
         perte = r["clics"] - n["clics"]
+        if any(a in c for a in AUTRES_MARQUES):
+            continue
         if perte >= max(5, .3 * r["clics"]) and ecart_net(n["clics"], r["clics"]) and d["adresses"].get(c, {}).get("code") not in (404, 410):
             pourquoi, faire = _cause_baisse(n, r)
             ajouter("baisse", c, f"Regarde pourquoi « {nom_page(c)} » baisse", f"{moteur._s(r['clics'], 'clic')} avant, {n['clics']} maintenant. {pourquoi}", faire, perte * mois)
@@ -358,10 +360,11 @@ def actions(d: dict, nb: int, est_marque) -> list:
                         "Vérifie qu'un bouton est visible sans faire défiler, et qu'il propose l'audit gratuit plutôt qu'un simple « Contact ».", x["v"][0] / 10)
     liste.sort(key=lambda a: -a["score"])
     gardees, vues = [], set()
-    for a in liste:                                            # une seule action par page
-        if a["page"] and a["page"] in vues:
+    for a in liste:                                            # une seule action par page (« invisible » est un constat a part)
+        cle = (a["page"], a["genre"] == "invisible")
+        if a["page"] and cle in vues:
             continue
-        vues.add(a["page"])
+        vues.add(cle)
         gardees.append(a)
     return gardees[:MAX_ACTIONS]
 
