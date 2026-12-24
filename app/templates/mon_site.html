@@ -74,7 +74,7 @@
   {% if erreur %}<p class="message-erreur">Lecture impossible : {{ erreur }}</p>{% endif %}
   {% if not v %}<p class="ms-note">{% if en_lecture %}Première lecture des chiffres chez Google : une minute environ. La page se recharge toute seule.{% else %}Les chiffres ne sont pas encore disponibles.{% endif %}</p>
   {% else %}
-  {% for nom, texte in v.erreurs.items() %}<p class="message-erreur">{{ {"analytics": "Google Analytics", "inspection": "Présence des pages dans Google"}[nom] }} : {{ texte }}</p>{% endfor %}
+  {% for nom, texte in v.erreurs.items() %}<p class="message-erreur">{{ {"analytics": "Google Analytics", "inspection": "Présence des pages dans Google", "adresses": "Adresses du site"}[nom] }} : {{ texte }}</p>{% endfor %}
   {% if v.refonte and not v.refonte.fini %}<p class="ms-note"><strong>Trop tôt pour juger la refonte.</strong> Google a donné {{ v.refonte.jours }} jour{{ "s" if v.refonte.jours > 1 }} sur {{ v.refonte.sur }} depuis le {{ v.date_refonte }}. Verdict possible à partir du {{ v.refonte.pret }}. D'ici là, évite de rechanger ces pages, sauf pour les actions ci-dessous.</p>{% endif %}
 
   <h2>À faire, dans cet ordre</h2>

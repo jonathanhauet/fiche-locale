@@ -15,9 +15,11 @@ de comparaison a cheval sur cette date), refonte le meme jour (4 semaines comple
 Les gains sont des ordres de grandeur, calcules avec un taux de clic moyen par position : jamais une promesse.
 """
 
+import html
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from urllib.parse import unquote, urljoin, urlparse
 
@@ -38,7 +40,7 @@ REFONTE = date(2026, 12, 16)                                   # nouvelles pages
 MESURE_DEMANDES = date(2026, 12, 18)                           # premier jour complet des evenements Analytics (mesure_moderne.html)
 JOURS_VERDICT = 28
 MAX_ACTIONS = 6
-MAX_ADRESSES = 40                                              # adresses verifiees sur le site a chaque lecture, une par une
+MAX_ADRESSES = 40                                              # adresses verifiees sur le site a chaque lecture, 2 a la fois
 REPERES = ((date(2026, 12, 16), "Refonte du site"), (date(2026, 12, 17), "Outils gratuits, guides, pages Apple et Belgique"),
            (date(2026, 12, 21), "Badge Google Partner"))
 # Pages qui amenent des clients : elles passent devant les articles, et leur presence dans Google est verifiee.
@@ -58,6 +60,7 @@ SOURCES_IA = {"chatgpt": "ChatGPT", "openai": "ChatGPT", "perplexity": "Perplexi
               "mistral": "Mistral"}
 # Part des personnes qui cliquent selon la place, valeurs prudentes (les reponses de l'IA de Google prennent une partie des clics).
 TAUX_MOYEN = {1: .20, 2: .11, 3: .08, 4: .06, 5: .045, 6: .035, 7: .03, 8: .025, 9: .02, 10: .018}
+AUTRES_MARQUES = ("hoodspot",)                                 # recherches de gens qui veulent un autre site : aucune place a gagner
 QUESTION = re.compile(r"^(comment|pourquoi|quel|quelle|quels|quelles|combien|qui|que|quoi|est ce|c est quoi|ou|quand)\b")
 
 _en_cours = threading.Event()
@@ -72,13 +75,25 @@ def chemin(url: str) -> str:
     return "/" + brut.strip("/").lower() if brut.strip("/") else "/"
 
 
-def nom_page(c: str) -> str:
-    return PAGES_CLES.get(c) or moteur.nom_page("https://" + HOTE + c)
+def nom_page(c: str, titres: dict = None) -> str:
+    return PAGES_CLES.get(c) or (titres or {}).get(c) or moteur.nom_page("https://" + HOTE + c)
 
 
 def taux_moyen(position: float) -> float:
     place = max(1, round(position))
     return TAUX_MOYEN.get(place, .006 if place <= 20 else .001)
+
+
+def ecart_net(apres: int, avant: int) -> bool:
+    """Vrai si l'ecart entre deux comptages depasse ce que le hasard explique (petits volumes : 56 clics contre 77 ne prouve rien)."""
+    return abs(apres - avant) > 2 * (apres + avant) ** .5
+
+
+def evolution(apres: int, avant: int):
+    e = moteur.evolution(apres, avant)
+    if e and e["lecture"] != "neutre" and not ecart_net(apres, avant):
+        return {"texte": e["texte"] + ", peut-être le hasard", "lecture": "neutre"}
+    return e
 
 
 def _jour(d: date) -> str:
@@ -91,7 +106,7 @@ def etat_adresse(url: str) -> dict:
     """{"code", "vers"} : une redirection vers une autre page du site donne son chemin. Une erreur 5xx est revue une fois (hebergement lent)."""
     for essai in (0, 1):
         try:
-            r = requests.head(url, timeout=12, allow_redirects=False, headers={"User-Agent": "Mozilla/5.0 (compatible; FicheLocale)"})
+            r = requests.head(url, timeout=8, allow_redirects=False, headers={"User-Agent": "Mozilla/5.0 (compatible; FicheLocale)"})
         except requests.RequestException:
             return {"code": 0, "vers": ""}
         if r.status_code < 500 or essai:
@@ -99,6 +114,17 @@ def etat_adresse(url: str) -> dict:
         time.sleep(2)
     vers = urljoin(url, r.headers.get("Location", "")) if r.status_code in (301, 302, 307, 308) else ""
     return {"code": r.status_code, "vers": chemin(vers) if vers and urlparse(vers).netloc.endswith("jonathanhauet.com") else ""}
+
+
+def lire_titres() -> dict:
+    """{chemin: titre} des pages et articles publies (API publique de WordPress), pour ne pas afficher des adresses sans accents."""
+    titres = {}
+    for genre in ("pages", "posts"):
+        r = requests.get(f"https://{HOTE}/wp-json/wp/v2/{genre}", params={"per_page": 100, "_fields": "link,title"}, timeout=15,
+                         headers={"User-Agent": "Mozilla/5.0 (compatible; FicheLocale)"})
+        if r.status_code == 200:
+            titres.update({chemin(x["link"]): html.unescape(x["title"]["rendered"]) for x in r.json()})
+    return titres
 
 
 def lire_search_console(identifiants, propriete: str, debut: date, fin: date) -> dict:
@@ -153,11 +179,29 @@ def lire(db: Session, aujourd_hui: date) -> dict:
             except Exception as erreur:                        # noqa: BLE001 - le reste de la page garde son interet
                 d["erreurs"]["analytics"] = str(erreur)[:400]
         d["periodes"][str(nb)] = p
-    for c in PAGES_CLES:
+    adresse = lambda c: f"https://{HOTE}{c if c == '/' else c + '/'}"
+
+    vues = {}                                                  # adresse exacte la plus affichee : la Search Console compare a la lettre pres
+    for l in d["periodes"][str(max(PERIODES))]["sc"]["pages"]:
+        url = l["cle"].split("#")[0]
+        if l["affichages"] > vues.get(chemin(url), ("", 0))[1]:
+            vues[chemin(url)] = (url, l["affichages"])
+
+    def inspecter(c):
         try:
-            d["inspection"][c] = search_console.inspecter_url(identifiants, propriete, f"https://{HOTE}{c if c == '/' else c + '/'}")
+            etat = search_console.inspecter_url(identifiants, propriete, adresse(c))
+            autre = vues.get(c, ("", 0))[0]
+            if not etat["indexee"] and autre and autre != adresse(c):
+                etat = search_console.inspecter_url(identifiants, propriete, autre)
+            return etat, ""
         except Exception as erreur:                            # noqa: BLE001 - quota ou lenteur de Google
-            d["erreurs"]["inspection"] = str(erreur)[:300]
+            return None, str(erreur)[:300]
+    with ThreadPoolExecutor(5) as groupe:                      # une inspection prend plusieurs secondes chez Google
+        for c, (etat, erreur) in zip(PAGES_CLES, groupe.map(inspecter, PAGES_CLES)):
+            if etat:
+                d["inspection"][c] = etat
+            else:
+                d["erreurs"]["inspection"] = erreur
     # adresses : les pages qui comptaient (periode d'avant) ou qui comptent, pour rattacher les anciennes a leur redirection
     poids = {}
     for p in d["periodes"].values():
@@ -165,8 +209,18 @@ def lire(db: Session, aujourd_hui: date) -> dict:
             if urlparse(l["cle"]).netloc in (HOTE, "jonathanhauet.com"):
                 c = chemin(l["cle"])
                 poids[c] = max(poids.get(c, 0), l["clics"] * 100 + l["affichages"])
-    for c in sorted(poids, key=lambda x: -poids[x])[:MAX_ADRESSES]:
-        d["adresses"][c] = etat_adresse(f"https://{HOTE}{c if c == '/' else c + '/'}")
+    a_voir = sorted(poids, key=lambda x: -poids[x])[:MAX_ADRESSES]
+    with ThreadPoolExecutor(2) as groupe:                      # 2 a la fois : au-dela, l'hebergement du site renvoie des erreurs 500
+        for i in range(0, len(a_voir), 4):
+            lot = a_voir[i:i + 4]
+            d["adresses"].update(zip(lot, groupe.map(lambda c: etat_adresse(adresse(c)), lot)))
+            if all(not d["adresses"][c]["code"] for c in lot):  # le site ne repond pas a la plateforme : inutile d'insister
+                d["erreurs"]["adresses"] = "ton site n'a pas répondu à la vérification : les redirections et les pages en erreur ne sont pas prises en compte cette fois."
+                break
+    try:
+        d["titres"] = lire_titres()
+    except Exception:                                          # noqa: BLE001 - sans les titres, on affiche l'adresse mise en forme
+        d["titres"] = {}
     return d
 
 
@@ -211,6 +265,7 @@ def actions(d: dict, nb: int, est_marque) -> list:
     pages, ref = _regrouper(sc["pages"], redirige), _regrouper(sc["pages_ref"], redirige)
     mois = 30 / nb
     liste = []
+    nom_page = lambda c: globals()["nom_page"](c, d.get("titres"))
 
     def ajouter(genre, c, titre, pourquoi, faire, score, gain=0, preuves=()):
         cle = c in PAGES_CLES
@@ -238,17 +293,28 @@ def actions(d: dict, nb: int, est_marque) -> list:
     for x in sc["couples"]:
         c = chemin(x["page"])
         c = redirige.get(c, c)
-        if est_marque(x["recherche"]):
+        if est_marque(x["recherche"]) or any(a in x["recherche"].lower() for a in AUTRES_MARQUES):
             continue
         par_recherche.setdefault(x["recherche"], {}).setdefault(c, []).append(x)
         if x["affichages"] >= seuil and x["position"] <= 20:
             par_page.setdefault(c, []).append(x)
+    place_de = lambda q, c: min((x["position"] for a, l in par_recherche[q].items() if a != c for x in l if x["affichages"] >= seuil / 2), default=99)
     for c, xs in par_page.items():
-        hautes = [x for x in xs if x["position"] < 4.5]
+        xs = [x for x in xs if place_de(x["recherche"], c) > x["position"] - 3]       # une autre page du site est deja bien mieux placee : ne pas la concurrencer
+        ignorees = [x for x in xs if x["position"] < 3 and x["affichages"] >= 30 and x["clics"] / x["affichages"] < .02]
+        hautes = [x for x in xs if x["position"] < 4.5 and x not in ignorees]
         basses = [x for x in xs if x["position"] >= 4.5]
         manque = lambda x, cible: max(0.0, x["affichages"] * cible - x["clics"])
         gain_titre = sum(manque(x, taux_moyen(x["position"])) for x in hautes)
         gain_place = sum(manque(x, taux_moyen(3)) for x in basses) * .5                # on n'atteint pas la 3e place partout
+        if sum(x["affichages"] for x in ignorees) >= 100:
+            ajouter("invisible", c, f"Regarde ce que Google affiche au-dessus de « {nom_page(c)} »",
+                    f"Elle est tout en haut pour {moteur._s(len(ignorees), 'recherche')}, et presque personne ne clique : {moteur._s(sum(x['affichages'] for x in ignorees), 'affichage')}, "
+                    f"{moteur._s(sum(x['clics'] for x in ignorees), 'clic')}. Ce n'est pas normal à cette place. Souvent, des annonces, des fiches Maps ou la réponse de l'IA passent devant, "
+                    "ou bien ce sont des outils de suivi de positions qui font la recherche, pas des clients.",
+                    "Tape ces recherches en navigation privée, sur ton téléphone. Si ton résultat est caché sous le reste, vise d'autres recherches. S'il est bien visible, réécris son titre.",
+                    8, preuves=[f"« {x['recherche']} » : {moteur._place(x['position'])} place, {moteur._s(x['affichages'], 'affichage')}, {moteur._s(x['clics'], 'clic')}"
+                                for x in sorted(ignorees, key=lambda x: -x["affichages"])])
         dire = lambda l: [f"« {x['recherche']} » : {moteur._place(x['position'])} place, {moteur._s(x['affichages'], 'affichage')}, {moteur._s(x['clics'], 'clic')}"
                           for x in sorted(l, key=lambda x: -x["affichages"])]
         if gain_place >= gain_titre and gain_place * mois >= 2:
@@ -279,7 +345,7 @@ def actions(d: dict, nb: int, est_marque) -> list:
     for c, r in ref.items():
         n = pages.get(c, {"clics": 0, "affichages": 0, "position": 0.0})
         perte = r["clics"] - n["clics"]
-        if perte >= max(5, .3 * r["clics"]) and d["adresses"].get(c, {}).get("code") not in (404, 410):
+        if perte >= max(5, .3 * r["clics"]) and ecart_net(n["clics"], r["clics"]) and d["adresses"].get(c, {}).get("code") not in (404, 410):
             pourquoi, faire = _cause_baisse(n, r)
             ajouter("baisse", c, f"Regarde pourquoi « {nom_page(c)} » baisse", f"{moteur._s(r['clics'], 'clic')} avant, {n['clics']} maintenant. {pourquoi}", faire, perte * mois)
     # pages vues mais sans demande (seulement quand la mesure couvre toute la periode)
@@ -342,13 +408,14 @@ def _semaines(jours: list, fin: date, nb: int = 16) -> list:
 
 
 def _verdict(p: dict, r: dict, indexee) -> tuple:
+    net = ecart_net(p["clics"], r["clics"])
     if indexee is False:
         return "Absente de Google", "mal"
-    if p["clics"] - r["clics"] <= -max(5, .3 * r["clics"]):
+    if net and p["clics"] - r["clics"] <= -max(5, .3 * r["clics"]):
         return "En baisse", "mal"
     if p["affichages"] < 10:
         return "Presque invisible", "attention"
-    if p["clics"] - r["clics"] >= max(5, .3 * r["clics"]):
+    if net and p["clics"] - r["clics"] >= max(5, .3 * r["clics"]):
         return "En hausse", "bien"
     if p["position"] > 10:
         return "En 2e page ou plus loin", "attention"
@@ -379,13 +446,14 @@ def vue(d: dict, nb: int, demandes: dict, est_marque) -> dict:
     n1, n0 = sans_nom(sc["requetes"]), sans_nom(sc["requetes_ref"])
     vs = f"{nb} jours d'avant : "
     tuiles = [
-        {"titre": "Clics depuis Google", "valeur": moteur.nombre(t["clics"]), "evo": moteur.evolution(t["clics"], r["clics"]), "vs": vs + moteur.nombre(r["clics"]), "source": "Search Console"},
-        {"titre": "Clics sans ton nom", "valeur": moteur.nombre(n1), "evo": moteur.evolution(n1, n0), "vs": vs + moteur.nombre(n0),
+        {"titre": "Clics depuis Google", "valeur": moteur.nombre(t["clics"]), "evo": evolution(t["clics"], r["clics"]), "vs": vs + moteur.nombre(r["clics"]), "source": "Search Console"},
+        {"titre": "Clics sans ton nom", "valeur": moteur.nombre(n1), "evo": evolution(n1, n0), "vs": vs + moteur.nombre(n0),
          "source": "Des gens qui ne te connaissaient pas. Google cache les recherches rares : c'est un minimum."},
         {"titre": "Affichages dans Google", "valeur": moteur.nombre(t["affichages"]), "evo": moteur.evolution(t["affichages"], r["affichages"]), "vs": vs + moteur.nombre(r["affichages"]), "source": "Search Console"},
         {"titre": "Demandes reçues", "valeur": moteur.nombre(demandes["audits"] + demandes["chats"] + ga.get("formulaires", 0)), "evo": None, "vs": "",
-         "source": f"{moteur._s(demandes['audits'], 'audit gratuit').replace('audit gratuits', 'audits gratuits')}, {moteur._s(demandes['chats'], 'chat')}, "
-                   f"{moteur._s(ga.get('formulaires', 0), 'formulaire')} (les formulaires ne sont comptés que si la personne accepte les cookies)."},
+         "source": f"{moteur._s(demandes['audits'], 'audit gratuit').replace('audit gratuits', 'audits gratuits')}, {moteur._s(demandes['chats'], 'chat')}"
+                   + (f", {moteur._s(ga['formulaires'], 'formulaire')} (les formulaires ne sont comptés que si la personne accepte les cookies)." if ga
+                      else ". Les formulaires de contact et de devis ne sont pas comptés : Analytics n'est pas lu.")},
     ]
     redirige = {c: e["vers"] for c, e in d["adresses"].items() if e.get("vers") and e["vers"] != c}
     pages, ref = _regrouper(sc["pages"], redirige), _regrouper(sc["pages_ref"], redirige)
@@ -399,8 +467,8 @@ def vue(d: dict, nb: int, demandes: dict, est_marque) -> dict:
     def ligne(c):
         a, b = pages.get(c, vide), ref.get(c, vide)
         verdict, lecture = _verdict(a, b, d["inspection"].get(c, {}).get("indexee"))
-        return {"nom": nom_page(c), "url": f"https://{HOTE}{c if c == '/' else c + '/'}", "clics": a["clics"], "avant": b["clics"], "affichages": moteur.nombre(a["affichages"]),
-                "position": moteur.nombre(a["position"], 1) if a["affichages"] else "—", "visites": arrivees.get(c, 0), "demandes": leads.get(c, 0),
+        return {"nom": nom_page(c, d.get("titres")), "url": f"https://{HOTE}{c if c == '/' else c + '/'}", "clics": a["clics"], "avant": b["clics"], "affichages": moteur.nombre(a["affichages"]),
+                "position": moteur.nombre(a["position"], 1) if a["affichages"] else "—", "visites": arrivees.get(c, 0) if ga else "—", "demandes": leads.get(c, 0) if ga else "—",
                 "verdict": verdict, "lecture": lecture}
     autres = sorted((c for c in {*pages, *ref} if c not in PAGES_CLES), key=lambda c: (-pages.get(c, vide)["clics"], -pages.get(c, vide)["affichages"]))[:20]
     canaux = sorted(ga.get("canaux", []), key=lambda x: -x["v"][0])
