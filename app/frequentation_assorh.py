@@ -39,7 +39,7 @@ CANAUX = {
     "Organic Social": "Réseaux sociaux", "Paid Social": "Publicité sur les réseaux sociaux", "Referral": "Lien depuis un autre site",
     "Email": "E-mails", "Unassigned": "Provenance inconnue", "Cross-network": "Publicité Google (plusieurs réseaux)",
     "Organic Video": "Vidéos", "Paid Video": "Publicité vidéo", "Display": "Bannières publicitaires", "Paid Other": "Autre publicité",
-    "SMS": "SMS", "Organic Shopping": "Comparateurs", "Paid Shopping": "Publicité shopping", "Mobile Push Notifications": "Notifications",
+    "SMS": "SMS", "AI Assistant": "Assistants IA (ChatGPT, Gemini…)", "Organic Shopping": "Comparateurs", "Paid Shopping": "Publicité shopping", "Mobile Push Notifications": "Notifications",
 }
 APPAREILS = {"mobile": "Téléphone", "desktop": "Ordinateur", "tablet": "Tablette", "smart tv": "Télévision"}
 PAGES = {
