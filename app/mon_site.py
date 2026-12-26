@@ -150,12 +150,18 @@ def lire_analytics(identifiants, propriete: str, debut: date, fin: date) -> dict
             corps["dimensionFilter"] = {"filter": {"fieldName": filtre[0], "stringFilter": {"matchType": filtre[1], "value": filtre[2]}}}
         return [{"cle": x[0], "v": [int(m) for m in v]} for x, v in suivi_site._ga4(identifiants, propriete, corps)]
 
+    # demandes par page d'arrivee : la page de remerciement (toute la periode) et generate_lead (depuis le 17/12, voit aussi l'audit et
+    # le chat) ; le plus grand des deux, car un meme formulaire declenche les deux
+    merci = ("pagePath", "BEGINS_WITH", "/confirmation-demande")
+    demandes = {}
+    for x in rapport(["landingPage"], ["sessions"], filtre=merci) + rapport(["landingPage"], ["eventCount"], filtre=("eventName", "EXACT", "generate_lead")):
+        demandes[x["cle"]] = max(demandes.get(x["cle"], 0), x["v"][0])
     return {
         "canaux": rapport(["sessionDefaultChannelGroup"], ["sessions"]), "canaux_ref": rapport(["sessionDefaultChannelGroup"], ["sessions"], d0, f0),
         "sources": rapport(["sessionSource"], ["sessions"]), "arrivees": rapport(["landingPage"], ["sessions", "engagedSessions"]),
         "evenements": rapport(["eventName"], ["eventCount"]),
-        "demandes": rapport(["landingPage"], ["eventCount"], filtre=("eventName", "EXACT", "generate_lead")),
-        "formulaires": sum(x["v"][0] for x in rapport(["pagePath"], ["sessions"], filtre=("pagePath", "BEGINS_WITH", "/confirmation-demande"))),
+        "demandes": [{"cle": c, "v": [n]} for c, n in demandes.items()],
+        "formulaires": sum(x["v"][0] for x in rapport(["pagePath"], ["sessions"], filtre=merci)),
     }
 
 
