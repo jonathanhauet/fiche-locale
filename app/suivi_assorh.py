@@ -287,20 +287,25 @@ DOSSIER_PUBS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assorh_
 AVIS_PUBS = {"valide": "Validée", "a-revoir": "À revoir"}
 TAILLE_DEMANDE = 2000
 MAX_DEMANDES_PAR_HEURE = 30
-_cache_catalogue = {"mtime": None, "valeur": None}
+_cache_catalogues = {}                          # chemin -> (mtime, contenu)
 
 
-def catalogue_pubs() -> dict:
-    """Catalogue des pubs (series -> pubs -> formats), relu seulement si le fichier a change."""
-    chemin = os.path.join(DOSSIER_PUBS, "catalogue.json")
+def _catalogue(dossier: str, vide: dict) -> dict:
+    """Contenu de catalogue.json, relu seulement si le fichier a change."""
+    chemin = os.path.join(dossier, "catalogue.json")
     try:
         mtime = os.path.getmtime(chemin)
     except OSError:
-        return {"series": []}
-    if _cache_catalogue["mtime"] != mtime:
+        return vide
+    if _cache_catalogues.get(chemin, (None,))[0] != mtime:
         with open(chemin, encoding="utf-8") as f:
-            _cache_catalogue.update(mtime=mtime, valeur=json.load(f))
-    return _cache_catalogue["valeur"]
+            _cache_catalogues[chemin] = (mtime, json.load(f))
+    return _cache_catalogues[chemin][1]
+
+
+def catalogue_pubs() -> dict:
+    """Catalogue des pubs (series -> pubs -> formats)."""
+    return _catalogue(DOSSIER_PUBS, {"series": []})
 
 
 def _pubs(catalogue: dict) -> list:
@@ -322,17 +327,36 @@ def _demande_json(d: DemandePubSuiviAssoRH) -> dict:
             "faite_le": d.faite_le.isoformat() if d.faite_le else "", "cree_le": d.cree_le.isoformat() if d.cree_le else ""}
 
 
+def _avis_et_demandes(db: Session) -> tuple:
+    """Avis et demandes de modification de Franck, ranges par identifiant (pubs et documents partagent les memes tables)."""
+    avis = {a.pub_id: a.avis for a in db.query(AvisPubSuiviAssoRH).all()}
+    demandes = defaultdict(list)
+    for d in db.query(DemandePubSuiviAssoRH).order_by(DemandePubSuiviAssoRH.cree_le, DemandePubSuiviAssoRH.id).all():
+        demandes[d.pub_id].append({"texte": d.texte, "faite": bool(d.faite), "quand": libelle_moment(d.cree_le) if d.cree_le else "",
+                                   "faite_quand": libelle_moment(d.faite_le) if d.faite_le else ""})
+    return avis, demandes
+
+
+def _servir_fichier(dossier: str, chemin: str, autorises: set):
+    """Un fichier cite par le catalogue, et rien d'autre (derriere le lien secret, comme la page)."""
+    if chemin not in autorises:
+        return _introuvable()
+    complet = os.path.realpath(os.path.join(dossier, chemin))
+    if not complet.startswith(os.path.realpath(dossier) + os.sep) or not os.path.isfile(complet):
+        return _introuvable()
+    entetes = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, max-age=86400", "Referrer-Policy": "no-referrer"}
+    if complet.endswith(".html"):                # apercu d'une page : aucun script, pas d'acces au reste du site
+        entetes["Content-Security-Policy"] = "sandbox allow-popups allow-popups-to-escape-sandbox"
+    return FileResponse(complet, media_type=TYPES_FICHIERS.get(os.path.splitext(complet)[1]), headers=entetes)
+
+
 @routeur.get("/assorh/{jeton}/pubs", response_class=HTMLResponse)
 def page_pubs(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
     """Onglet « Publicités » : toutes les pubs, avec pour chacune l'avis de Franck et ses demandes de modification."""
     if not _correspond(jeton, EMPREINTE_JETON):
         return _introuvable()
     catalogue = catalogue_pubs()
-    avis = {a.pub_id: a.avis for a in db.query(AvisPubSuiviAssoRH).all()}
-    demandes = defaultdict(list)
-    for d in db.query(DemandePubSuiviAssoRH).order_by(DemandePubSuiviAssoRH.cree_le, DemandePubSuiviAssoRH.id).all():
-        demandes[d.pub_id].append({"texte": d.texte, "faite": bool(d.faite), "quand": libelle_moment(d.cree_le) if d.cree_le else "",
-                                   "faite_quand": libelle_moment(d.faite_le) if d.faite_le else ""})
+    avis, demandes = _avis_et_demandes(db)
     series = [dict(s, pubs=[dict(p, avis=avis.get(p["id"], ""), demandes=demandes.get(p["id"], [])) for p in s.get("pubs", [])])
               for s in catalogue.get("series", [])]
     toutes = [p for s in series for p in s["pubs"]]
@@ -346,12 +370,66 @@ def page_pubs(jeton: str, request: Request, db: Session = Depends(obtenir_sessio
 @routeur.get("/assorh/{jeton}/pubs/f/{chemin:path}")
 def fichier_pub(jeton: str, chemin: str):
     """Image, video ou PDF d'une pub (derriere le lien secret, comme la page)."""
-    if not _correspond(jeton, EMPREINTE_JETON) or chemin not in _fichiers_pubs(catalogue_pubs()):
+    if not _correspond(jeton, EMPREINTE_JETON):
         return _introuvable()
-    complet = os.path.realpath(os.path.join(DOSSIER_PUBS, chemin))
-    if not complet.startswith(os.path.realpath(DOSSIER_PUBS) + os.sep) or not os.path.isfile(complet):
+    return _servir_fichier(DOSSIER_PUBS, chemin, _fichiers_pubs(catalogue_pubs()))
+
+
+# ---------- onglet « Documents » : page creche et documents a offrir (fichiers exportes par AssoRH/aimants/exporter_pour_suivi.py)
+
+DOSSIER_DOCUMENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assorh_documents")
+AVIS_DOCUMENTS = {"valide": "Validé", "a-revoir": "À revoir"}
+TYPES_FICHIERS = {".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".webp": "image/webp",
+                  ".pdf": "application/pdf", ".html": "text/html"}
+
+
+def catalogue_documents() -> dict:
+    return _catalogue(DOSSIER_DOCUMENTS, {"version": "", "page": None, "documents": []})
+
+
+def _documents(catalogue: dict) -> list:
+    """La page a relire puis les documents : tout ce que Franck peut valider dans cet onglet."""
+    return ([catalogue["page"]] if catalogue.get("page") else []) + catalogue.get("documents", [])
+
+
+def _fichiers_documents(catalogue: dict) -> set:
+    fichiers = set()
+    for d in _documents(catalogue):
+        fichiers.update(x for x in (d.get("apercu"), d.get("pdf"), d.get("excel")) if x)
+        fichiers.update(d.get("pages", []))
+        fichiers.update(v["fichier"] for v in d.get("visuels", []))
+    return fichiers
+
+
+def _retour_avis(jeton: str, pub_id: str) -> RedirectResponse:
+    """Retour a l'onglet d'ou vient l'avis ou la demande."""
+    onglet = "documents" if pub_id in {d["id"] for d in _documents(catalogue_documents())} else "pubs"
+    return RedirectResponse(f"/assorh/{jeton}/{onglet}#pub-{pub_id}", status_code=303, headers=ENTETES)
+
+
+def _titres_a_valider() -> dict:
+    return {p["id"]: p.get("titre", "") for p in _pubs(catalogue_pubs()) + _documents(catalogue_documents())}
+
+
+@routeur.get("/assorh/{jeton}/documents", response_class=HTMLResponse)
+def page_documents(jeton: str, request: Request, db: Session = Depends(obtenir_session)):
+    """Onglet « Documents » (demande de Jonathan, 27/12/2026) : apercu de la page creche et documents a offrir, a valider par Franck."""
+    if not _correspond(jeton, EMPREINTE_JETON):
         return _introuvable()
-    return FileResponse(complet, headers={"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, max-age=86400", "Referrer-Policy": "no-referrer"})
+    catalogue = catalogue_documents()
+    avis, demandes = _avis_et_demandes(db)
+    tous = [dict(d, avis=avis.get(d["id"], ""), demandes=demandes.get(d["id"], [])) for d in _documents(catalogue)]
+    return _templates.TemplateResponse(request, "suivi_assorh_documents.html", {
+        "jeton": jeton, "onglet": "documents", "version": catalogue.get("version", ""), "libelles_avis": AVIS_DOCUMENTS,
+        "page_site": next((d for d in tous if d.get("apercu")), None), "documents": [d for d in tous if not d.get("apercu")],
+    }, headers=ENTETES)
+
+
+@routeur.get("/assorh/{jeton}/documents/f/{chemin:path}")
+def fichier_document(jeton: str, chemin: str):
+    if not _correspond(jeton, EMPREINTE_JETON):
+        return _introuvable()
+    return _servir_fichier(DOSSIER_DOCUMENTS, chemin, _fichiers_documents(catalogue_documents()))
 
 
 @routeur.post("/assorh/{jeton}/pubs/avis")
@@ -359,7 +437,7 @@ def donner_avis_pub(jeton: str, pub_id: str = Form(""), avis: str = Form(""), db
     """Franck valide une pub, la met « à revoir », ou retire son choix (avis vide)."""
     if not _correspond(jeton, EMPREINTE_JETON):
         return _introuvable()
-    if pub_id in {p["id"] for p in _pubs(catalogue_pubs())}:
+    if pub_id in _titres_a_valider():
         ligne = db.query(AvisPubSuiviAssoRH).filter_by(pub_id=pub_id).first()
         if avis in AVIS_PUBS:
             if not ligne:
@@ -369,7 +447,7 @@ def donner_avis_pub(jeton: str, pub_id: str = Form(""), avis: str = Form(""), db
         elif ligne:
             db.delete(ligne)
         db.commit()
-    return RedirectResponse(f"/assorh/{jeton}/pubs#pub-{pub_id}", status_code=303, headers=ENTETES)
+    return _retour_avis(jeton, pub_id)
 
 
 @routeur.post("/assorh/{jeton}/pubs/demande")
@@ -379,10 +457,10 @@ def demander_modif_pub(jeton: str, pub_id: str = Form(""), texte: str = Form("")
         return _introuvable()
     texte = (texte or "").strip()[:TAILLE_DEMANDE]
     recentes = db.query(DemandePubSuiviAssoRH).filter(DemandePubSuiviAssoRH.cree_le >= datetime.utcnow() - timedelta(hours=1)).count()
-    if texte and pub_id in {p["id"] for p in _pubs(catalogue_pubs())} and recentes < MAX_DEMANDES_PAR_HEURE:
+    if texte and pub_id in _titres_a_valider() and recentes < MAX_DEMANDES_PAR_HEURE:
         db.add(DemandePubSuiviAssoRH(pub_id=pub_id, texte=texte))
         db.commit()
-    return RedirectResponse(f"/assorh/{jeton}/pubs#pub-{pub_id}", status_code=303, headers=ENTETES)
+    return _retour_avis(jeton, pub_id)
 
 
 @routeur.post("/assorh/{jeton}/tache/{tache_id}")
@@ -445,10 +523,10 @@ def api_frequentation(request: Request, db: Session = Depends(obtenir_session)):
 
 @routeur.get("/api/assorh/pubs")
 def api_pubs(request: Request, db: Session = Depends(obtenir_session)):
-    """Avis de Franck et demandes de modification, pub par pub (avec le titre de chaque pub)."""
+    """Avis de Franck et demandes de modification, pour chaque pub et chaque document (avec son titre)."""
     if not _cle_valide(request):
         return _refus()
-    titres = {p["id"]: p.get("titre", "") for p in _pubs(catalogue_pubs())}
+    titres = _titres_a_valider()
     avis = {a.pub_id: {"avis": a.avis, "maj_le": a.maj_le.isoformat() if a.maj_le else ""} for a in db.query(AvisPubSuiviAssoRH).all()}
     demandes = [dict(_demande_json(d), titre=titres.get(d.pub_id, ""))
                 for d in db.query(DemandePubSuiviAssoRH).order_by(DemandePubSuiviAssoRH.cree_le, DemandePubSuiviAssoRH.id).all()]

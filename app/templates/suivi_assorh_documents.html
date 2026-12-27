@@ -1,0 +1,79 @@
+{% extends "suivi_assorh_pubs.html" %}
+{% macro lien(f) %}/assorh/{{ jeton }}/documents/f/{{ f }}?v={{ version }}{% endmacro %}
+
+{% block styles %}{{ super() }}
+.pubs.documents { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
+.apercu { border: 1px solid var(--line); border-radius: 10px; background: var(--fond-media); overflow: hidden; }
+.apercu iframe { display: block; width: 100%; height: 680px; border: 0; margin: 0 auto; background: #F5F2EE; }
+.apercu.mobile iframe { max-width: 390px; }
+.verifier { margin: 0; font-size: .9rem; color: var(--note-ink); background: var(--note-bg); border: 1px solid var(--note-line); border-radius: 8px; padding: 8px 12px; }
+.fichiers { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; font-weight: 600; font-size: .92rem; }
+.fichiers a { color: var(--accent); padding: 4px 0; }
+@media (max-width: 480px) { .apercu iframe { height: 560px; } .formats .ecran { display: none; } }
+{% endblock %}
+
+{% block intro %}<p>Franck, voici la page prévue pour les crèches et les documents à offrir aux associations. Pour chacun, clique sur « Je valide » si tout est juste, sur « À revoir » sinon, et sur « Demander une modification » pour me dire quoi changer. Jonathan</p>{% endblock %}
+
+{% block contenu %}
+  {% if page_site %}{% set p = page_site %}
+  <section class="serie" aria-labelledby="t-page">
+    <h2 id="t-page">La page du site pour les crèches</h2>
+    <p>Elle est prête dans Softr, mais pas en ligne : elle se voit seulement ici, et dans Softr pour l'équipe projet. Merci de ne pas la partager tant qu'Aurélie n'a pas donné son accord écrit.</p>
+    <article class="pub large{% if p.avis %} {{ p.avis }}{% endif %}" id="pub-{{ p.id }}">
+      {% if p.avis %}<span class="statut {{ p.avis }}">{{ libelles_avis[p.avis] }}{% if p.avis == "valide" %} par toi{% endif %}</span>{% endif %}
+      <h3>Aperçu de la page</h3>
+      <div class="formats" role="group" aria-label="Taille de l'aperçu">
+        <button type="button" class="ecran" data-ecran="ordinateur" aria-pressed="true">Ordinateur</button>
+        <button type="button" class="ecran" data-ecran="mobile" aria-pressed="false">Téléphone</button>
+      </div>
+      <div class="apercu"><iframe src="{{ lien(p.apercu) }}" title="Aperçu de la page crèche" loading="lazy" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe></div>
+      <p class="fichiers"><a href="{{ lien(p.apercu) }}" target="_blank" rel="noopener">Ouvrir la page en grand</a></p>
+      <p class="verifier">Vérifie surtout la convention ALISFA et la phrase « Il ne remplace ni la pointeuse, ni le suivi des familles, ni votre logiciel de paye ».</p>
+      {% include "_suivi_assorh_avis.html" %}
+    </article>
+  </section>
+  {% endif %}
+
+  {% if documents %}
+  <section class="serie" aria-labelledby="t-documents">
+    <h2 id="t-documents">Les documents à offrir ({{ documents|length }})</h2>
+    <p>Une association laisse son prénom, son nom et son e-mail, et reçoit le document. Les tableaux Excel servent à la recontacter ensuite.</p>
+    <div class="pubs documents">
+      {% for p in documents %}
+      <article class="pub{% if p.avis %} {{ p.avis }}{% endif %}" id="pub-{{ p.id }}">
+        {% if p.avis %}<span class="statut {{ p.avis }}">{{ libelles_avis[p.avis] }}{% if p.avis == "valide" %} par toi{% endif %}</span>{% endif %}
+        <h3>{{ p.titre }}</h3>
+        <p class="desc">Pour qui : {{ p.public }}</p>
+        <div class="formats" role="group" aria-label="Ce qui est affiché">
+          <button type="button" data-cible="{{ p.id }}-pages" aria-pressed="true">Le document ({{ p.pages|length }} pages)</button>
+          <button type="button" data-cible="{{ p.id }}-visuels" aria-pressed="false">Les visuels de pub</button>
+        </div>
+        <div class="panneau" id="{{ p.id }}-pages" data-pub="{{ p.id }}">
+          <div class="bande" tabindex="0" role="group" aria-label="Pages du document, à faire défiler">
+            {% for f in p.pages %}<a href="{{ lien(f) }}" target="_blank" rel="noopener"><img src="{{ lien(f) }}" alt="{{ p.titre }}, page {{ loop.index }}" loading="lazy"></a>{% endfor %}
+          </div>
+        </div>
+        <div class="panneau" id="{{ p.id }}-visuels" data-pub="{{ p.id }}" hidden>
+          <div class="bande" tabindex="0" role="group" aria-label="Visuels de pub, à faire défiler">
+            {% for v in p.visuels %}<a href="{{ lien(v.fichier) }}" target="_blank" rel="noopener"><img src="{{ lien(v.fichier) }}" alt="Pub {{ p.titre }}, format {{ v.libelle|lower }}" loading="lazy"></a>{% endfor %}
+          </div>
+        </div>
+        <p class="fichiers"><a href="{{ lien(p.pdf) }}" target="_blank" rel="noopener">Ouvrir le PDF</a>{% if p.excel %}<a href="{{ lien(p.excel) }}" download>Télécharger le tableau Excel</a>{% endif %}</p>
+        <p class="verifier">{{ p.verifier }}</p>
+        {% include "_suivi_assorh_avis.html" %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+{% include "_suivi_assorh_formats.html" %}
+<script>
+document.querySelectorAll("[data-ecran]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    document.querySelector(".apercu").classList.toggle("mobile", b.dataset.ecran === "mobile");
+    document.querySelectorAll("[data-ecran]").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+  });
+});
+</script>
+{% endblock %}

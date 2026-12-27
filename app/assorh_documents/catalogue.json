@@ -1,0 +1,243 @@
+{
+ "version": "202612272143",
+ "page": {
+  "id": "page-creche",
+  "titre": "La page du site pour les crèches",
+  "apercu": "page-creche/apercu.html"
+ },
+ "documents": [
+  {
+   "id": "doc-calendrier-2027",
+   "titre": "Le calendrier 2027 des obligations de l'association employeuse",
+   "public": "Toutes les associations qui ont des salariés.",
+   "verifier": "Vérifie surtout la facture électronique au 1er septembre 2027, la visite médicale tous les 3 ans et les contrôles des locaux.",
+   "pages": [
+    "calendrier-2027/page-1.webp",
+    "calendrier-2027/page-2.webp",
+    "calendrier-2027/page-3.webp",
+    "calendrier-2027/page-4.webp",
+    "calendrier-2027/page-5.webp",
+    "calendrier-2027/page-6.webp",
+    "calendrier-2027/page-7.webp",
+    "calendrier-2027/page-8.webp"
+   ],
+   "pdf": "calendrier-2027/calendrier-2027-association-employeuse.pdf",
+   "visuels": [
+    {
+     "libelle": "Carré",
+     "fichier": "calendrier-2027/pub-carre.webp"
+    },
+    {
+     "libelle": "Portrait",
+     "fichier": "calendrier-2027/pub-portrait.webp"
+    },
+    {
+     "libelle": "Paysage",
+     "fichier": "calendrier-2027/pub-paysage.webp"
+    },
+    {
+     "libelle": "Story",
+     "fichier": "calendrier-2027/pub-story.webp"
+    }
+   ]
+  },
+  {
+   "id": "doc-creche",
+   "titre": "Crèche : combien de diplômés vous faut-il en 2027 ?",
+   "public": "Crèches associatives.",
+   "verifier": "Vérifie surtout le calcul du nombre de diplômés et l'arrondi au demi-poste : j'ai suivi le ministère, une source syndicale arrondit autrement.",
+   "pages": [
+    "creche/page-1.webp",
+    "creche/page-2.webp",
+    "creche/page-3.webp",
+    "creche/page-4.webp",
+    "creche/page-5.webp",
+    "creche/page-6.webp"
+   ],
+   "pdf": "creche/creche-regle-2027-et-visite-pmi.pdf",
+   "visuels": [
+    {
+     "libelle": "Carré",
+     "fichier": "creche/pub-carre.webp"
+    },
+    {
+     "libelle": "Portrait",
+     "fichier": "creche/pub-portrait.webp"
+    },
+    {
+     "libelle": "Paysage",
+     "fichier": "creche/pub-paysage.webp"
+    },
+    {
+     "libelle": "Story",
+     "fichier": "creche/pub-story.webp"
+    }
+   ],
+   "excel": "creche/suivi-equipe-creche.xlsx"
+  },
+  {
+   "id": "doc-social",
+   "titre": "Attestation d'honorabilité : et votre équipe ?",
+   "public": "Associations sociales et médico-sociales.",
+   "verifier": "Vérifie surtout les dates de l'extension aux adultes en 2027 et aux personnes âgées en 2028.",
+   "pages": [
+    "social/page-1.webp",
+    "social/page-2.webp",
+    "social/page-3.webp",
+    "social/page-4.webp",
+    "social/page-5.webp",
+    "social/page-6.webp"
+   ],
+   "pdf": "social/attestation-honorabilite-qui-quand-comment.pdf",
+   "visuels": [
+    {
+     "libelle": "Carré",
+     "fichier": "social/pub-carre.webp"
+    },
+    {
+     "libelle": "Portrait",
+     "fichier": "social/pub-portrait.webp"
+    },
+    {
+     "libelle": "Paysage",
+     "fichier": "social/pub-paysage.webp"
+    },
+    {
+     "libelle": "Story",
+     "fichier": "social/pub-story.webp"
+    }
+   ],
+   "excel": "social/suivi-attestations-honorabilite.xlsx"
+  },
+  {
+   "id": "doc-animation",
+   "titre": "Vacances de printemps : votre équipe est-elle prête ?",
+   "public": "Accueils de loisirs, MJC, centres sociaux, éducation populaire.",
+   "verifier": "Vérifie surtout le nombre d'animateurs par enfant et la part de diplômés.",
+   "pages": [
+    "animation/page-1.webp",
+    "animation/page-2.webp",
+    "animation/page-3.webp",
+    "animation/page-4.webp",
+    "animation/page-5.webp"
+   ],
+   "pdf": "animation/equipe-des-vacances-2027.pdf",
+   "visuels": [
+    {
+     "libelle": "Carré",
+     "fichier": "animation/pub-carre.webp"
+    },
+    {
+     "libelle": "Portrait",
+     "fichier": "animation/pub-portrait.webp"
+    },
+    {
+     "libelle": "Paysage",
+     "fichier": "animation/pub-paysage.webp"
+    },
+    {
+     "libelle": "Story",
+     "fichier": "animation/pub-story.webp"
+    }
+   ]
+  },
+  {
+   "id": "doc-sport",
+   "titre": "La carte pro de votre coach est-elle encore valable ?",
+   "public": "Clubs et associations sportives.",
+   "verifier": "Vérifie surtout la liste de l'affichage obligatoire : une des fiches du ministère date de 2017.",
+   "pages": [
+    "sport/page-1.webp",
+    "sport/page-2.webp",
+    "sport/page-3.webp",
+    "sport/page-4.webp",
+    "sport/page-5.webp"
+   ],
+   "pdf": "sport/club-sportif-cartes-pro-et-affichage.pdf",
+   "visuels": [
+    {
+     "libelle": "Carré",
+     "fichier": "sport/pub-carre.webp"
+    },
+    {
+     "libelle": "Portrait",
+     "fichier": "sport/pub-portrait.webp"
+    },
+    {
+     "libelle": "Paysage",
+     "fichier": "sport/pub-paysage.webp"
+    },
+    {
+     "libelle": "Story",
+     "fichier": "sport/pub-story.webp"
+    }
+   ],
+   "excel": "sport/suivi-educateurs.xlsx"
+  },
+  {
+   "id": "doc-benevoles",
+   "titre": "30 bénévoles, 2 heures par semaine : ça vaut combien ?",
+   "public": "Toutes les associations, surtout les trésoriers.",
+   "verifier": "Vérifie surtout la valeur par heure (Smic brut) et les comptes 864 et 875.",
+   "pages": [
+    "benevoles/page-1.webp",
+    "benevoles/page-2.webp",
+    "benevoles/page-3.webp",
+    "benevoles/page-4.webp",
+    "benevoles/page-5.webp"
+   ],
+   "pdf": "benevoles/valoriser-les-heures-des-benevoles.pdf",
+   "visuels": [
+    {
+     "libelle": "Carré",
+     "fichier": "benevoles/pub-carre.webp"
+    },
+    {
+     "libelle": "Portrait",
+     "fichier": "benevoles/pub-portrait.webp"
+    },
+    {
+     "libelle": "Paysage",
+     "fichier": "benevoles/pub-paysage.webp"
+    },
+    {
+     "libelle": "Story",
+     "fichier": "benevoles/pub-story.webp"
+    }
+   ],
+   "excel": "benevoles/releve-heures-benevoles.xlsx"
+  },
+  {
+   "id": "doc-passation",
+   "titre": "Élu au bureau hier, employeur ce matin.",
+   "public": "Nouveaux présidents, trésoriers et membres du bureau.",
+   "verifier": "C'est surtout ton expérience qui compte ici : manque-t-il quelque chose à transmettre ?",
+   "pages": [
+    "passation/page-1.webp",
+    "passation/page-2.webp",
+    "passation/page-3.webp",
+    "passation/page-4.webp",
+    "passation/page-5.webp"
+   ],
+   "pdf": "passation/nouveau-bureau-dossier-de-passation.pdf",
+   "visuels": [
+    {
+     "libelle": "Carré",
+     "fichier": "passation/pub-carre.webp"
+    },
+    {
+     "libelle": "Portrait",
+     "fichier": "passation/pub-portrait.webp"
+    },
+    {
+     "libelle": "Paysage",
+     "fichier": "passation/pub-paysage.webp"
+    },
+    {
+     "libelle": "Story",
+     "fichier": "passation/pub-story.webp"
+    }
+   ]
+  }
+ ]
+}

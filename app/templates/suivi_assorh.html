@@ -113,6 +113,7 @@ footer { color: var(--muted); font-size: .85rem; border-top: 1px solid var(--lin
   <nav class="onglets" aria-label="Rubriques">
     <a href="/assorh/{{ jeton }}"{% if not onglet %} aria-current="page"{% endif %}>Journal</a>
     <a href="/assorh/{{ jeton }}/frequentation"{% if onglet == "frequentation" %} aria-current="page"{% endif %}>Fréquentation du site</a>
+    <a href="/assorh/{{ jeton }}/documents"{% if onglet == "documents" %} aria-current="page"{% endif %}>Documents</a>
     <a href="/assorh/{{ jeton }}/pubs"{% if onglet == "pubs" %} aria-current="page"{% endif %}>Publicités</a>
     <a href="/assorh/{{ jeton }}/reseaux"{% if onglet == "reseaux" %} aria-current="page"{% endif %}>Réseaux sociaux</a>
   </nav>

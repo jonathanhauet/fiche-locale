@@ -94,26 +94,7 @@
         </div>
         {% endfor %}
 
-        <form class="choix-avis" method="post" action="/assorh/{{ jeton }}/pubs/avis">
-          <input type="hidden" name="pub_id" value="{{ p.id }}">
-          <button type="submit" name="avis" value="valide" aria-pressed="{{ 'true' if p.avis == 'valide' else 'false' }}">{{ "✓ Validée" if p.avis == "valide" else "Je valide" }}</button>
-          <button type="submit" name="avis" value="a-revoir" class="second" aria-pressed="{{ 'true' if p.avis == 'a-revoir' else 'false' }}">{{ "✓ À revoir" if p.avis == "a-revoir" else "À revoir" }}</button>
-          {% if p.avis %}<button type="submit" name="avis" value="" class="retirer">Retirer mon choix</button>{% endif %}
-        </form>
-
-        {% if p.demandes %}
-        <div class="demandes">
-          {% for d in p.demandes %}<div class="demande{% if d.faite %} faite{% endif %}"><span class="qui">{% if d.faite %}Prise en compte le {{ d.faite_quand }}{% else %}Demandée le {{ d.quand }}{% endif %}</span><p>{{ d.texte }}</p></div>{% endfor %}
-        </div>
-        {% endif %}
-        <details class="ecrire">
-          <summary>Demander une modification</summary>
-          <form method="post" action="/assorh/{{ jeton }}/pubs/demande">
-            <input type="hidden" name="pub_id" value="{{ p.id }}">
-            <textarea name="texte" maxlength="2000" required aria-label="Ta demande de modification pour « {{ p.titre }} »" placeholder="Ex. : dans le titre, remplacer « paperasse » par « papiers »"></textarea>
-            <div class="ligne-envoi"><span></span><button type="submit">Envoyer</button></div>
-          </form>
-        </details>
+        {% include "_suivi_assorh_avis.html" %}
       </article>
       {% endfor %}
     </div>
@@ -122,17 +103,5 @@
   <p class="etat">Aucune pub pour l'instant.</p>
   {% endfor %}
 
-<script>
-document.querySelectorAll(".formats button").forEach(function (b) {
-  b.addEventListener("click", function () {
-    var cible = document.getElementById(b.dataset.cible);
-    if (!cible) return;
-    document.querySelectorAll('.panneau[data-pub="' + cible.dataset.pub + '"]').forEach(function (p) {
-      p.hidden = p !== cible;
-      p.querySelectorAll("video").forEach(function (v) { if (p.hidden) v.pause(); });
-    });
-    b.parentNode.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
-  });
-});
-</script>
+{% include "_suivi_assorh_formats.html" %}
 {% endblock %}
