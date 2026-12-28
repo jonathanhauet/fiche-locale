@@ -27,7 +27,10 @@ MAX_TOTAL = 60
 MAX_MESSAGES = 12                # tours de conversation relus par l'IA
 MAX_CONTEXTE_CLIENT = 5000
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-NOMS_IMAGES = {"photos": "photos du client", "ia": "images créées par l'IA", "aucune": "sans image"}
+# visuels qu'on peut faire alterner d'une date a l'autre (demande du 28/12/2026) : les styles d'illustration sont ceux des options de l'image IA
+STYLES_DESSIN = {ident: libelle for ident, libelle, _ in claude_generation.OPTIONS_VISUEL["illustration"]}
+NOMS_VISUELS = {"photo": "photo du client", "ia": "photo créée par l'IA", "affiche": "affiche de marque", "carrousel": "carrousel", "aucune": "sans image",
+                **STYLES_DESSIN}
 
 _TEXTE, _ENTIER = {"type": "string"}, {"type": "integer"}
 
@@ -48,7 +51,8 @@ SCHEMA = _objet({
         "heure": _TEXTE,
         "dates_precises": {"type": "array", "items": _TEXTE},
         "consignes": _TEXTE,
-        "images": {"type": "string", "enum": list(NOMS_IMAGES)},
+        "visuels": {"type": "array", "items": {"type": "string", "enum": list(NOMS_VISUELS)}},
+        "sans_personne": {"type": "boolean"},
         "adapter": {"type": "boolean"},
         "bouton_google": {"type": "string", "enum": list(serie.BOUTONS_GOOGLE)},
         "url_google": _TEXTE,
@@ -95,9 +99,14 @@ def _prompt(clients: list, messages: list, contextes: str, maintenant: datetime)
         "nombre : le total sur la période (« 2 par semaine pendant 5 semaines » = 10).\n"
         "- jours : les jours de la semaine demandés (0 = lundi ... 6 = dimanche), liste vide sinon. heure : HH:MM si demandée, sinon chaîne vide.\n"
         "- dates_precises : seulement si Jonathan cite des dates une à une (AAAA-MM-JJ) ; la période et le nombre sont alors ignorés.\n"
-        "- consignes : en français, tout ce qu'il a dit sur le contenu (sujets, faits, ton, choses à éviter), sans les dates ni les réseaux. "
+        "- consignes : en français, tout ce qu'il a dit sur le contenu (sujets, faits, ton, choses à éviter), sans les dates, les réseaux ni le genre d'images. "
         "N'ajoute aucun fait de toi-même. Vide s'il n'a rien précisé.\n"
-        "- images : « photos » par défaut, « ia » ou « aucune » s'il le demande. adapter : true s'il veut un texte différent sur Facebook et Instagram.\n"
+        "- visuels : les genres d'images à faire alterner d'une publication à l'autre, dans l'ordre où il les cite (une seule valeur s'il n'en veut qu'un). "
+        "Par défaut [\"photo\"]. Valeurs : " + " ; ".join(f"{cle} = {nom}" for cle, nom in NOMS_VISUELS.items()) + ". « Photo par IA » = ia ; « BD » sans précision = bd ; "
+        "« création(s) visuelle(s) », « visuel comme une pub » = affiche, un genre à part entière : « alterne les créations visuelles, le style BD et des photos par IA » "
+        "donne les trois [\"affiche\", \"bd\", \"ia\"] ; n'oublie aucun genre cité ; « varie les visuels » sans dire lesquels = [\"photo\", \"ia\", \"bd\", \"affiche\"] ; "
+        "carrousel et dessins seulement s'il les demande (ou dans ce cas-là). Ne pose pas de question sur les images.\n"
+        "- sans_personne : true s'il ne veut personne sur les images créées. adapter : true s'il veut un texte différent sur Facebook et Instagram.\n"
         "- bouton_google : « CALL » par défaut ; url_google vide sauf s'il donne l'adresse d'un bouton."
     )
 
@@ -185,11 +194,17 @@ def construire_plan(db: Session, lots: list, clients: dict, maintenant: datetime
         alertes = [f"{serie.NOMS[r]} n'est pas relié à ce client : les brouillons seront prêts mais ne pourront pas être programmés sur ce réseau."
                    for r in reseaux if r != "google" and not serie.pret(client, r)]
         alertes += _deja_prevues(db, client, reseaux, dates[0], dates[-1])
-        images = lot.get("images") if lot.get("images") in NOMS_IMAGES else "photos"
+        choisis = [v for v in (lot.get("visuels") or []) if v in NOMS_VISUELS] or ["photo"]
+        visuels = [choisis[k % len(choisis)] for k in range(len(dates))]                  # un par date, en boucle, dans l'ordre demande
+        uniques = list(dict.fromkeys(visuels))
+        if "carrousel" in uniques and {"google", "linkedin"} & set(reseaux):
+            alertes.append("Carrousel : sur Google et LinkedIn, seule la première image partira.")
         plan.append({
             "client_id": client.id, "client": nom, "reseaux": reseaux, "reseaux_noms": serie._enumerer([serie.NOMS[r] for r in reseaux]),
             "dates": dates, "dates_lisibles": [stories.date_lisible(datetime.fromisoformat(d)) for d in dates],
-            "consignes": str(lot.get("consignes") or "").strip()[:2000], "images": images, "images_nom": NOMS_IMAGES[images],
+            "consignes": str(lot.get("consignes") or "").strip()[:2000], "visuels": visuels, "visuels_noms": [NOMS_VISUELS[v] for v in visuels],
+            "images_nom": NOMS_VISUELS[uniques[0]] if len(uniques) == 1 else "en alternance, " + " → ".join(NOMS_VISUELS[v] for v in uniques),
+            "sans_personne": bool(lot.get("sans_personne")),
             "adapter": bool(lot.get("adapter")), "bouton_google": bouton, "url_google": url if bouton not in ("", "CALL") else "", "alertes": alertes,
         })
     if sum(len(l["dates"]) for l in plan) > MAX_TOTAL:
