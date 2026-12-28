@@ -6,6 +6,8 @@ Lancement en local : depuis le dossier plateforme_web/,
 puis ouvrir http://localhost:8000
 """
 
+from . import memoire_serveur  # en premier : reglages a poser avant numpy et les fils d'execution
+
 import asyncio
 import logging
 import collections
@@ -869,6 +871,8 @@ planificateur.add_job(compression_media.purger, "interval", minutes=30, id="purg
 # Chat du site jonathanhauet.com : reponses non vues envoyees par e-mail, conversations de plus de 12 mois effacees (voir chat_site.py).
 planificateur.add_job(lambda: chat_site.envoyer_emails_en_attente(SessionLocal), "interval", minutes=1, id="chat_site_emails", replace_existing=True)
 planificateur.start()
+# Memoire facturee par Railway : ce que les gros traitements ont libere est rendu au systeme (voir memoire_serveur.py).
+memoire_serveur.demarrer([os.path.dirname(os.path.dirname(os.path.abspath(__file__))), tempfile.gettempdir()])
 
 
 def utilisateur_connecte(request: Request):
