@@ -1816,6 +1816,7 @@ def explication_echec_publication(erreur: str) -> str:
 
 def _publications_multi_reseaux(
     db: Session, client: "models.Client", limite: int = 30, posts_google_en_ligne: list = None, avec_externes: bool = True,
+    tout_a_venir: bool = False,
 ) -> list:
     """
     Vue unifiee, tous reseaux confondus, des publications d'un client
@@ -1823,7 +1824,9 @@ def _publications_multi_reseaux(
     (Post pour Google, PostMetaProgramme, PostInstagramProgramme,
     PostLinkedInProgramme) completee par la lecture en direct des publications
     faites hors plateforme (voir _publications_externes), sans doublon.
-    Triee par date et heure decroissantes.
+    Triee par date et heure decroissantes. tout_a_venir : garder toutes les
+    publications programmees, la limite ne s'appliquant qu'aux autres (sinon une
+    longue programmation cache les premieres dates, celles qui partent bientot).
     """
     lignes = []
 
@@ -1932,6 +1935,9 @@ def _publications_multi_reseaux(
         lignes.append(externe)
 
     lignes.sort(key=lambda l: (l["date"], l.get("heure") or "00:00"), reverse=True)
+    if tout_a_venir:
+        gardees = {id(l) for l in [l for l in lignes if not l.get("a_venir")][:limite]}
+        return [l for l in lignes if l.get("a_venir") or id(l) in gardees]
     return lignes[:limite]
 
 
@@ -1973,7 +1979,7 @@ def historique_client(client_id: int, request: Request, db: Session = Depends(ob
             "evenements": evenements,
             "posts_en_ligne": posts_en_ligne,
             "erreur_posts_en_ligne": erreur_posts_en_ligne,
-            "publications_multi_reseaux": _publications_multi_reseaux(db, client, posts_google_en_ligne=posts_en_ligne),
+            "publications_multi_reseaux": _publications_multi_reseaux(db, client, posts_google_en_ligne=posts_en_ligne, tout_a_venir=True),
         },
     )
 
@@ -4031,7 +4037,7 @@ def _reponse_detail_client(
         {
             "client": client,
             "posts": posts,
-            "publications_multi_reseaux": _publications_multi_reseaux(db, client, posts_google_en_ligne=tous_posts_en_ligne),
+            "publications_multi_reseaux": _publications_multi_reseaux(db, client, posts_google_en_ligne=tous_posts_en_ligne, tout_a_venir=True),
             "erreur_generation": erreur_generation,
             # Les photos de la fiche ne sont plus lues ici (lent avec beaucoup de photos) : la page les charge par pages
             # de 24 via /clients/{id}/photos-fiche (voir photos_fiche_client).
