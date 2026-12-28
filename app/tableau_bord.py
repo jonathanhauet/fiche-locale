@@ -82,6 +82,8 @@ def _prompt(clients: list, messages: list, contextes: str, maintenant: datetime)
         "la période, les réseaux, ou un fait que ses publications doivent annoncer (une offre sans son contenu, un événement sans sa date, un horaire non précisé). "
         "Pose toutes les questions d'un coup, courtes, en tutoyant Jonathan. Ne demande JAMAIS ce qui est facultatif : le sujet (tu peux le déduire du métier), "
         "l'heure, les images, le bouton. Ne repose pas une question à laquelle il a déjà répondu (« comme tu veux » est une réponse).\n"
+        "- Si un réseau demandé n'est pas relié à ce client, ce n'est pas un refus : pose une question qui le dit et propose les réseaux reliés, ou de préparer "
+        "quand même des brouillons (qu'il ne pourra pas programmer tant que le réseau n'est pas relié ; impossible pour Google). S'il confirme, fais le plan.\n"
         "- type « plan » quand tout y est : « message » résume en une phrase ce qui va être préparé.\n"
         "- type « refus » si ce n'est pas une demande de publications Google, Facebook, Instagram ou LinkedIn : dis en une phrase ce que tu sais faire ici "
         "(pour un article de blog, une réponse à un avis, une vidéo ou les posts de tout un groupe d'agences, renvoie vers la page concernée de la plateforme).\n"
@@ -243,6 +245,15 @@ def resume(db: Session, maintenant: datetime = None) -> dict:
     for reseau, modele in files.items():
         for (i,) in db.query(modele.client_id).filter(modele.etat == "ECHEC", modele.publier_le >= maintenant - timedelta(days=14)):
             echecs.setdefault(i, []).append(serie.NOMS[reseau])
+    profils = {}                                          # LinkedIn : le profil, seulement s'il ne sert qu'a un client
+    for c in clients.values():
+        if c.compte_linkedin_id:
+            profils.setdefault(c.compte_linkedin_id, []).append(c.id)
+    profils = {compte: ids[0] for compte, ids in profils.items() if len(ids) == 1}
+    modele_li = models.PostLinkedInProgramme
+    for (compte,) in db.query(modele_li.compte_linkedin_id).filter(modele_li.etat == "ECHEC", modele_li.publier_le >= maintenant - timedelta(days=14)):
+        if compte in profils:
+            echecs.setdefault(profils[compte], []).append("LinkedIn")
     groupes = {}
     for i, reseaux in sorted(((i, r) for i, r in echecs.items() if i in clients), key=lambda e: nom(e[0]).lower()):
         if i in isoles:
@@ -302,6 +313,9 @@ def resume(db: Session, maintenant: datetime = None) -> dict:
         lignes += [(i, quand, serie.NOMS[reseau], etat == "EN_ATTENTE") for i, quand, etat in
                    db.query(modele.client_id, modele.publier_le, modele.etat)
                    .filter(modele.etat.in_(("EN_ATTENTE", "PUBLIE")), modele.publier_le >= maintenant - timedelta(days=30))]
+    lignes += [(profils[compte], quand, "LinkedIn", etat == "EN_ATTENTE") for compte, quand, etat in
+               db.query(modele_li.compte_linkedin_id, modele_li.publier_le, modele_li.etat)
+               .filter(modele_li.etat.in_(("EN_ATTENTE", "PUBLIE")), modele_li.publier_le >= maintenant - timedelta(days=30)) if compte in profils]
     semaine = _compter(r for _, quand, r, attente in lignes if attente and quand.date() <= aujourd_hui + timedelta(days=7) and quand.date() >= aujourd_hui)
     dernieres = {}
     for i, quand, _, _ in lignes:
