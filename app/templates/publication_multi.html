@@ -169,7 +169,7 @@
   <div class="onglet-panneau" data-onglet="reseaux" hidden>
   <label>Réseaux</label>
   <div class="grille-cartes-reseaux">
-    {% for reseau, nom, initiales in [("google", "Google Business Profile", "G"), ("facebook", "Facebook", "f"), ("instagram", "Instagram", "IG"), ("linkedin", "LinkedIn (profil personnel)", "in"), ("wordpress", "WordPress (blog)", "W"), ("youtube", "YouTube", "YT")] %}
+    {% for reseau, nom, initiales in [("google", "Google Business Profile", "G"), ("facebook", "Facebook", "f"), ("instagram", "Instagram", "IG"), ("linkedin", "LinkedIn", "in"), ("wordpress", "WordPress (blog)", "W"), ("youtube", "YouTube", "YT")] %}
     <label class="carte-reseau carte-reseau-{{ reseau }}{{ ' indisponible' if not reseaux_disponibles[reseau] else '' }}">
       <input type="checkbox" name="reseaux" value="{{ reseau }}" class="case-reseau-input" data-reseau="{{ reseau }}"
              {% if not reseaux_disponibles[reseau] %}disabled{% endif %}

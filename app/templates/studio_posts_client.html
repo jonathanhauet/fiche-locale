@@ -40,7 +40,7 @@
     <label id="sp-url-ligne" hidden>Adresse du bouton <input type="url" id="sp-url" value="{{ client.site_web or '' }}" placeholder="https://…"></label>
   </div>
   {% else %}<p class="texte-discret">Google : aucune fiche n'est reliée à ce client.</p>{% endif %}
-  <p class="texte-discret">{% if connectes.linkedin %}LinkedIn : publié sur le profil de {{ profil_linkedin }}, avec son propre texte{% if linkedin_expire %} (connexion valable jusqu'au {{ linkedin_expire }}){% endif %}.{% else %}LinkedIn : pour l'ajouter ici, relie d'abord un <a href="/linkedin/comptes">profil LinkedIn</a> à ce client.{% endif %}</p>
+  <p class="texte-discret">{% if connectes.linkedin %}LinkedIn : publié sur {{ 'la page' if linkedin_page else 'le profil de' }} {{ profil_linkedin }}, avec son propre texte{% if linkedin_expire %} (connexion valable jusqu'au {{ linkedin_expire }}){% endif %}.{% else %}LinkedIn : pour l'ajouter ici, relie d'abord un <a href="/linkedin/comptes">profil LinkedIn ou une page</a> à ce client.{% endif %}</p>
   {% if rotation_possible %}
   <fieldset class="sp-choix sp-rotation" id="sp-rotation">
     <legend>Alterner les types de publication</legend>

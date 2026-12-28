@@ -668,15 +668,15 @@ class CompteInstagram(Base):
 
 class CompteLinkedIn(Base):
     """
-    Un profil LinkedIn personnel connecte via OAuth (voir linkedin_oauth.py -
+    Un profil LinkedIn personnel, ou une page entreprise (identifiant_membre =
+    « urn:li:organization:<id> », voir linkedin_pages.py), connecte via OAuth
+    (profils : voir linkedin_oauth.py -
     produits "Sign In with LinkedIn using OpenID Connect" + "Share on
     LinkedIn"). Le token expire (~60 jours) et LinkedIn ne fournit pas de
     refresh token sans produit supplementaire approuve : au-dela de
     l'expiration, il faut reconnecter le compte manuellement.
 
-    Pas encore de lien vers Client : la gestion des pages entreprise des
-    clients necessite le produit "Community Management API", en attente de
-    validation par LinkedIn au moment de l'ecriture de ce modele.
+    Un client est relie a un seul de ces comptes (Client.compte_linkedin_id).
     """
 
     __tablename__ = "comptes_linkedin"

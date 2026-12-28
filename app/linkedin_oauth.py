@@ -9,10 +9,8 @@ fournit pas de refresh token sans le produit "Programmatic Refresh Tokens"
 (non demande ici) : une fois expire, il faut reconnecter le compte
 manuellement plutot que de le rafraichir automatiquement.
 
-Gere uniquement des profils personnels pour l'instant. La gestion des pages
-entreprise des clients necessite le produit "Community Management API",
-demande separement et en attente de validation par LinkedIn au moment de
-l'ecriture de ce module (voir app/assets - demande soumise le 11/09/2026).
+Ce module connecte les profils personnels. Les pages entreprise passent par une
+autre application LinkedIn (Community Management API) : voir linkedin_pages.py.
 """
 
 import os
@@ -54,13 +52,13 @@ def construire_url_autorisation(redirect_uri: str, state: str) -> str:
     return f"{URL_DIALOGUE}?{urlencode(parametres)}"
 
 
-def echanger_code(code: str, redirect_uri: str) -> dict:
+def echanger_code(code: str, redirect_uri: str, app_id: str = None, app_secret: str = None) -> dict:
     """Renvoie {"access_token", "expire_le" (datetime)}."""
     reponse = requests.post(
         URL_ECHANGE,
         data={
             "grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri,
-            "client_id": APP_ID, "client_secret": APP_SECRET,
+            "client_id": app_id or APP_ID, "client_secret": app_secret or APP_SECRET,
         },
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         timeout=30,

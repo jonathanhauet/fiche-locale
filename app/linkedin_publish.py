@@ -1,11 +1,13 @@
 """
-Publication sur un profil LinkedIn personnel via l'API Posts (REST, scope
-w_member_social - voir linkedin_oauth.py). Image ou video optionnelle : flux
+Publication sur un profil LinkedIn (scope w_member_social, voir
+linkedin_oauth.py) ou sur une page entreprise (w_organization_social, voir
+linkedin_pages.py) via l'API Posts (REST). Image ou video optionnelle : flux
 d'upload en plusieurs etapes (Images/Videos API) - LinkedIn fournit une ou
 plusieurs URL de televersement pre-signees, pas besoin d'heberger le fichier
 soi-meme au prealable (contrairement a Meta/Instagram).
 """
 
+import re
 import time
 
 import requests
@@ -17,6 +19,25 @@ URL_DOCUMENTS = "https://api.linkedin.com/rest/documents"
 VERSION_API = "202606"  # LinkedIn ne garde une version active qu'environ 1 an ; a avancer periodiquement (voir "LinkedIn-Version" dans la doc developer LinkedIn)
 ATTENTE_VIDEO_SECONDES = 3
 TENTATIVES_MAX_VIDEO = 60  # jusqu'a 3 minutes : traitement LinkedIn plus lent qu'une image
+
+
+PREFIXE_PAGE = "urn:li:organization:"
+# Le champ « commentary » est au format « little text » de LinkedIn : ces signes doivent etre precedes d'une barre oblique inverse, sinon le post peut etre
+# coupe (a la premiere parenthese, par exemple). Les « #mot » restent tels quels : ce sont les hashtags.
+_SIGNES_RESERVES = re.compile(r"(#\w+)|([\\|{}@\[\]()<>#*_~])")
+
+
+def est_page(identifiant: str) -> bool:
+    return str(identifiant or "").startswith(PREFIXE_PAGE)
+
+
+def urn_auteur(identifiant: str) -> str:
+    """Une page est deja enregistree avec son URN complet ; un profil, avec son seul identifiant de membre."""
+    return identifiant if str(identifiant or "").startswith("urn:li:") else f"urn:li:person:{identifiant}"
+
+
+def echapper_texte(texte: str) -> str:
+    return _SIGNES_RESERVES.sub(lambda m: m.group(1) or "\\" + m.group(2), texte or "")
 
 
 def _entetes(access_token: str) -> dict:
@@ -32,7 +53,7 @@ def _initialiser_upload_image(access_token: str, identifiant_membre: str) -> tup
     """Renvoie (url_televersement, urn_image)."""
     reponse = requests.post(
         f"{URL_IMAGES}?action=initializeUpload",
-        json={"initializeUploadRequest": {"owner": f"urn:li:person:{identifiant_membre}"}},
+        json={"initializeUploadRequest": {"owner": urn_auteur(identifiant_membre)}},
         headers=_entetes(access_token),
         timeout=30,
     )
@@ -53,7 +74,7 @@ def _initialiser_upload_video(access_token: str, identifiant_membre: str, taille
     reponse = requests.post(
         f"{URL_VIDEOS}?action=initializeUpload",
         json={"initializeUploadRequest": {
-            "owner": f"urn:li:person:{identifiant_membre}", "fileSizeBytes": taille_octets,
+            "owner": urn_auteur(identifiant_membre), "fileSizeBytes": taille_octets,
             "uploadCaptions": False, "uploadThumbnail": False,
         }},
         headers=_entetes(access_token), timeout=30,
@@ -105,7 +126,7 @@ def _televerser_document(access_token: str, identifiant_membre: str, octets_pdf:
     """Envoie un PDF (carrousel : chaque page devient une slide) et renvoie son URN, une fois traite par LinkedIn."""
     reponse = requests.post(
         f"{URL_DOCUMENTS}?action=initializeUpload",
-        json={"initializeUploadRequest": {"owner": f"urn:li:person:{identifiant_membre}"}},
+        json={"initializeUploadRequest": {"owner": urn_auteur(identifiant_membre)}},
         headers=_entetes(access_token), timeout=30,
     )
     if reponse.status_code not in (200, 201):
@@ -130,15 +151,15 @@ def _publier_post(
 ) -> str:
     """
     Publie un post (texte, avec image, video, carrousel PDF ou plusieurs images - exclusifs) sur le profil du
-    membre. Renvoie l'URN du post cree. octets_document : PDF publie comme carrousel a faire glisser (si
+    membre, ou sur la page entreprise quand identifiant_membre est un URN d'organisation. Renvoie l'URN du post cree. octets_document : PDF publie comme carrousel a faire glisser (si
     LinkedIn le refuse, repli sur octets_images puis sur la premiere image, pour ne jamais bloquer la publication).
     octets_images : plusieurs images (grille de photos, 2 a 20).
     """
     if octets_document and not octets_image and octets_images:
         octets_image = octets_images[0]
     corps = {
-        "author": f"urn:li:person:{identifiant_membre}",
-        "commentary": texte,
+        "author": urn_auteur(identifiant_membre),
+        "commentary": echapper_texte(texte),
         "visibility": "PUBLIC",
         "distribution": {
             "feedDistribution": "MAIN_FEED",
@@ -186,7 +207,11 @@ def _publier_post(
 
 MESSAGE_JETON_EXPIRE = (
     "Le jeton de connexion LinkedIn a expiré ou a été révoqué (il dure environ 60 jours et ne se renouvelle pas tout seul). "
-    "Reconnectez le profil LinkedIn : menu Comptes & sécurité → Comptes LinkedIn, bouton de connexion, puis relancez la publication."
+    "Reconnectez le profil LinkedIn (ou vos pages) : menu Comptes & sécurité → Comptes LinkedIn, bouton de connexion, puis relancez la publication."
+)
+MESSAGE_DROITS_PAGE = (
+    "LinkedIn refuse la publication sur cette page : il faut y être super administrateur ou administrateur de contenu. "
+    "Faites vérifier ce rôle sur la page, puis reconnectez vos pages dans Comptes LinkedIn."
 )
 
 
@@ -206,4 +231,7 @@ def publier_post(*args, **kwargs) -> str:
         lisible = message_lisible(erreur)
         if lisible is MESSAGE_JETON_EXPIRE:
             raise RuntimeError(lisible) from erreur
+        identifiant = args[1] if len(args) > 1 else kwargs.get("identifiant_membre")
+        if est_page(identifiant) and "(code 403)" in str(erreur):
+            raise RuntimeError(f"{MESSAGE_DROITS_PAGE} Réponse de LinkedIn : {str(erreur)[-300:]}") from erreur
         raise

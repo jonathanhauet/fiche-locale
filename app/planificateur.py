@@ -366,6 +366,7 @@ def notifier_expirations_linkedin():
     try:
         maintenant = datetime.utcnow()
         comptes = db.query(models.CompteLinkedIn).filter(models.CompteLinkedIn.expire_le.isnot(None)).all()
+        pages = {}                          # les pages d'une meme connexion expirent ensemble : une seule notification
         for compte in comptes:
             reste = compte.expire_le - maintenant
             if not (timedelta(days=-1) <= reste <= timedelta(days=JOURS_PREAVIS_EXPIRATION_LINKEDIN)):
@@ -380,6 +381,11 @@ def notifier_expirations_linkedin():
             if deja_reconnecte:
                 continue
 
+            if linkedin_publish.est_page(compte.identifiant_membre):
+                jours = 0 if reste.total_seconds() <= 0 else max(1, -(-int(reste.total_seconds()) // 86400))
+                pages.setdefault(jours, []).append(compte.libelle)
+                continue
+
             if reste.total_seconds() <= 0:
                 message = f"Le profil LinkedIn {compte.libelle} a expiré : reconnectez-le pour reprendre les publications."
             else:
@@ -390,6 +396,12 @@ def notifier_expirations_linkedin():
                 )
             notifications.notifier(
                 "LinkedIn : reconnexion a prevoir", message,
+                url="https://web-production-bf59a.up.railway.app/linkedin/comptes",
+            )
+        for jours, noms in pages.items():
+            quand = "a expiré" if not jours else f"expire dans {jours} jour{'s' if jours > 1 else ''}"
+            notifications.notifier(
+                "LinkedIn : reconnexion a prevoir", f"La connexion aux pages LinkedIn ({', '.join(noms)}) {quand} : « Connecter mes pages » dans Comptes LinkedIn.",
                 url="https://web-production-bf59a.up.railway.app/linkedin/comptes",
             )
     finally:

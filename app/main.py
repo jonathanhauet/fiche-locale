@@ -97,6 +97,7 @@ from . import (
     instagram_publish,
     video_instagram,
     linkedin_oauth,
+    linkedin_pages,
     linkedin_publish,
     meta_engagement,
     meta_oauth,
@@ -10317,7 +10318,7 @@ def meta_deconnecter_compte(compte_id: int, request: Request, db: Session = Depe
     return RedirectResponse("/meta/comptes", status_code=303)
 
 
-# --- Connexion LinkedIn (OAuth, profils personnels) ------------------------
+# --- Connexion LinkedIn (OAuth : profils personnels et pages entreprise) ---
 
 
 @app.get("/linkedin/connecter")
@@ -10372,23 +10373,78 @@ def _posts_linkedin_programmes(db: Session):
     )
 
 
+def _page_linkedin_comptes(request: Request, db: Session, erreur: str = None, info: str = None, resultat_publication: str = None, status_code: int = 200):
+    clients = db.query(models.Client).order_by(models.Client.nom).all()
+    return templates.TemplateResponse(
+        request, "linkedin_comptes.html",
+        {
+            "comptes": linkedin_oauth.lister_comptes(db), "erreur": erreur, "info": info, "resultat_publication": resultat_publication,
+            "posts_programmes": _posts_linkedin_programmes(db),
+            "clients": clients, "clients_par_compte_id": _grouper_clients_par(clients, "compte_linkedin_id"),
+            "a_reconnecter": {c.id for c in _comptes_instagram_a_reconnecter(db)},
+            "pages_configurees": linkedin_pages.identifiants_configures(), "est_page": linkedin_pages.est_page,
+            "adresse_retour_pages": str(request.url_for("linkedin_pages_callback")),
+        },
+        status_code=status_code,
+    )
+
+
 @app.get("/linkedin/comptes", response_class=HTMLResponse)
 def linkedin_comptes(request: Request, db: Session = Depends(obtenir_session)):
     redirection = rediriger_si_non_connecte(request)
     if redirection:
         return redirection
+    return _page_linkedin_comptes(request, db)
 
-    comptes = linkedin_oauth.lister_comptes(db)
-    clients = db.query(models.Client).order_by(models.Client.nom).all()
-    clients_par_compte_id = _grouper_clients_par(clients, "compte_linkedin_id")
-    return templates.TemplateResponse(
-        request, "linkedin_comptes.html",
-        {
-            "comptes": comptes, "erreur": None, "resultat_publication": None,
-            "posts_programmes": _posts_linkedin_programmes(db),
-            "clients": clients, "clients_par_compte_id": clients_par_compte_id, "a_reconnecter": {c.id for c in _comptes_instagram_a_reconnecter(db)},
-        },
-    )
+
+# Pages entreprise : 2e application LinkedIn (voir linkedin_pages.py).
+
+
+@app.get("/linkedin/pages/connecter")
+def linkedin_pages_connecter(request: Request, db: Session = Depends(obtenir_session)):
+    redirection = rediriger_si_non_connecte(request)
+    if redirection:
+        return redirection
+    if not linkedin_pages.identifiants_configures():
+        return _page_linkedin_comptes(request, db, erreur="Les identifiants de l'application « Fiche Locale - Pages » ne sont pas encore dans Railway.", status_code=400)
+    state = uuid.uuid4().hex
+    request.session["linkedin_pages_state"] = state
+    return RedirectResponse(linkedin_pages.construire_url_autorisation(str(request.url_for("linkedin_pages_callback")), state))
+
+
+@app.get("/linkedin/pages/callback", name="linkedin_pages_callback")
+def linkedin_pages_callback(request: Request, db: Session = Depends(obtenir_session)):
+    redirection = rediriger_si_non_connecte(request)
+    if redirection:
+        return redirection
+    if request.query_params.get("error"):
+        return _page_linkedin_comptes(request, db, erreur=f"Connexion des pages annulée ou refusée : {request.query_params.get('error_description', '')}", status_code=400)
+    state = request.session.pop("linkedin_pages_state", None)
+    code = request.query_params.get("code")
+    if not state or request.query_params.get("state") != state or not code:
+        return _page_linkedin_comptes(request, db, erreur="Connexion des pages interrompue : recommencez avec le bouton « Connecter mes pages ».", status_code=400)
+    try:
+        jeton = linkedin_pages.echanger_code(code, str(request.url_for("linkedin_pages_callback")))
+        comptes = linkedin_pages.connecter_pages(db, jeton["access_token"], jeton["expire_le"])
+    except Exception as erreur:
+        return _page_linkedin_comptes(request, db, erreur=f"Echec de la connexion des pages : {erreur}", status_code=400)
+    if not comptes:
+        return _page_linkedin_comptes(request, db, info="LinkedIn ne renvoie aucune page : vous devez être super administrateur ou administrateur de contenu d'au moins une page.")
+    return _page_linkedin_comptes(request, db, info=f"{len(comptes)} page{'s' if len(comptes) > 1 else ''} connectée{'s' if len(comptes) > 1 else ''} : "
+                                  f"{', '.join(c.libelle for c in comptes)}. Reliez chacune à son client ci-dessous.")
+
+
+@app.post("/linkedin/comptes/{compte_id}/renommer")
+def linkedin_renommer_page(compte_id: int, request: Request, libelle: str = Form(...), db: Session = Depends(obtenir_session)):
+    """Seulement pour une page : LinkedIn ne donne pas toujours son nom."""
+    redirection = rediriger_si_non_connecte(request)
+    if redirection:
+        return redirection
+    compte = db.get(models.CompteLinkedIn, compte_id)
+    if linkedin_pages.est_page(compte) and libelle.strip():
+        compte.libelle = libelle.strip()[:120]
+        db.commit()
+    return RedirectResponse("/linkedin/comptes", status_code=303)
 
 
 @app.post("/linkedin/comptes/{compte_id}/lier")
@@ -10443,7 +10499,6 @@ async def linkedin_publier(
     if redirection:
         return redirection
 
-    comptes = linkedin_oauth.lister_comptes(db)
     compte = db.get(models.CompteLinkedIn, compte_id)
     if not compte:
         return RedirectResponse("/linkedin/comptes", status_code=303)
@@ -10471,15 +10526,7 @@ async def linkedin_publier(
         except Exception as e:
             erreur = f"Echec de la publication : {e}"
 
-    clients = db.query(models.Client).order_by(models.Client.nom).all()
-    return templates.TemplateResponse(
-        request, "linkedin_comptes.html",
-        {
-            "comptes": comptes, "erreur": erreur, "resultat_publication": resultat_publication,
-            "posts_programmes": _posts_linkedin_programmes(db),
-            "clients": clients, "clients_par_compte_id": _grouper_clients_par(clients, "compte_linkedin_id"),
-        },
-    )
+    return _page_linkedin_comptes(request, db, erreur=erreur, resultat_publication=resultat_publication)
 
 
 @app.post("/linkedin/posts-programmes/{post_id}/annuler")
@@ -10513,7 +10560,6 @@ def linkedin_deconnecter_compte(compte_id: int, request: Request, db: Session = 
         )
         clients_lies = clients_par_compte_id.get(compte_id)
         if posts_en_attente or clients_lies:
-            comptes = linkedin_oauth.lister_comptes(db)
             if posts_en_attente:
                 message = (
                     f"Impossible de deconnecter ce compte : {posts_en_attente} post(s) programme(s) "
@@ -10524,16 +10570,7 @@ def linkedin_deconnecter_compte(compte_id: int, request: Request, db: Session = 
                     f"Impossible de deconnecter ce compte : {', '.join(c.nom for c in clients_lies)} y est encore "
                     "rattache. Reliez-le a un autre compte d'abord (ou retirez le lien)."
                 )
-            return templates.TemplateResponse(
-                request, "linkedin_comptes.html",
-                {
-                    "comptes": comptes, "resultat_publication": None,
-                    "posts_programmes": _posts_linkedin_programmes(db),
-                    "clients": clients, "clients_par_compte_id": clients_par_compte_id, "a_reconnecter": {c.id for c in _comptes_instagram_a_reconnecter(db)},
-                    "erreur": message,
-                },
-                status_code=400,
-            )
+            return _page_linkedin_comptes(request, db, erreur=message, status_code=400)
         db.delete(compte)
         db.commit()
 
@@ -13873,7 +13910,7 @@ async def publication_multi_adapter(client_id: int, request: Request, db: Sessio
         prevue = _date_publication_demandee(donnees)
         variantes = claude_generation.adapter_post_multi_reseaux(
             texte_base, reseaux, _contexte_ia_client(client, marque=marque), "" if marque else client.hashtags_fixes,
-            voix_reseaux=None if marque else claude_generation.lire_voix_reseaux(client.voix_reseaux), nom_entreprise=client.nom_affiche_carrousel or client.nom,
+            voix_reseaux=None if marque else linkedin_pages.voix_du_client(db, client), nom_entreprise=client.nom_affiche_carrousel or client.nom,
             **({"date_publication": prevue} if prevue else {}),
         )
     except Exception as e:

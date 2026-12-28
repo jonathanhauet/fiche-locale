@@ -31,7 +31,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session, relationship
 
-from . import affiche_visuel, claude_generation, meta_publish, models, ovh_upload, photos_posts, serie_rotation as rot, stories
+from . import affiche_visuel, claude_generation, linkedin_pages, meta_publish, models, ovh_upload, photos_posts, serie_rotation as rot, stories
 from .database import Base, obtenir_session
 from .texte_google import LONGUEUR_MAX as MAX_GOOGLE, contient_contact, nettoyer_texte_google
 
@@ -967,7 +967,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             "google_couvert": bool(google_prevus) and max(google_prevus).date() >= depart,
             "boutons_google": BOUTONS_GOOGLE, "max_google": MAX_GOOGLE,
             "linkedin_sur_programmees": any(not c["autre"] and c["peut_linkedin"] and c["etat"] != BROUILLON for c in cartes),
-            "profil_linkedin": profil.libelle if profil else "", "linkedin_expire": expire.strftime("%d/%m/%Y") if expire else "",
+            "profil_linkedin": profil.libelle if profil else "", "linkedin_page": linkedin_pages.est_page(profil), "linkedin_expire": expire.strftime("%d/%m/%Y") if expire else "",
             "linkedin_alerte": alerte,
             "linkedin_expiree": bool(expire and expire <= stories.maintenant_local()), "max_linkedin": MAX_LINKEDIN,
             "nb_serie": sum(1 for c in cartes if not c["autre"] and c["etat"] != PUBLIEE),
@@ -1028,7 +1028,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         angles = [rot.angle(r, avis_choisis.get(i)) for i, r in enumerate(rubriques)] if rubriques else None
         try:
             redigees = rediger(nom_affiche(client), contexte_ia(client), dates, str(corps.get("consignes") or "").strip()[:2000], deja,
-                               (client.hashtags_fixes or "").strip(), adapter, reseaux, claude_generation.lire_voix_reseaux(client.voix_reseaux), angles)
+                               (client.hashtags_fixes or "").strip(), adapter, reseaux, linkedin_pages.voix_du_client(db, client), angles)
             if not redigees:
                 raise ErreurSerie("L'IA n'a rien proposé : réessaie.")
             rangs = {d: i for i, d in enumerate(dates)}
@@ -1241,7 +1241,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if corps.get("rediger") or not texte:
             try:
                 texte = claude_generation.adapter_post_multi_reseaux(
-                    pub.texte, [reseau], contexte_ia(client), client.hashtags_fixes or "", voix_reseaux=claude_generation.lire_voix_reseaux(client.voix_reseaux),
+                    pub.texte, [reseau], contexte_ia(client), client.hashtags_fixes or "", voix_reseaux=linkedin_pages.voix_du_client(db, client),
                     nom_entreprise=nom_affiche(client), date_publication=pub.publier_le.date())[reseau].strip()[:maximum]
                 if reseau == "google":
                     texte = nettoyer_texte_google(texte)

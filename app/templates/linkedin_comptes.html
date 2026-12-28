@@ -5,34 +5,42 @@
 <p class="fil-retour"><a href="/">&larr; Retour à la liste des clients</a></p>
 
 <div class="barre-titre">
-  <h1>Profils LinkedIn connectés</h1>
+  <h1>Profils et pages LinkedIn</h1>
   <a class="bouton" href="/linkedin/connecter">+ Connecter un profil LinkedIn</a>
+  {% if pages_configurees %}<a class="bouton" href="/linkedin/pages/connecter">+ Connecter mes pages entreprise</a>{% endif %}
 </div>
 
-<p class="texte-vide">
-  Publication sur profil personnel uniquement pour l'instant (produit "Share on LinkedIn").
-  La gestion des pages entreprise des clients necessite le produit "Community Management API",
-  en attente de validation par LinkedIn.
+<p class="texte-discret">
+  {% if pages_configurees %}
+  « Connecter mes pages entreprise » se fait avec <strong>votre</strong> profil : toutes les pages où vous êtes super administrateur ou administrateur de contenu
+  apparaissent ci-dessous. Un client vous ajoute depuis sa page (Gérer les administrateurs), puis vous relancez ce bouton.
+  {% else %}
+  Pages entreprise : pour les activer, ajoutez dans Railway les variables <code>LINKEDIN_PAGES_APP_ID</code> et <code>LINKEDIN_PAGES_APP_SECRET</code>
+  (application LinkedIn « Fiche Locale - Pages »), et dans cette application l'adresse de retour <code>{{ adresse_retour_pages }}</code>.
+  {% endif %}
 </p>
 
 {% if erreur %}
 <div class="bandeau-avertissement">{{ erreur }}</div>
 {% endif %}
 
+{% if info %}
+<div class="bandeau-info">{{ info }}</div>
+{% endif %}
+
 {% if resultat_publication %}
-<div class="bandeau-info">Post publié sur le profil {{ resultat_publication }}.</div>
+<div class="bandeau-info">Post envoyé : {{ resultat_publication }}.</div>
 {% endif %}
 
 {% if comptes %}
 <p class="texte-discret">
-  Relier un profil à un client le rend sélectionnable dans la publication multi-réseaux de ce client
-  (pertinent quand le profil personnel du client EST la présence à publier — ex : votre propre fiche).
+  Reliez un profil ou une page à un client pour publier sur LinkedIn depuis ses publications. Un client n'a qu'un seul compte LinkedIn : profil ou page.
 </p>
 <div class="conteneur-tableau">
   <table class="tableau-historique tableau-comptes">
     <thead>
       <tr>
-        <th>Profil</th>
+        <th>Profil ou page</th>
         <th>Connecté le</th>
         <th>Expire le</th>
         <th>Client associé</th>
@@ -47,6 +55,16 @@
             <span class="badge-reseau badge-reseau-linkedin badge-reseau-petit">in</span>
             {{ compte.libelle }}
           </span>
+          {% if est_page(compte) %}
+          <span class="etiquette-chip">Page entreprise</span>
+          <details>
+            <summary class="texte-discret">Renommer</summary>
+            <form method="post" action="/linkedin/comptes/{{ compte.id }}/renommer">
+              <input type="text" name="libelle" value="{{ compte.libelle }}" maxlength="120" required>
+              <button type="submit" class="bouton-secondaire">Enregistrer</button>
+            </form>
+          </details>
+          {% endif %}
         </td>
         <td>{{ compte.cree_le | heure_locale("%Y-%m-%d %H:%M") }}</td>
         <td>{{ compte.expire_le | heure_locale("%Y-%m-%d") if compte.expire_le else "-" }}</td>
@@ -72,7 +90,7 @@
               <button type="submit" class="bouton-secondaire">{{ "Ajouter" if fiches else "Lier" }}</button>
             </form>
             <form method="post" action="/linkedin/comptes/{{ compte.id }}/deconnecter"
-                  onsubmit="return confirm('Deconnecter ce profil LinkedIn ?');">
+                  onsubmit="return confirm('Deconnecter ce compte LinkedIn ?');">
               <button type="submit" class="bouton-danger">Déconnecter</button>
             </form>
           </div>
@@ -164,7 +182,7 @@
   <table class="tableau-historique tableau-comptes">
     <thead>
       <tr>
-        <th>Profil</th>
+        <th>Profil ou page</th>
         <th>Texte</th>
         <th>Publication prévue</th>
         <th></th>
@@ -191,7 +209,7 @@
 {% else %}
 <div class="etat-vide-carte">
   <span class="badge-reseau badge-reseau-linkedin">in</span>
-  <p class="texte-vide">Aucun profil LinkedIn connecté pour l'instant.</p>
+  <p class="texte-vide">Aucun compte LinkedIn connecté pour l'instant.</p>
 </div>
 {% endif %}
 {% endblock %}
