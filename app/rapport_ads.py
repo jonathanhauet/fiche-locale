@@ -143,8 +143,13 @@ SELECT campaign.name, segments.date, segments.conversion_action_name, segments.c
 FROM campaign WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.all_conversions > 0{filtre}
 """
 REQUETE_RECHERCHES = """
-SELECT search_term_view.search_term, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.all_conversions
+SELECT search_term_view.search_term, metrics.impressions, metrics.clicks, metrics.cost_micros
 FROM search_term_view WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.impressions > 0{filtre}
+"""
+# a part : le detail par action de conversion ne peut pas etre demande avec les clics et le cout ; seules les vraies demandes et les appels comptent
+REQUETE_RECHERCHES_CONVERSIONS = """
+SELECT search_term_view.search_term, segments.conversion_action_name, segments.conversion_action_category, metrics.all_conversions
+FROM search_term_view WHERE segments.date BETWEEN '{du}' AND '{au}' AND metrics.all_conversions > 0{filtre}
 """
 REQUETE_PART = """
 SELECT metrics.search_impression_share, metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share
@@ -307,7 +312,13 @@ def lire(rapport: dict, parametre_ads=None, aujourd_hui: date = None, executer=N
         for l in executer(REQUETE_RECHERCHES.format(**depuis)):
             r = cumul.setdefault(l.search_term_view.search_term, {"recherche": l.search_term_view.search_term, "affichages": 0, "clics": 0, "cout": 0.0, "demandes": 0.0})
             r["affichages"] += int(l.metrics.impressions); r["clics"] += int(l.metrics.clicks)
-            r["cout"] += _micros(l.metrics.cost_micros); r["demandes"] += float(l.metrics.all_conversions)
+            r["cout"] += _micros(l.metrics.cost_micros)
+        def demandes():                                        # itineraires, pages vues... ne sont pas des demandes (constat du 28/12/2026)
+            for l in executer(REQUETE_RECHERCHES_CONVERSIONS.format(**depuis)):
+                genre = classer_action(rapport, l.segments.conversion_action_name or "(sans nom)", l.segments.conversion_action_category.name)
+                if genre in ("demande", "appel") and l.search_term_view.search_term in cumul:
+                    cumul[l.search_term_view.search_term]["demandes"] += float(l.metrics.all_conversions)
+        partie("demandes par recherche", demandes)
         return sorted(cumul.values(), key=lambda r: (-r["clics"], -r["affichages"], r["recherche"]))[:60]
     liste_recherches = partie("recherches", recherches) or []
 
