@@ -38,7 +38,7 @@ h1,h2,h3{line-height:1.15;letter-spacing:-.02em;margin:0}h2{font-size:clamp(26px
 .etapes li{counter-increment:e}.etapes li::before{content:counter(e);display:block;font-weight:800;font-size:34px;color:var(--brique);line-height:1.2}.etapes b{display:block}
 .villes{font-size:20px;font-weight:600;line-height:1.7;margin:0}
 details{border-bottom:1px solid var(--trait)}summary{cursor:pointer;font-weight:700;padding:18px 0}details p{margin:0 0 18px;color:var(--doux)}
-.devis{background:var(--nuit);color:#fff}.devis .in{display:grid;grid-template-columns:1fr 1.1fr;gap:48px}.devis p{color:#dedee6}
+.fin{background:var(--nuit);color:#fff}.btn.nuit{background:var(--nuit)}.btn.nuit:hover{background:#1f1f26}.devis .in{display:grid;grid-template-columns:1fr 1.1fr;gap:48px}
 form{background:#fff;color:var(--texte);border-radius:12px;padding:26px;display:grid;gap:14px}form label{font-weight:600;font-size:15px;display:grid;gap:5px}
 input,select,textarea{font:inherit;font-size:16px;padding:12px;border:1px solid #a9a1a0;border-radius:8px;width:100%;background:#fff;color:var(--texte)}
 form small{color:var(--doux);font-size:13.5px}form small a{color:var(--brique)}.merci{background:#e6f4ea;color:#0d5226;padding:14px;border-radius:8px;font-weight:600}
@@ -64,6 +64,12 @@ form small{color:var(--doux);font-size:13.5px}form small a{color:var(--brique)}.
 <ol class="temps"><li><b>Les appuis</b><span>Murs, poteaux, poutre : tout le poids passe par là. On commence par vérifier leur état.</span></li><li><b>Les solives</b><span>Leur section et leur écartement dépendent de la portée et de l'usage de la pièce.</span></li><li><b>Le plancher</b><span>Il se pose en dernier, sur une structure saine. C'est la partie que vous verrez.</span></li></ol></div>
 <svg id="dessin" role="img" aria-label="Schéma d'un plancher bois : poutre et poteaux, solives, puis lames de plancher"></svg></div></section>
 
+<section class="devis bloc sable" id="devis"><div class="in"><div><h2>Parlez-nous de votre plancher</h2><p>Quelques mots suffisent. Si vous avez des photos, gardez-les sous la main, elles aideront à préparer la visite.</p><p>Vous préférez en parler ?</p><a class="btn nuit" href="tel:+33642734079">06 42 73 40 79</a></div>
+<form id="f"><label>Votre projet<select name="projet" required><option value="">Choisir</option><option>Refaire un plancher existant</option><option>Remplacer ou renforcer des solives</option><option>Créer un plancher ou un étage</option><option>Je ne sais pas, j'ai besoin d'un avis</option></select></label>
+<label>Votre commune<input name="commune" autocomplete="address-level2" required></label><label>Votre nom<input name="nom" autocomplete="name" required></label><label>Votre téléphone<input name="tel" type="tel" autocomplete="tel" required></label>
+<label>Quelques précisions (facultatif)<textarea name="message" rows="3" placeholder="Surface, âge de la maison, ce que vous avez remarqué"></textarea></label>
+<button class="btn" type="submit">Envoyer ma demande</button><small>Vos informations servent seulement à répondre à votre demande. <a href="https://simon-charpente.fr/politique-de-confidentialite/">Politique de confidentialité</a></small><div class="merci" id="m" role="status" hidden>Maquette : rien n'a été envoyé. Le formulaire fonctionnera une fois la page en ligne.</div></form></div></section>
+
 <section class="bloc"><div class="in"><h2>Deux types de chantiers</h2><p class="chapo">Le plancher seul, ou toute la structure qui le porte.</p>
 <div class="deux"><div class="carte"><h3>Rénover un plancher existant</h3><p>Remplacement du plancher seul si la structure est saine. Sinon, reprise ou remplacement des solives, puis pose du nouveau plancher.</p></div>
 <div class="carte"><h3>Créer un plancher</h3><p>Nouvel étage, mezzanine, aménagement d'une grange ou de combles : le solivage est pensé selon la portée et l'usage de la pièce.</p></div></div></div></section>
@@ -84,11 +90,7 @@ form small{color:var(--doux);font-size:13.5px}form small a{color:var(--brique)}.
 <details><summary>Peut-on faire les travaux en hiver ?</summary><p>Oui, un plancher intérieur se fait à l'abri. C'est même une bonne période.</p></details>
 <details><summary>Faut-il une autorisation pour créer un étage ?</summary><p>Créer de la surface habitable peut demander une démarche d'urbanisme. Renseignez-vous auprès de votre mairie avant de commencer.</p></details></div></section>
 
-<section class="devis bloc" id="devis"><div class="in"><div><h2>Parlez-nous de votre plancher</h2><p>Quelques mots suffisent. Si vous avez des photos, gardez-les sous la main, elles aideront à préparer la visite.</p><p>Vous préférez en parler ?</p><a class="btn clair" href="tel:+33642734079">06 42 73 40 79</a></div>
-<form id="f"><label>Votre projet<select name="projet" required><option value="">Choisir</option><option>Refaire un plancher existant</option><option>Remplacer ou renforcer des solives</option><option>Créer un plancher ou un étage</option><option>Je ne sais pas, j'ai besoin d'un avis</option></select></label>
-<label>Votre commune<input name="commune" autocomplete="address-level2" required></label><label>Votre nom<input name="nom" autocomplete="name" required></label><label>Votre téléphone<input name="tel" type="tel" autocomplete="tel" required></label>
-<label>Quelques précisions (facultatif)<textarea name="message" rows="3" placeholder="Surface, âge de la maison, ce que vous avez remarqué"></textarea></label>
-<button class="btn" type="submit">Envoyer ma demande</button><small>Vos informations servent seulement à répondre à votre demande. <a href="https://simon-charpente.fr/politique-de-confidentialite/">Politique de confidentialité</a></small><div class="merci" id="m" role="status" hidden>Maquette : rien n'a été envoyé. Le formulaire fonctionnera une fois la page en ligne.</div></form></div></section>
+<section class="fin bloc"><div class="in"><h2>Un plancher à refaire ou à créer ?</h2><div class="cta"><a class="btn" href="#devis">Demander un devis</a><a class="btn clair" href="tel:+33642734079">Appeler Simon</a></div></div></section>
 </main>
 <footer class="pied"><div class="in">Simon Pugliesi Charpente · 3017 rue de la Vieille Serre, 31800 Saint-Gaudens<br><a href="https://simon-charpente.fr/">Voir le site complet</a></div></footer>
 <div class="barre"><a class="btn n" href="tel:+33642734079">Appeler</a><a class="btn" href="#devis">Demander un devis</a></div>
