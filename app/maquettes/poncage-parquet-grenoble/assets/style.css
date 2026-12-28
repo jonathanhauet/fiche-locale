@@ -424,3 +424,5 @@ section{padding:clamp(64px,9vw,110px) 0}
   .tableau-prix{font-size:.86rem;hyphens:auto;-webkit-hyphens:auto}
   .tableau-prix th,.tableau-prix td{padding:10px 8px}
 }
+
+.champ input::placeholder{color:#6b5d52;opacity:1}
