@@ -14,14 +14,14 @@
       {% for ligne in lignes %}
       <tr data-reseau="{{ ligne.reseau }}" data-id="{{ ligne.id }}" data-a-venir="{{ 1 if ligne.a_venir else 0 }}" data-date="{{ ligne.date.isoformat() }}" data-heure="{{ ligne.heure or '' }}">
         <td>
-          <span class="badge-reseau badge-reseau-petit badge-reseau-{{ ligne.reseau }}" title="{{ ligne.reseau|capitalize }}">
+          <span class="badge-reseau badge-reseau-petit badge-reseau-{{ 'linkedin_page' if ligne.page_linkedin else ligne.reseau }}" title="{{ 'Page LinkedIn' if ligne.page_linkedin else ligne.reseau|capitalize }}">
             {{ {"google": "G", "facebook": "f", "instagram": "IG", "linkedin": "in", "wordpress": "W", "youtube": "YT"}[ligne.reseau] }}
           </span>
         </td>
         <td>
           <template class="modele-apercu-publication">
             <div class="apercu-publication-entete">
-              <span class="badge-reseau badge-reseau-petit badge-reseau-{{ ligne.reseau }}">{{ {"google": "G", "facebook": "f", "instagram": "IG", "linkedin": "in", "wordpress": "W", "youtube": "YT"}[ligne.reseau] }}</span>
+              <span class="badge-reseau badge-reseau-petit badge-reseau-{{ 'linkedin_page' if ligne.page_linkedin else ligne.reseau }}">{{ {"google": "G", "facebook": "f", "instagram": "IG", "linkedin": "in", "wordpress": "W", "youtube": "YT"}[ligne.reseau] }}</span>
               <span>{{ ligne.reseau|capitalize }} · {{ ligne.date.strftime("%d/%m/%Y") }}{% if ligne.heure %} à {{ ligne.heure }}{% endif %} · {{ ligne.statut_libelle }}</span>
             </div>
             {% if ligne.images %}

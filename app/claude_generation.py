@@ -1065,7 +1065,7 @@ GENRES_ECRITURE = {"": "Automatique", "feminin": "Féminin (une femme)", "mascul
 
 # Qui parle sur chaque reseau : le fondateur en son nom (« je ») ou l'entreprise (« nous »). Vide = la voix generale du client (section du dessus).
 VOIX_PAR_RESEAU = {"": "Comme les autres textes", "fondateur": "Le fondateur, en « je »", "entreprise": "L'entreprise, en « nous »"}
-RESEAUX_VOIX = ("linkedin", "facebook", "instagram", "google", "youtube", "wordpress")
+RESEAUX_VOIX = ("linkedin", "linkedin_page", "facebook", "instagram", "google", "youtube", "wordpress")
 
 
 def normaliser_voix_reseaux(valeur) -> str:
@@ -1107,7 +1107,7 @@ def formater_bloc_voix_reseaux(voix: dict, reseaux: list, nom_entreprise: str = 
     for r in concernes:
         if voix[r] == "fondateur":
             lignes.append(
-                f"- {NOMS_RESEAUX.get(r, r)} : c'est {fondateur}, fondateur de {entreprise}, qui parle EN SON NOM sur son profil personnel. Premiere personne du "
+                f"- {NOMS_RESEAUX.get(r, r)} : c'est {fondateur}, fondateur de {entreprise}, qui parle EN SON NOM sur {'la page de son entreprise' if r == 'linkedin_page' else 'son profil personnel'}. Premiere personne du "
                 "singulier (« je », « mon », « j'ai vu », « je constate »), avec son vecu et son regard de dirigeant (ce qu'il observe, ce qu'il en pense, "
                 f"pourquoi il a cree ou fait les choses ainsi). Il peut citer {entreprise} par son nom (« chez {entreprise}, on... » ou « mon equipe ») mais "
                 "le texte reste un temoignage personnel, pas un communique d'entreprise."
@@ -2036,10 +2036,14 @@ TONS_RESEAUX = {
         "hashtags cibles (pas plus)."
     ),
 }
+TONS_RESEAUX["linkedin_page"] = (
+    "Texte pour la PAGE ENTREPRISE LinkedIn : l'entreprise presente son savoir-faire, ses services, ses realisations ou son actualite. "
+    "Jamais une copie du texte du profil personnel : autre accroche, autre angle. " + TONS_RESEAUX["linkedin"]
+)
 
 NOMS_RESEAUX = {
     "google": "Google Business Profile", "facebook": "Facebook", "instagram": "Instagram", "linkedin": "LinkedIn",
-    "wordpress": "WordPress", "youtube": "YouTube",
+    "linkedin_page": "Page LinkedIn", "wordpress": "WordPress", "youtube": "YouTube",
 }
 
 

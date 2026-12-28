@@ -136,11 +136,10 @@ class Client(Base):
     # for Instagram" n'a rien a voir avec "Facebook Login for Business".
     compte_instagram_id = Column(Integer, ForeignKey("comptes_instagram.id"), nullable=True)
     token_instagram = Column(Text, default="")
-    # Profil LinkedIn personnel lie (voir linkedin_oauth.py) - pas de gestion
-    # de page entreprise possible pour l'instant (Community Management API en
-    # attente cote LinkedIn), donc uniquement pertinent pour un client dont le
-    # profil personnel EST la presence a publier (ex: Jonathan lui-meme).
-    compte_linkedin_id = Column(Integer, ForeignKey("comptes_linkedin.id"), nullable=True)
+    # LinkedIn : un profil personnel (linkedin_oauth.py) ET/OU une page entreprise (linkedin_pages.py), deux cases
+    # separees (28/12/2026). Les deux pointent vers comptes_linkedin et partagent la meme file de publication.
+    compte_linkedin_id = Column(Integer, ForeignKey("comptes_linkedin.id"), nullable=True)          # profil
+    compte_linkedin_page_id = Column(Integer, ForeignKey("comptes_linkedin.id"), nullable=True)     # page
     # Chaine YouTube liee (voir youtube_oauth.py) - compte Google distinct de celui de la fiche Business Profile,
     # multi-comptes comme CompteGoogle : chaque client peut avoir sa propre chaine.
     compte_youtube_id = Column(Integer, ForeignKey("comptes_youtube.id"), nullable=True)
@@ -672,11 +671,11 @@ class CompteLinkedIn(Base):
     « urn:li:organization:<id> », voir linkedin_pages.py), connecte via OAuth
     (profils : voir linkedin_oauth.py -
     produits "Sign In with LinkedIn using OpenID Connect" + "Share on
-    LinkedIn"). Le token expire (~60 jours) et LinkedIn ne fournit pas de
-    refresh token sans produit supplementaire approuve : au-dela de
-    l'expiration, il faut reconnecter le compte manuellement.
+    LinkedIn"). Le token expire (~60 jours). Si LinkedIn a aussi envoye un
+    jeton de renouvellement (reserve a certaines applications), la plateforme
+    le renouvelle seule ; sinon il faut reconnecter le compte a la main.
 
-    Un client est relie a un seul de ces comptes (Client.compte_linkedin_id).
+    Un client peut avoir un profil (Client.compte_linkedin_id) et une page (Client.compte_linkedin_page_id).
     """
 
     __tablename__ = "comptes_linkedin"
@@ -686,6 +685,8 @@ class CompteLinkedIn(Base):
     identifiant_membre = Column(String, default="")
     access_token = Column(Text, default="")
     expire_le = Column(DateTime, nullable=True)
+    refresh_token = Column(Text, default="")                 # vide si LinkedIn n'en envoie pas
+    refresh_expire_le = Column(DateTime, nullable=True)      # fin du renouvellement automatique (environ un an)
     cree_le = Column(DateTime, default=datetime.utcnow)
 
 

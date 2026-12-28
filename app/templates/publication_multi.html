@@ -169,7 +169,8 @@
   <div class="onglet-panneau" data-onglet="reseaux" hidden>
   <label>Réseaux</label>
   <div class="grille-cartes-reseaux">
-    {% for reseau, nom, initiales in [("google", "Google Business Profile", "G"), ("facebook", "Facebook", "f"), ("instagram", "Instagram", "IG"), ("linkedin", "LinkedIn", "in"), ("wordpress", "WordPress (blog)", "W"), ("youtube", "YouTube", "YT")] %}
+    {% for reseau, nom, initiales in [("google", "Google Business Profile", "G"), ("facebook", "Facebook", "f"), ("instagram", "Instagram", "IG"), ("linkedin", "Profil LinkedIn", "in"), ("linkedin_page", "Page LinkedIn", "in"), ("wordpress", "WordPress (blog)", "W"), ("youtube", "YouTube", "YT")] %}
+    {% if reseau != "linkedin_page" or reseaux_disponibles[reseau] %}
     <label class="carte-reseau carte-reseau-{{ reseau }}{{ ' indisponible' if not reseaux_disponibles[reseau] else '' }}">
       <input type="checkbox" name="reseaux" value="{{ reseau }}" class="case-reseau-input" data-reseau="{{ reseau }}"
              {% if not reseaux_disponibles[reseau] %}disabled{% endif %}
@@ -178,6 +179,7 @@
       <span class="nom-carte-reseau">{{ nom }}</span>
       {% if not reseaux_disponibles[reseau] %}<span class="etat-carte-reseau">Non connecté</span>{% endif %}
     </label>
+    {% endif %}
     {% endfor %}
   </div>
   </div>
@@ -709,7 +711,7 @@
   </button>
   <p id="texte-statut-adaptation" class="texte-vide" hidden></p>
   {% set voix_client = lire_voix_reseaux(client.voix_reseaux) %}
-  {% set voix_reglees = [("linkedin", "LinkedIn"), ("facebook", "Facebook"), ("instagram", "Instagram"), ("google", "Google"), ("youtube", "YouTube"), ("wordpress", "Blog")] | selectattr(0, "in", voix_client) | list %}
+  {% set voix_reglees = [("linkedin", "LinkedIn"), ("linkedin_page", "Page LinkedIn"), ("facebook", "Facebook"), ("instagram", "Instagram"), ("google", "Google"), ("youtube", "YouTube"), ("wordpress", "Blog")] | selectattr(0, "in", voix_client) | list %}
   {% if voix_reglees %}
   <p class="texte-discret" id="rappel-voix-reseaux">🗣️ Qui parle :
     {% for reseau, nom_reseau in voix_reglees %}{{ nom_reseau }} → {% if voix_client[reseau] == "fondateur" %}{{ voix_client.get("fondateur") or "le fondateur" }} (« je »){% else %}{{ client.nom_affiche_carrousel or client.nom }} (« nous »){% endif %}{{ " · " if not loop.last }}{% endfor %}
@@ -717,7 +719,7 @@
   {% endif %}
 
   <div id="zone-variantes">
-    {% for reseau, nom, initiales in [("google", "Google Business Profile", "G"), ("facebook", "Facebook", "f"), ("instagram", "Instagram", "IG"), ("linkedin", "LinkedIn", "in"), ("wordpress", "WordPress", "W"), ("youtube", "YouTube", "YT")] %}
+    {% for reseau, nom, initiales in [("google", "Google Business Profile", "G"), ("facebook", "Facebook", "f"), ("instagram", "Instagram", "IG"), ("linkedin", "LinkedIn", "in"), ("linkedin_page", "Page LinkedIn", "in"), ("wordpress", "WordPress", "W"), ("youtube", "YouTube", "YT")] %}
     <div class="bloc-variante-reseau" data-reseau="{{ reseau }}" {% if reseau not in reseaux_coches %}hidden{% endif %}>
       <div class="colonne-edition-reseau">
         <div class="ligne-label-avec-bouton">
@@ -806,7 +808,7 @@
         <div class="apercu-icones">
           <span>👍 J'aime</span><span>💬 Commenter</span><span>↗ Partager</span>
         </div>
-        {% elif reseau == "linkedin" %}
+        {% elif reseau in ("linkedin", "linkedin_page") %}
         <div class="apercu-icones">
           <span>👍 J'aime</span><span>💬 Commenter</span><span>🔁 Republier</span><span>✉️ Envoyer</span>
         </div>
@@ -898,7 +900,7 @@
   // (reperes generalistes, pas mesures sur l'audience du client) applicable en un clic.
   const HORAIRES = JSON.parse(document.getElementById("donnees-horaires-recommandes").textContent);
   const NOMS = JSON.parse(document.getElementById("donnees-noms-reseaux").textContent);
-  const INITIALES = { google: "G", facebook: "f", instagram: "IG", linkedin: "in", wordpress: "W", youtube: "YT" };
+  const INITIALES = { google: "G", facebook: "f", instagram: "IG", linkedin: "in", linkedin_page: "in", wordpress: "W", youtube: "YT" };
   const NOMS_JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 
   const champDate = document.getElementById("date-publication");
@@ -1120,8 +1122,8 @@
     // chaque reseau : des valeurs approximatives et couramment observees (les
     // plateformes ne publient pas de seuil officiel, et il peut varier selon
     // l'appareil/la mise en page), utiles pour se donner un ordre d'idee.
-    const LIMITES_TRONCATURE = { google: 100, facebook: 477, instagram: 125, linkedin: 210 };
-    const LIBELLES_VOIR_PLUS = { google: "…", facebook: "… Voir plus", instagram: "… plus", linkedin: "… voir plus" };
+    const LIMITES_TRONCATURE = { google: 100, facebook: 477, instagram: 125, linkedin: 210, linkedin_page: 210 };
+    const LIBELLES_VOIR_PLUS = { google: "…", facebook: "… Voir plus", instagram: "… plus", linkedin: "… voir plus", linkedin_page: "… voir plus" };
 
     function echapperHtml(texte) {
       const div = document.createElement("div");

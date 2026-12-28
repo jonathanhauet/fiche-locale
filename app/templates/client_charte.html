@@ -135,7 +135,7 @@
       <label>Nom du fondateur ou de la fondatrice
         <input type="text" id="charte-fondateur" maxlength="80" placeholder="Ex : Franck Laduche" value="{{ charte.voix_reseaux.get('fondateur', '') }}">
       </label>
-      {% for reseau, nom_reseau in [("linkedin", "LinkedIn"), ("facebook", "Facebook"), ("instagram", "Instagram"), ("google", "Google"), ("youtube", "YouTube"), ("wordpress", "Article de blog")] %}
+      {% for reseau, nom_reseau in [("linkedin", "Profil LinkedIn"), ("linkedin_page", "Page LinkedIn"), ("facebook", "Facebook"), ("instagram", "Instagram"), ("google", "Google"), ("youtube", "YouTube"), ("wordpress", "Article de blog")] %}
       <label>{{ nom_reseau }}
         <select class="charte-voix-reseau" data-reseau="{{ reseau }}">{% for cle, libelle in voix_par_reseau.items() %}<option value="{{ cle }}" {% if charte.voix_reseaux.get(reseau, '') == cle %}selected{% endif %}>{{ libelle }}</option>{% endfor %}</select>
       </label>

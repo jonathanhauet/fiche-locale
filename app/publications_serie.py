@@ -31,7 +31,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import Session, relationship
 
-from . import affiche_visuel, claude_generation, linkedin_pages, meta_publish, models, ovh_upload, photos_posts, serie_rotation as rot, stories
+from . import affiche_visuel, claude_generation, linkedin_oauth, linkedin_pages, meta_publish, models, ovh_upload, photos_posts, serie_rotation as rot, stories
 from .database import Base, obtenir_session
 from .texte_google import LONGUEUR_MAX as MAX_GOOGLE, contient_contact, nettoyer_texte_google
 
@@ -39,12 +39,14 @@ journal = logging.getLogger("publications_serie")
 
 BROUILLON, PROGRAMMEE, EN_PAUSE, PUBLIEE, ECHEC = "BROUILLON", "PROGRAMMEE", "EN_PAUSE", "PUBLIEE", "ECHEC"
 NOMS_ETATS = {BROUILLON: "À relire", PROGRAMMEE: "Programmée", EN_PAUSE: "En pause", PUBLIEE: "Publiée", ECHEC: "Échec"}
-RESEAUX = ("google", "instagram", "facebook", "linkedin")
+RESEAUX = ("google", "instagram", "facebook", "linkedin", "linkedin_page")
+LINKEDIN = linkedin_pages.RESEAUX_LINKEDIN
 META = ("instagram", "facebook")
-NOMS = {"google": "Google", "instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn"}
-MODELES = {"google": models.Post, "instagram": models.PostInstagramProgramme, "facebook": models.PostMetaProgramme, "linkedin": models.PostLinkedInProgramme}
-CHAMPS_ID = {"google": "google_id", "instagram": "instagram_id", "facebook": "facebook_id", "linkedin": "linkedin_id"}
-AJOUTABLES = ("google", "linkedin")      # reseaux a texte propre : l'IA l'ecrit quand on les ajoute a une publication
+NOMS = {"google": "Google", "instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "linkedin_page": "Page LinkedIn"}
+MODELES = {"google": models.Post, "instagram": models.PostInstagramProgramme, "facebook": models.PostMetaProgramme, "linkedin": models.PostLinkedInProgramme,
+           "linkedin_page": models.PostLinkedInProgramme}
+CHAMPS_ID = {"google": "google_id", "instagram": "instagram_id", "facebook": "facebook_id", "linkedin": "linkedin_id", "linkedin_page": "linkedin_page_id"}
+AJOUTABLES = ("google", "linkedin", "linkedin_page")      # reseaux a texte propre : l'IA l'ecrit quand on les ajoute a une publication
 BOUTONS_GOOGLE = {"CALL": "Appeler", "LEARN_MORE": "En savoir plus", "BOOK": "Réserver", "ORDER": "Commander", "SHOP": "Acheter",
                   "SIGN_UP": "S'inscrire", "": "Aucun bouton"}
 MAX_LINKEDIN = 3000
@@ -81,6 +83,18 @@ class LinkedinPublicationSerie(Base):
     compte_id = Column(Integer, nullable=True)        # profil LinkedIn sur lequel elle est programmee
 
 
+class PageLinkedinPublicationSerie(Base):
+    """La meme chose pour la page entreprise LinkedIn : un client peut publier sur son profil ET sur sa page, chacun son texte."""
+
+    __tablename__ = "pages_linkedin_publications_serie"
+
+    id = Column(Integer, primary_key=True)
+    publication_id = Column(Integer, nullable=False, unique=True, index=True)
+    texte = Column(Text, default="")
+    linkedin_id = Column(Integer, nullable=True)      # ligne de posts_linkedin_programmes
+    compte_id = Column(Integer, nullable=True)        # page sur laquelle elle est programmee
+
+
 class GooglePublicationSerie(Base):
     """Texte, bouton et post Google d'une publication (table a part : create_all n'ajoute pas de colonne)."""
 
@@ -113,6 +127,32 @@ class PublicationSerie(Base):
     cree_le = Column(DateTime, default=datetime.utcnow)
     linkedin = relationship(LinkedinPublicationSerie, uselist=False, cascade="all, delete-orphan", single_parent=True,
                             primaryjoin="PublicationSerie.id == foreign(LinkedinPublicationSerie.publication_id)")
+
+    page_linkedin = relationship(PageLinkedinPublicationSerie, uselist=False, cascade="all, delete-orphan", single_parent=True,
+                                 primaryjoin="PublicationSerie.id == foreign(PageLinkedinPublicationSerie.publication_id)")
+
+    def _page_a_remplir(self, valeur):
+        if self.page_linkedin is None and valeur:
+            self.page_linkedin = PageLinkedinPublicationSerie(texte="")
+        return self.page_linkedin
+
+    @property
+    def texte_linkedin_page(self) -> str:
+        return (self.page_linkedin.texte or "") if self.page_linkedin else ""
+
+    @texte_linkedin_page.setter
+    def texte_linkedin_page(self, valeur):
+        if self._page_a_remplir(valeur) is not None:
+            self.page_linkedin.texte = valeur or ""
+
+    @property
+    def linkedin_page_id(self):
+        return self.page_linkedin.linkedin_id if self.page_linkedin else None
+
+    @linkedin_page_id.setter
+    def linkedin_page_id(self, valeur):
+        if self._page_a_remplir(valeur) is not None:
+            self.page_linkedin.linkedin_id = valeur
 
     google = relationship(GooglePublicationSerie, uselist=False, cascade="all, delete-orphan", single_parent=True,
                           primaryjoin="PublicationSerie.id == foreign(GooglePublicationSerie.publication_id)")
@@ -333,8 +373,8 @@ def pret(client, reseau: str) -> bool:
         return bool(client.account_id and client.location_id)
     if reseau == "instagram":
         return bool(client.instagram_id_meta and client.token_instagram)
-    if reseau == "linkedin":
-        return bool(client.compte_linkedin_id)
+    if reseau in LINKEDIN:
+        return bool(linkedin_pages.compte_id(client, reseau))
     return bool(client.page_id_meta and client.token_page_meta)
 
 
@@ -346,8 +386,8 @@ def liste_reseaux(pub) -> list:
 def texte_pour(pub, reseau: str) -> str:
     if reseau == "google":
         return pub.texte_google
-    if reseau == "linkedin":
-        return pub.texte_linkedin or pub.texte or ""
+    if reseau in LINKEDIN:
+        return getattr(pub, f"texte_{reseau}") or pub.texte or ""
     return (pub.texte_facebook if reseau == "facebook" and pub.texte_facebook else pub.texte) or ""
 
 
@@ -357,14 +397,16 @@ def _enumerer(noms: list) -> str:
 
 def mots_a_risque(pub, affiche: dict = None) -> list:
     reseaux = liste_reseaux(pub)
-    textes = [pub.texte, pub.texte_facebook, pub.texte_linkedin if "linkedin" in reseaux else "", pub.texte_google if "google" in reseaux else ""]
+    textes = [pub.texte, pub.texte_facebook, pub.texte_linkedin if "linkedin" in reseaux else "", pub.texte_google if "google" in reseaux else "",
+              pub.texte_linkedin_page if "linkedin_page" in reseaux else ""]
     textes += list(affiche["contenu"].values()) if affiche else []
     return sorted({m.group(0).lower() for t in textes for m in stories._MOTS_A_RISQUE.finditer(t or "")})
 
 
 def _a_la_publication(pub, reseau: str, ligne) -> bool:
-    if reseau == "linkedin":                                    # les posts LinkedIn appartiennent a un profil, pas a un client
-        return pub.linkedin is not None and ligne.compte_linkedin_id == pub.linkedin.compte_id
+    if reseau in LINKEDIN:                                      # les posts LinkedIn appartiennent a un profil ou a une page, pas a un client
+        suivi = pub.linkedin if reseau == "linkedin" else pub.page_linkedin
+        return suivi is not None and ligne.compte_linkedin_id == suivi.compte_id
     return ligne.client_id == pub.client_id
 
 
@@ -410,7 +452,7 @@ def synchroniser(db: Session, pubs: list) -> list:
         for reseau in RESEAUX:
             if reseau not in lignes:
                 setattr(pub, CHAMPS_ID[reseau], None)
-        meta, linkedin = lignes.get("instagram") or lignes.get("facebook"), lignes.get("linkedin")
+        meta, linkedin = lignes.get("instagram") or lignes.get("facebook"), lignes.get("linkedin") or lignes.get("linkedin_page")
         google = lignes.get("google")
         premiere = meta or linkedin or google
         pub.publier_le, pub.texte = premiere.publier_le, premiere.texte
@@ -418,8 +460,9 @@ def synchroniser(db: Session, pubs: list) -> list:
             pub.texte_google = google.texte
         facebook = lignes.get("facebook")
         pub.texte_facebook = facebook.texte if facebook is not None and facebook.texte != pub.texte else ""
-        if linkedin is not None:
-            pub.texte_linkedin = linkedin.texte
+        for reseau in LINKEDIN:
+            if reseau in lignes:
+                setattr(pub, f"texte_{reseau}", lignes[reseau].texte)
         if meta is not None:
             images = meta_publish.urls_depuis_champ(meta.image_url) if meta.image_url else []
             pub.image_url = images[0] if images else ""
@@ -491,16 +534,16 @@ def _nouvelle_ligne(db: Session, client, pub, reseau: str, octets: bytes, etat: 
         pub.google_id = post.id
         return LigneGoogle(post)
     commun = {"texte": texte_pour(pub, reseau), "publier_le": pub.publier_le, "etat": etat}
-    if reseau == "linkedin":
-        ligne = models.PostLinkedInProgramme(compte_linkedin_id=client.compte_linkedin_id, image_donnees=octets or None, **commun)
+    if reseau in LINKEDIN:
+        ligne = models.PostLinkedInProgramme(compte_linkedin_id=linkedin_pages.compte_id(client, reseau), image_donnees=octets or None, **commun)
     else:
         images = rot.urls_carrousel(db, pub.id) or ([pub.image_url] if pub.image_url else [])
         ligne = MODELES[reseau](client_id=client.id, image_url=meta_publish.champ_depuis_urls(images), **commun)
     db.add(ligne)
     db.flush()
     setattr(pub, CHAMPS_ID[reseau], ligne.id)
-    if reseau == "linkedin":
-        pub.linkedin.compte_id = client.compte_linkedin_id
+    if reseau in LINKEDIN:
+        (pub.linkedin if reseau == "linkedin" else pub.page_linkedin).compte_id = linkedin_pages.compte_id(client, reseau)
     return ligne
 
 
@@ -563,8 +606,9 @@ def demander_modification(db: Session, client, reseau: str, post_id: int, messag
     """Demande du client sur sa page de suivi : la publication (les deux reseaux) est mise en pause. None si elle ne vient pas de cette page."""
     if reseau not in RESEAUX:
         return None
-    if reseau == "linkedin":
-        ce_post = PublicationSerie.linkedin.has(LinkedinPublicationSerie.linkedin_id == post_id)
+    if reseau == "linkedin":                                  # la page du client montre le profil et la page sous « LinkedIn »
+        ce_post = (PublicationSerie.linkedin.has(LinkedinPublicationSerie.linkedin_id == post_id)
+                   | PublicationSerie.page_linkedin.has(PageLinkedinPublicationSerie.linkedin_id == post_id))
     elif reseau == "google":
         ce_post = PublicationSerie.google.has(GooglePublicationSerie.post_id == post_id)
     else:
@@ -572,6 +616,8 @@ def demander_modification(db: Session, client, reseau: str, post_id: int, messag
     pub = db.query(PublicationSerie).filter(PublicationSerie.client_id == client.id, ce_post, PublicationSerie.etat != BROUILLON).first()
     if pub is None:
         return None
+    if reseau == "linkedin" and pub.linkedin_page_id == post_id:
+        reseau = "linkedin_page"
     lignes = lignes_liees(db, pub)
     if reseau not in lignes or lignes[reseau].etat not in ("EN_ATTENTE", "EN_PAUSE"):
         return None
@@ -585,13 +631,14 @@ def demander_modification(db: Session, client, reseau: str, post_id: int, messag
 
 def identifiants_suivis(db: Session, client_id: int) -> set:
     """{(reseau, identifiant)} des publications dont une demande du client declenche la pause."""
-    return {(reseau, getattr(pub, CHAMPS_ID[reseau])) for pub in db.query(PublicationSerie).filter(PublicationSerie.client_id == client_id, PublicationSerie.etat != BROUILLON)
-            for reseau in RESEAUX if getattr(pub, CHAMPS_ID[reseau])}
+    suivis = {(reseau, getattr(pub, CHAMPS_ID[reseau])) for pub in db.query(PublicationSerie).filter(PublicationSerie.client_id == client_id, PublicationSerie.etat != BROUILLON)
+              for reseau in RESEAUX if getattr(pub, CHAMPS_ID[reseau])}
+    return suivis | {("linkedin", ident) for reseau, ident in suivis if reseau == "linkedin_page"}      # meme file de publication
 
 
 def modifier(db: Session, client, pub, champs: dict) -> None:
     """
-    champs : texte, texte_facebook, texte_linkedin, texte_google, bouton_google, url_google, publier_le (datetime), reseaux (liste), photo_url, format,
+    champs : texte, texte_facebook, texte_linkedin, texte_linkedin_page, texte_google, bouton_google, url_google, publier_le (datetime), reseaux (liste), photo_url, format,
     affiche (ou None) ; seuls ceux presents changent. pause_ajouts : un reseau ajoute a une publication programmee l'est en pause (texte a relire avant qu'il parte).
     """
     lignes = {} if pub.etat == BROUILLON else lignes_liees(db, pub)
@@ -604,12 +651,14 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
         noter_format(db, pub.id, champs["format"])
     if "affiche" in champs:
         noter_affiche(db, pub.id, champs["affiche"])
-    for cle in ("texte", "texte_facebook", "texte_linkedin", "texte_google", "bouton_google", "url_google", "publier_le", "photo_url"):
+    for cle in ("texte", "texte_facebook", "texte_linkedin", "texte_linkedin_page", "texte_google", "bouton_google", "url_google", "publier_le", "photo_url"):
         if cle in champs:
             setattr(pub, cle, champs[cle])
     pub.reseaux = ",".join(r for r in RESEAUX if r in reseaux)
     if champs.get("texte_linkedin") and not set(reseaux) & set(META):     # publication LinkedIn seule : son texte est celui de la publication
         pub.texte = champs["texte_linkedin"]
+    if champs.get("texte_linkedin_page") and set(reseaux) == {"linkedin_page"}:
+        pub.texte = champs["texte_linkedin_page"]
     if champs.get("texte_google") and set(reseaux) == {"google"}:        # idem pour une publication Google seule
         pub.texte = champs["texte_google"]
     anciennes_diapos = []
@@ -638,7 +687,7 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
     octets = b""
     if nouvelle_image:
         pub.image_url, octets = heberger(db, client, pub)
-    elif "linkedin" in ajoutes and pub.image_url:
+    elif set(ajoutes) & set(LINKEDIN) and pub.image_url:
         octets = stories._telecharger(pub.image_url)
         if not octets:
             raise ErreurSerie("L'image ne se charge plus : choisis-en une autre.")
@@ -656,7 +705,7 @@ def modifier(db: Session, client, pub, champs: dict) -> None:
             ligne.post.url_appel_action = "" if pub.bouton_google in ("", "CALL") else pub.url_google
             if nouvelle_image:
                 ligne.image_url = pub.image_url
-        elif nouvelle_image and reseau == "linkedin":
+        elif nouvelle_image and reseau in LINKEDIN:
             ligne.image_donnees, ligne.document_donnees = octets or None, None
         elif nouvelle_image:
             ligne.image_url = meta_publish.champ_depuis_urls([pub.image_url] if pub.image_url else [])
@@ -698,7 +747,7 @@ def supprimer(db: Session, pub) -> None:
 
 SCHEMA = {"type": "object", "properties": {"publications": {"type": "array", "items": {"type": "object", "properties": {
     "numero": {"type": "integer"}, "sujet": {"type": "string"}, "instagram": {"type": "string"}, "facebook": {"type": "string"}, "linkedin": {"type": "string"},
-    "google": {"type": "string"}}, "required": ["numero", "sujet", "instagram", "facebook", "linkedin", "google"], "additionalProperties": False}}}, "required": ["publications"],
+    "linkedin_page": {"type": "string"}, "google": {"type": "string"}}, "required": ["numero", "sujet", "instagram", "facebook", "linkedin", "linkedin_page", "google"], "additionalProperties": False}}}, "required": ["publications"],
     "additionalProperties": False}
 
 
@@ -713,6 +762,7 @@ def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: 
     angles : un type de publication (consigne) par date, pour la rotation ; "" = au choix de l'IA.
     """
     meta, linkedin, google = [r for r in META if r in reseaux], "linkedin" in reseaux, "google" in reseaux
+    page_li = "linkedin_page" in reseaux
     bloc_voix = claude_generation.formater_bloc_voix_reseaux(voix, list(reseaux), nom)
     liste = "\n".join(f"{k}. {stories.date_lisible(d)} {d.year}" + (f" — TYPE DE PUBLICATION : {angles[k - 1]}" if angles and angles[k - 1] else "")
                       for k, d in enumerate(dates, 1))
@@ -731,12 +781,14 @@ def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: 
         + (f"- linkedin : le texte pour LinkedIn, écrit pour ce réseau (jamais une copie de la légende Instagram), même sujet : "
            f"600 à 1 300 caractères, la première ligne donne envie de lire la suite. {claude_generation.TONS_RESEAUX['linkedin']}\n\n" if linkedin
            else "- linkedin : chaîne vide.\n\n")
+        + (f"- linkedin_page : le texte pour la PAGE ENTREPRISE LinkedIn (jamais une copie de la légende Instagram ni du texte « linkedin »), même sujet : "
+           f"600 à 1 300 caractères. {claude_generation.TONS_RESEAUX['linkedin_page']}\n\n" if page_li else "- linkedin_page : chaîne vide.\n\n")
         + (f"- google : le post de la fiche Google, écrit pour ce réseau (jamais une copie de la légende Instagram), même sujet : 600 à 1 000 caractères, "
            "la première phrase nomme le service et la ville quand ils figurent dans les informations. "
            f"{claude_generation.TONS_RESEAUX['google']}\n\n" if google else "- google : chaîne vide.\n\n")
         + (f"{bloc_voix}\n" if bloc_voix else "")
-        + (f"HASHTAGS DE LA MARQUE à toujours inclure sur {_enumerer([n for n, voulu in (('Instagram', meta), ('LinkedIn', linkedin)) if voulu])} : {hashtags}\n\n"
-           if hashtags and (meta or linkedin) else "")
+        + (f"HASHTAGS DE LA MARQUE à toujours inclure sur {_enumerer([n for n, voulu in (('Instagram', meta), ('LinkedIn', linkedin), ('Page LinkedIn', page_li)) if voulu])} : {hashtags}\n\n"
+           if hashtags and (meta or linkedin or page_li) else "")
         + "RÈGLES :\n"
         "- N'invente rien : aucun prix, date, horaire, chiffre, offre, lieu, service ou témoignage absent des informations et des consignes.\n"
         "- Un sujet différent à chaque publication. Rien de hors saison par rapport à sa date.\n"
@@ -746,7 +798,7 @@ def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: 
         "- Jamais « certifié », « agréé », « officiel », « label », « garanti », de superlatif ni de promesse absolue.\n\n"
         + claude_generation.consigne_annees(min(dates).date())
     )
-    jetons = ((2400 if linkedin else 1200) + (900 if google else 0)) * len(dates) + 600
+    jetons = (1200 + (1200 if linkedin else 0) + (1200 if page_li else 0) + (900 if google else 0)) * len(dates) + 600
     reponse = claude_generation._json_claude(prompt, SCHEMA, max_tokens=jetons)
     interdits = sorted({m.group(0).lower() for p in reponse.get("publications", []) for champ in RESEAUX
                         for m in stories._MOTS_A_RISQUE.finditer(str(p.get(champ) or ""))})
@@ -760,10 +812,11 @@ def rediger(nom: str, contexte: str, dates: list, consignes: str, deja_traites: 
         p = par_numero.get(k) or {}
         pour_linkedin = _propre(p.get("linkedin"), MAX_LINKEDIN) if linkedin else ""
         pour_google = nettoyer_texte_google(_propre(p.get("google"), MAX_GOOGLE)) if google else ""
-        texte = _propre(p.get("instagram")) if meta else pour_linkedin or pour_google
+        pour_page = _propre(p.get("linkedin_page"), MAX_LINKEDIN) if page_li else ""
+        texte = _propre(p.get("instagram")) if meta else pour_linkedin or pour_page or pour_google
         if texte and (pour_google or not google):
             resultat.append({"sujet": _propre(p.get("sujet"))[:120], "texte": texte, "texte_facebook": _propre(p.get("facebook")) if adapter else "",
-                             "texte_linkedin": pour_linkedin, "texte_google": pour_google, "date": quand})
+                             "texte_linkedin": pour_linkedin, "texte_linkedin_page": pour_page, "texte_google": pour_google, "date": quand})
     return resultat
 
 
@@ -788,8 +841,8 @@ def photos_pour(db: Session, client, publications: list) -> list:
 def lignes_en_file(db: Session, client, reseau: str):
     """Requete sur la file de publication de ce reseau pour ce client (LinkedIn : le profil relie au client)."""
     modele = MODELES[reseau]
-    if reseau == "linkedin":
-        return db.query(modele).filter(modele.compte_linkedin_id == (client.compte_linkedin_id or -1))
+    if reseau in LINKEDIN:
+        return db.query(modele).filter(modele.compte_linkedin_id == (linkedin_pages.compte_id(client, reseau) or -1))
     if reseau == "google":
         return db.query(modele).filter(modele.client_id == client.id, modele.statut.notin_(LigneGoogle.RETIRES))
     return db.query(modele).filter(modele.client_id == client.id)
@@ -811,23 +864,24 @@ def autres_programmees(db: Session, client, suivis: set) -> list:
     """Publications Google / Facebook / Instagram / LinkedIn en attente venant d'ailleurs (composeur, fiche client), regroupees quand c'est le meme contenu au meme moment."""
     groupes = {}
     # un profil LinkedIn peut servir a plusieurs clients : les publications preparees pour un autre ne s'affichent pas ici
-    suivis = suivis | {("linkedin", l.linkedin_id) for l in db.query(LinkedinPublicationSerie).filter(LinkedinPublicationSerie.compte_id == client.compte_linkedin_id,
-                                                                                                      LinkedinPublicationSerie.linkedin_id.isnot(None))}
+    for reseau, table in (("linkedin", LinkedinPublicationSerie), ("linkedin_page", PageLinkedinPublicationSerie)):
+        suivis = suivis | {(reseau, l.linkedin_id) for l in db.query(table).filter(table.compte_id == linkedin_pages.compte_id(client, reseau),
+                                                                                  table.linkedin_id.isnot(None))}
     for reseau in RESEAUX:
         for ligne in _en_attente_ailleurs(db, client, reseau):
             if (reseau, ligne.id) in suivis:
                 continue
             quand = ligne.publier_le.replace(second=0, microsecond=0)
-            if reseau == "linkedin":                        # pas d'adresse d'image : rejoint le groupe du meme moment (meme envoi du composeur)
+            if reseau in LINKEDIN:                          # pas d'adresse d'image : rejoint le groupe du meme moment (meme envoi du composeur)
                 images, video, couverture = [], bool(ligne.video_donnees), ""
-                cle = next((c for c, g in groupes.items() if c[0] == quand and "linkedin" not in g["ids"]), (quand, f"linkedin-{ligne.id}"))
+                cle = next((c for c, g in groupes.items() if c[0] == quand and reseau not in g["ids"]), (quand, f"linkedin-{ligne.id}"))
             else:
                 images = ([ligne.image_url] if reseau == "google" else meta_publish.urls_depuis_champ(ligne.image_url)) if ligne.image_url else []
                 video, couverture = bool(ligne.video_url), ligne.couverture_url or ""
                 cle = (quand, ligne.video_url or "|".join(images) or ligne.texte)
             groupe = groupes.setdefault(cle, {"publier_le": ligne.publier_le, "texte": ligne.texte or "", "image": images[0] if images else couverture,
                                               "video": video, "nb_images": len(images), "ids": {}, "etat": ligne.etat,
-                                              "image_jointe": reseau == "linkedin" and bool(ligne.image_donnees)})
+                                              "image_jointe": reseau in LINKEDIN and bool(ligne.image_donnees)})
             groupe["ids"][reseau] = ligne.id
     return sorted(groupes.values(), key=lambda g: g["publier_le"])
 
@@ -883,9 +937,12 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         espace, clients = resoudre_clients(db, etiquette_id)
         espaces = db.query(models.Etiquette).filter(models.Etiquette.isolee == True).order_by(models.Etiquette.nom).all()  # noqa: E712
         compte, dernieres, par_profil = {}, {}, {}
-        for c in db.query(models.Client).filter(models.Client.compte_linkedin_id.isnot(None)):
-            par_profil.setdefault(c.compte_linkedin_id, []).append(c.id)
+        for c in db.query(models.Client):
+            for compte_lie in linkedin_pages.comptes_du_client(c):
+                par_profil.setdefault(compte_lie, []).append(c.id)
         for reseau in RESEAUX:
+            if reseau == "linkedin_page":
+                continue                                     # meme file que « linkedin » : deja comptee
             if reseau == "google":
                 en_attente = [LigneGoogle(p) for p in db.query(models.Post).filter(models.Post.statut == "A_PUBLIER",
                                                                                   models.Post.date_prevue >= stories.maintenant_local().date())]
@@ -933,7 +990,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             cartes.append({
                 "a_valider": bool(en_pause) and all(l.etat == "EN_PAUSE" and l.erreur == A_RELIRE for l in en_pause),
                 "a_valider_noms": _enumerer([NOMS[r] for r, l in lignes.items() if l.etat == "EN_PAUSE" and l.erreur == A_RELIRE] or ["LinkedIn"]),
-                "peut_linkedin": peut["linkedin"], "peut_google": peut["google"],
+                "peut_linkedin": peut["linkedin"], "peut_linkedin_page": peut["linkedin_page"], "peut_google": peut["google"],
                 "contact_google": "google" in liste_reseaux(pub) and contient_contact(pub.texte_google),
                 "autre": False, "pub": pub, "etat": etat, "publier_le": pub.publier_le, "reseaux": liste_reseaux(pub), "mots": mots_a_risque(pub, affiche),
                 "affiche": affiche, "rubrique": sa_rubrique["rubrique"] if sa_rubrique else "", "rubrique_titre": rot.titre(sa_rubrique["rubrique"]) if sa_rubrique else "",
@@ -950,11 +1007,18 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         # les posts Google programmes ailleurs ne decalent pas la nouvelle periode des autres reseaux : on les signale a part
         a_venir = [c["publier_le"] for c in cartes if c["publier_le"] > stories.maintenant_local() and not (c["autre"] and set(c["ids"]) == {"google"})]
         google_prevus = [l.publier_le for l in _en_attente_ailleurs(db, client, "google") if l.etat == "EN_ATTENTE" and l.publier_le > stories.maintenant_local()]
-        profil = db.get(models.CompteLinkedIn, client.compte_linkedin_id) if client.compte_linkedin_id else None
-        expire = profil.expire_le if profil else None
-        # alerte seulement quand ca compte : connexion qui finit sous 15 jours, ou publication LinkedIn prevue apres
-        prevues = [c["publier_le"] for c in cartes if "linkedin" in (c["ids"] if c["autre"] else c["reseaux"]) and c.get("etat") != PUBLIEE]
-        alerte = bool(expire and (expire <= stories.maintenant_local() + timedelta(days=15) or any(d > expire for d in prevues)))
+        # un compte LinkedIn par case (profil, page) ; alerte seulement quand ca compte : connexion qui finit sous 15 jours, ou publication prevue apres
+        linkedin_relies, alertes_linkedin = {}, []
+        for reseau in LINKEDIN:
+            identifiant = linkedin_pages.compte_id(client, reseau)
+            compte = db.get(models.CompteLinkedIn, identifiant) if identifiant else None
+            if not compte:
+                continue
+            expire = linkedin_oauth.echeance(compte)
+            linkedin_relies[reseau] = {"nom": compte.libelle, "expire": expire.strftime("%d/%m/%Y") if expire else ""}
+            prevues = [c["publier_le"] for c in cartes if reseau in (c["ids"] if c["autre"] else c["reseaux"]) and c.get("etat") != PUBLIEE]
+            if expire and (expire <= stories.maintenant_local() + timedelta(days=15) or any(d > expire for d in prevues)):
+                alertes_linkedin.append({**linkedin_relies[reseau], "expiree": expire <= stories.maintenant_local()})
         depart = max([stories.maintenant_local().date()] + [d.date() for d in a_venir]) + timedelta(days=1)
         return templates.TemplateResponse(request, "studio_posts_client.html", {
             "client": client, "nom": nom_affiche(client), "cartes": cartes, "connectes": {r: pret(client, r) for r in RESEAUX},
@@ -966,10 +1030,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             "google_nb": len(google_prevus), "google_jusquau": stories.date_lisible(max(google_prevus)) if google_prevus else "",
             "google_couvert": bool(google_prevus) and max(google_prevus).date() >= depart,
             "boutons_google": BOUTONS_GOOGLE, "max_google": MAX_GOOGLE,
+            "sans_linkedin_page": sum(1 for c in cartes if not c["autre"] and c["peut_linkedin_page"]),
             "linkedin_sur_programmees": any(not c["autre"] and c["peut_linkedin"] and c["etat"] != BROUILLON for c in cartes),
-            "profil_linkedin": profil.libelle if profil else "", "linkedin_page": linkedin_pages.est_page(profil), "linkedin_expire": expire.strftime("%d/%m/%Y") if expire else "",
-            "linkedin_alerte": alerte,
-            "linkedin_expiree": bool(expire and expire <= stories.maintenant_local()), "max_linkedin": MAX_LINKEDIN,
+            "linkedin_page_sur_programmees": any(not c["autre"] and c["peut_linkedin_page"] and c["etat"] != BROUILLON for c in cartes),
+            "linkedin_relies": linkedin_relies, "alertes_linkedin": alertes_linkedin, "max_linkedin": MAX_LINKEDIN,
             "nb_serie": sum(1 for c in cartes if not c["autre"] and c["etat"] != PUBLIEE),
             "rubriques": rot.RUBRIQUES, "rotation_possible": outils_rotation is not None,
             "noms": NOMS, "formats": FORMATS, "etats": NOMS_ETATS, "fonds": affiche_visuel.FONDS, "date_lisible": stories.date_lisible, "max_par_appel": MAX_PAR_APPEL, "max_texte": MAX_TEXTE,
@@ -1048,7 +1112,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
             journal.warning("Preparation des publications de %s : %s", client.nom, e)
             return refus(f"Impossible de préparer les publications : {e}", 502)
         nouvelles = [PublicationSerie(client_id=client_id, sujet=p["sujet"], texte=p["texte"], texte_facebook=p["texte_facebook"],
-                                      texte_linkedin=p["texte_linkedin"], texte_google=p["texte_google"], photo_url=photo,
+                                      texte_linkedin=p["texte_linkedin"], texte_linkedin_page=p["texte_linkedin_page"], texte_google=p["texte_google"], photo_url=photo,
                                       reseaux=",".join(reseaux), publier_le=p["date"], etat=BROUILLON) for p, photo in zip(redigees, photos)]
         if "google" in reseaux:
             for pub in nouvelles:
@@ -1192,7 +1256,7 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
         if erreur:
             return erreur
         champs = {}
-        for cle, maximum in (("texte", MAX_TEXTE), ("texte_facebook", MAX_TEXTE), ("texte_linkedin", MAX_LINKEDIN), ("texte_google", MAX_GOOGLE)):
+        for cle, maximum in (("texte", MAX_TEXTE), ("texte_facebook", MAX_TEXTE), ("texte_linkedin", MAX_LINKEDIN), ("texte_linkedin_page", MAX_LINKEDIN), ("texte_google", MAX_GOOGLE)):
             if cle in corps:
                 valeur = str(corps[cle] or "").replace("\r\n", "\n").strip()
                 if len(valeur) > maximum:
@@ -1261,6 +1325,10 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, co
     @routeur.post("/post/{pub_id:int}/linkedin")
     def route_linkedin(pub_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
         return ajouter_reseau("linkedin", pub_id, request, corps, db)
+
+    @routeur.post("/post/{pub_id:int}/linkedin_page")
+    def route_linkedin_page(pub_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):
+        return ajouter_reseau("linkedin_page", pub_id, request, corps, db)
 
     @routeur.post("/post/{pub_id:int}/google")
     def route_google(pub_id: int, request: Request, corps: dict = Body(default={}), db: Session = Depends(obtenir_session)):

@@ -823,6 +823,8 @@ button:active { transform: translateY(1px); }
 .badge-reseau-facebook { background: #1877f2; }
 .badge-reseau-instagram { background: linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888); }
 .badge-reseau-linkedin { background: #0a66c2; }
+/* page entreprise : carre et bleu fonce, pour la distinguer du profil (rond) */
+.badge-reseau-linkedin_page { background: #004182; border-radius: 5px; }
 .badge-reseau-wordpress { background: #21759b; }
 .badge-reseau-youtube { background: #ff0000; }
 .badge-reseau-geo { background: linear-gradient(135deg, #7c3aed, #2563eb); }
@@ -1000,9 +1002,12 @@ button:active { transform: translateY(1px); }
 .apercu-post[data-reseau="google"] .apercu-image { border-radius: var(--rayon-petit); max-height: 200px; }
 
 /* LinkedIn : meme agencement que Google/Facebook (texte puis image), barre de reactions dediee */
-.apercu-post[data-reseau="linkedin"] .apercu-cadre-image { margin: 0 0 0.4rem; }
-.apercu-post[data-reseau="linkedin"] .apercu-image { border-radius: var(--rayon-petit); max-height: 220px; }
-.apercu-post[data-reseau="linkedin"] .apercu-icones {
+.apercu-post[data-reseau="linkedin"] .apercu-cadre-image,
+.apercu-post[data-reseau="linkedin_page"] .apercu-cadre-image { margin: 0 0 0.4rem; }
+.apercu-post[data-reseau="linkedin"] .apercu-image,
+.apercu-post[data-reseau="linkedin_page"] .apercu-image { border-radius: var(--rayon-petit); max-height: 220px; }
+.apercu-post[data-reseau="linkedin"] .apercu-icones,
+.apercu-post[data-reseau="linkedin_page"] .apercu-icones {
   justify-content: space-around;
   border-top: 1px solid var(--carte-bordure);
   padding-top: 0.5rem;

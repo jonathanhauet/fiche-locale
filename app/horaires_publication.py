@@ -53,6 +53,9 @@ HORAIRES_RECOMMANDES = {
 }
 
 
+HORAIRES_RECOMMANDES["linkedin_page"] = HORAIRES_RECOMMANDES["linkedin"]
+
+
 def suggestion_horaire(reseau: str, jour_semaine: int = None) -> tuple:
     """
     (heure_ou_None, note) : creneau indicatif pour ce reseau, au jour donne (0 = lundi ... 6 = dimanche). heure =

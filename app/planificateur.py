@@ -5,13 +5,15 @@ commande : ici, une tache de fond integree au processus web (APScheduler).
 """
 
 import json
+import logging
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from . import (
     claude_generation, google_business, google_location, google_oauth, google_publish,
-    google_reviews, instagram_oauth, instagram_publish, linkedin_publish, meta_publish, models,
-    notifications, rapport_donnees, veille_actualite, video_instagram, whatsapp_business, wordpress_publish,
+    google_reviews, instagram_oauth, instagram_publish, linkedin_oauth, linkedin_pages, linkedin_publish,
+    meta_publish, models, notifications, rapport_donnees, veille_actualite, video_instagram, whatsapp_business,
+    wordpress_publish,
 )
 from .database import SessionLocal
 
@@ -348,6 +350,39 @@ def envoyer_questions_whatsapp_si_prevu():
 
 
 JOURS_PREAVIS_EXPIRATION_LINKEDIN = 3
+SEUIL_RENOUVELLEMENT_LINKEDIN_JOURS = 10
+
+
+def renouveler_jetons_linkedin():
+    """
+    Renouvelle les connexions LinkedIn qui finissent sous 10 jours et pour lesquelles LinkedIn a donne un jeton de renouvellement. Les pages d'une meme
+    connexion partagent ce jeton : un seul appel pour toutes. En cas d'echec, rien ne change (nouvel essai le lendemain, puis le rappel habituel).
+    """
+    db = SessionLocal()
+    try:
+        maintenant = datetime.utcnow()
+        comptes = db.query(models.CompteLinkedIn).filter(models.CompteLinkedIn.refresh_token != "", models.CompteLinkedIn.refresh_token.isnot(None),
+                                                         models.CompteLinkedIn.expire_le <= maintenant + timedelta(days=SEUIL_RENOUVELLEMENT_LINKEDIN_JOURS)).all()
+        faits = set()
+        for compte in comptes:
+            refresh = compte.refresh_token
+            if refresh in faits or (compte.refresh_expire_le and compte.refresh_expire_le <= maintenant):
+                continue
+            faits.add(refresh)
+            page = linkedin_publish.est_page(compte.identifiant_membre)
+            try:
+                jetons = linkedin_oauth.renouveler(refresh, linkedin_pages.APP_ID if page else linkedin_oauth.APP_ID,
+                                                   linkedin_pages.APP_SECRET if page else linkedin_oauth.APP_SECRET)
+            except Exception as erreur:
+                logging.getLogger(__name__).warning("Renouvellement LinkedIn de %s : %s", compte.libelle, erreur)
+                continue
+            for autre in db.query(models.CompteLinkedIn).filter(models.CompteLinkedIn.refresh_token == refresh).all():
+                autre.access_token, autre.expire_le = jetons["access_token"], jetons["expire_le"]
+                if jetons["refresh_token"]:                  # LinkedIn garde la date de fin d'origine
+                    autre.refresh_token, autre.refresh_expire_le = jetons["refresh_token"], jetons["refresh_expire_le"]
+            db.commit()
+    finally:
+        db.close()
 
 
 def notifier_expirations_linkedin():

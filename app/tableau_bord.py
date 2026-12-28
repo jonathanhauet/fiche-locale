@@ -17,7 +17,7 @@ from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 
-from . import chat_site, claude_generation, models, publications_serie as serie, stories
+from . import chat_site, claude_generation, linkedin_pages, models, publications_serie as serie, stories
 from .database import obtenir_session
 
 journal = logging.getLogger("tableau_bord")
@@ -93,6 +93,8 @@ def _prompt(clients: list, messages: list, contextes: str, maintenant: datetime)
         "(pour un article de blog, une réponse à un avis, une vidéo ou les posts de tout un groupe d'agences, renvoie vers la page concernée de la plateforme).\n"
         "- « clients » : les identifiants des clients dont parle la demande (même pour une question).\n\n"
         "RÈGLES DES LOTS (vides si type n'est pas « plan ») :\n"
+        "- LinkedIn : « linkedin » est le profil personnel, « linkedin_page » la page entreprise. « Sur LinkedIn » sans précision = celui qui est relié ; "
+        "si les deux le sont, demande lequel (profil, page ou les deux).\n"
         "- Un lot par client. Un second lot pour le même client seulement si les réseaux n'ont pas les mêmes jours ou heures.\n"
         "- client_id : pris dans la liste. S'il existe plusieurs fiches au même nom, celle qui a les réseaux demandés.\n"
         "- date_debut et date_fin : AAAA-MM-JJ, les bornes incluses de la période. « En janvier » = du 1er au 31 janvier à venir. "
@@ -197,7 +199,7 @@ def construire_plan(db: Session, lots: list, clients: dict, maintenant: datetime
         choisis = [v for v in (lot.get("visuels") or []) if v in NOMS_VISUELS] or ["photo"]
         visuels = [choisis[k % len(choisis)] for k in range(len(dates))]                  # un par date, en boucle, dans l'ordre demande
         uniques = list(dict.fromkeys(visuels))
-        if "carrousel" in uniques and {"google", "linkedin"} & set(reseaux):
+        if "carrousel" in uniques and {"google", "linkedin", "linkedin_page"} & set(reseaux):
             alertes.append("Carrousel : sur Google et LinkedIn, seule la première image partira.")
         plan.append({
             "client_id": client.id, "client": nom, "reseaux": reseaux, "reseaux_noms": serie._enumerer([serie.NOMS[r] for r in reseaux]),
@@ -262,8 +264,8 @@ def resume(db: Session, maintenant: datetime = None) -> dict:
             echecs.setdefault(i, []).append(serie.NOMS[reseau])
     profils = {}                                          # LinkedIn : le profil, seulement s'il ne sert qu'a un client
     for c in clients.values():
-        if c.compte_linkedin_id:
-            profils.setdefault(c.compte_linkedin_id, []).append(c.id)
+        for compte in linkedin_pages.comptes_du_client(c):
+            profils.setdefault(compte, []).append(c.id)
     profils = {compte: ids[0] for compte, ids in profils.items() if len(ids) == 1}
     modele_li = models.PostLinkedInProgramme
     for (compte,) in db.query(modele_li.compte_linkedin_id).filter(modele_li.etat == "ECHEC", modele_li.publier_le >= maintenant - timedelta(days=14)):

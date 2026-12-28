@@ -196,6 +196,7 @@ from .planificateur import (
     notifier_expirations_linkedin,
     publier_posts_instagram_programmes,
     publier_posts_linkedin_programmes,
+    renouveler_jetons_linkedin,
     publier_articles_wordpress_programmes,
     publier_posts_meta_programmes,
     purger_messages_whatsapp_traites,
@@ -319,6 +320,9 @@ def _migrer_vers_multi_comptes():
             connexion.execute(text("ALTER TABLE clients ADD COLUMN token_instagram TEXT DEFAULT ''"))
         if "compte_linkedin_id" not in colonnes_clients:
             connexion.execute(text("ALTER TABLE clients ADD COLUMN compte_linkedin_id INTEGER"))
+        if "compte_linkedin_page_id" not in colonnes_clients:
+            connexion.execute(text("ALTER TABLE clients ADD COLUMN compte_linkedin_page_id INTEGER"))
+            linkedin_pages.ranger_les_pages(connexion)
         if "numero_whatsapp" not in colonnes_clients:
             connexion.execute(text("ALTER TABLE clients ADD COLUMN numero_whatsapp TEXT DEFAULT ''"))
         if "whatsapp_jours" not in colonnes_clients:
@@ -433,6 +437,12 @@ def _migrer_vers_multi_comptes():
         for colonne_charte in ("police_titres", "police_texte", "cms_site"):
             if colonne_charte not in colonnes_clients:
                 connexion.execute(text(f"ALTER TABLE clients ADD COLUMN {colonne_charte} VARCHAR DEFAULT ''"))
+        if inspecteur.has_table("comptes_linkedin"):
+            colonnes_linkedin = {c["name"] for c in inspecteur.get_columns("comptes_linkedin")}
+            if "refresh_token" not in colonnes_linkedin:
+                connexion.execute(text("ALTER TABLE comptes_linkedin ADD COLUMN refresh_token TEXT DEFAULT ''"))
+            if "refresh_expire_le" not in colonnes_linkedin:
+                connexion.execute(text("ALTER TABLE comptes_linkedin ADD COLUMN refresh_expire_le TIMESTAMP"))
         if inspecteur.has_table("creations") and "epingle" not in {c["name"] for c in inspecteur.get_columns("creations")}:
             connexion.execute(text("ALTER TABLE creations ADD COLUMN epingle BOOLEAN DEFAULT FALSE"))
         if inspecteur.has_table("envois_recap") and "html_recap" not in {c["name"] for c in inspecteur.get_columns("envois_recap")}:
@@ -767,6 +777,15 @@ planificateur.add_job(
     hour="3,15",
     timezone="Europe/Brussels",
     id="verification_statut_validation_fiches",
+)
+# Connexions LinkedIn qui se renouvellent seules (voir planificateur.renouveler_jetons_linkedin), avant le rappel de 9 h 15.
+planificateur.add_job(
+    renouveler_jetons_linkedin,
+    "cron",
+    hour=7,
+    minute=10,
+    timezone="Europe/Brussels",
+    id="renouvellement_jetons_linkedin",
 )
 # Rafraichissement des tokens Instagram (voir planificateur.rafraichir_tokens_instagram)
 # - contrairement au token systeme Meta, celui-ci expire (60 jours).
@@ -1471,9 +1490,10 @@ def _echecs_reseaux_sociaux(db: Session, ids_clients: set = None) -> list:
             lignes.append({"reseau": reseau, "id": post.id, "client": post.client.nom if post.client else "", "date": post.publier_le, "texte": post.texte or "", "erreur": post.erreur or ""})
     requete = db.query(models.PostLinkedInProgramme).filter(models.PostLinkedInProgramme.etat == "ECHEC", models.PostLinkedInProgramme.publier_le >= depuis)
     noms_linkedin = {}
-    for client in db.query(models.Client).filter(models.Client.compte_linkedin_id.isnot(None)).all():
+    for client in db.query(models.Client).all():
         if ids_clients is None or client.id in ids_clients:
-            noms_linkedin.setdefault(client.compte_linkedin_id, []).append(client.nom)
+            for compte_lie in linkedin_pages.comptes_du_client(client):
+                noms_linkedin.setdefault(compte_lie, []).append(client.nom)
     for post in requete.all():
         if ids_clients is not None and post.compte_linkedin_id not in noms_linkedin:
             continue
@@ -1885,12 +1905,14 @@ def _publications_multi_reseaux(
                 "erreur": (post.erreur or "") if post.etat == "ECHEC" else "",
             })
 
-    if client.compte_linkedin_id:
-        for post in db.query(models.PostLinkedInProgramme).filter_by(compte_linkedin_id=client.compte_linkedin_id).all():
+    comptes_linkedin = linkedin_pages.comptes_du_client(client)
+    if comptes_linkedin:
+        for post in db.query(models.PostLinkedInProgramme).filter(models.PostLinkedInProgramme.compte_linkedin_id.in_(comptes_linkedin)).all():
             # L'image LinkedIn est stockee en octets (pas d'URL publique) : miniature calculee a la volee pour l'afficher.
             apercu_linkedin = _apercu_image_linkedin(post.image_donnees) if post.image_donnees and not post.video_donnees else ""
             lignes.append({
                 "reseau": "linkedin",
+                "page_linkedin": post.compte_linkedin_id == client.compte_linkedin_page_id,
                 "titre": post.texte[:60] + ("…" if len(post.texte) > 60 else ""),
                 "texte": post.texte or "",
                 "images": [apercu_linkedin] if apercu_linkedin else [],
@@ -3860,10 +3882,10 @@ def _sujets_deja_traites_client(db: Session, client_id: int, limite: int = 40) -
         )
         elements += [(p.cree_le, p.texte[:220].strip(), date_courte(p.publier_le)) for p in lignes if (p.texte or "").strip()]
     client = db.get(models.Client, client_id)
-    if client and client.compte_linkedin_id:
+    if client and linkedin_pages.comptes_du_client(client):
         lignes = (
             db.query(models.PostLinkedInProgramme)
-            .filter(models.PostLinkedInProgramme.compte_linkedin_id == client.compte_linkedin_id, models.PostLinkedInProgramme.etat != "ECHEC")
+            .filter(models.PostLinkedInProgramme.compte_linkedin_id.in_(linkedin_pages.comptes_du_client(client)), models.PostLinkedInProgramme.etat != "ECHEC")
             .order_by(models.PostLinkedInProgramme.cree_le.desc()).limit(limite).all()
         )
         elements += [(p.cree_le, p.texte[:220].strip(), date_courte(p.publier_le)) for p in lignes if (p.texte or "").strip()]
@@ -3928,6 +3950,14 @@ def _grouper_clients_par(clients: list, attribut: str) -> dict:
         valeur = getattr(client, attribut)
         if valeur:
             groupes.setdefault(valeur, []).append(client)
+    return groupes
+
+
+def _clients_par_compte_linkedin(clients: list) -> dict:
+    """{compte LinkedIn (profil ou page): [fiches]}."""
+    groupes = _grouper_clients_par(clients, "compte_linkedin_id")
+    for compte, fiches in _grouper_clients_par(clients, "compte_linkedin_page_id").items():
+        groupes.setdefault(compte, []).extend(fiches)
     return groupes
 
 
@@ -4219,7 +4249,7 @@ def _canal_connecte(client, code: str) -> bool:
         "google": bool(client.account_id and client.location_id),
         "facebook": bool(client.page_id_meta and client.token_page_meta),
         "instagram": bool(client.instagram_id_meta and client.token_instagram),
-        "linkedin": bool(client.compte_linkedin_id),
+        "linkedin": bool(linkedin_pages.comptes_du_client(client)),
         "wordpress": bool((client.wordpress_url or "").strip()),
     }.get(code, False)
 
@@ -4372,8 +4402,8 @@ def _publications_reseaux_assorh(db: Session) -> dict:
         for post in db.query(modele).filter(modele.client_id == client.id, modele.etat.in_(("EN_ATTENTE", "EN_PAUSE", "PUBLIE"))).all():
             images = [] if post.video_url else meta_publish.urls_depuis_champ(post.image_url)
             lignes.append((reseau, post, (images or [post.couverture_url or ""])[0], bool(post.video_url)))
-    if client.compte_linkedin_id:
-        for post in db.query(models.PostLinkedInProgramme).filter(models.PostLinkedInProgramme.compte_linkedin_id == client.compte_linkedin_id,
+    if linkedin_pages.comptes_du_client(client):
+        for post in db.query(models.PostLinkedInProgramme).filter(models.PostLinkedInProgramme.compte_linkedin_id.in_(linkedin_pages.comptes_du_client(client)),
                                                                   models.PostLinkedInProgramme.etat.in_(("EN_ATTENTE", "EN_PAUSE", "PUBLIE"))).all():
             if post.etat == "EN_PAUSE" and post.erreur == publications_serie.A_RELIRE:
                 continue
@@ -10360,7 +10390,7 @@ def linkedin_callback(request: Request, db: Session = Depends(obtenir_session)):
     except Exception as erreur:
         return HTMLResponse(f"Echec de la connexion LinkedIn : {erreur}", status_code=400)
 
-    linkedin_oauth.enregistrer_compte(db, jeton["access_token"], jeton["expire_le"], userinfo)
+    linkedin_oauth.enregistrer_compte(db, jeton["access_token"], jeton["expire_le"], userinfo, jeton.get("refresh_token", ""), jeton.get("refresh_expire_le"))
     return RedirectResponse("/linkedin/comptes", status_code=303)
 
 
@@ -10380,7 +10410,7 @@ def _page_linkedin_comptes(request: Request, db: Session, erreur: str = None, in
         {
             "comptes": linkedin_oauth.lister_comptes(db), "erreur": erreur, "info": info, "resultat_publication": resultat_publication,
             "posts_programmes": _posts_linkedin_programmes(db),
-            "clients": clients, "clients_par_compte_id": _grouper_clients_par(clients, "compte_linkedin_id"),
+            "clients": clients, "clients_par_compte_id": _clients_par_compte_linkedin(clients),
             "a_reconnecter": {c.id for c in _comptes_instagram_a_reconnecter(db)},
             "pages_configurees": linkedin_pages.identifiants_configures(), "est_page": linkedin_pages.est_page,
             "adresse_retour_pages": str(request.url_for("linkedin_pages_callback")),
@@ -10425,13 +10455,13 @@ def linkedin_pages_callback(request: Request, db: Session = Depends(obtenir_sess
         return _page_linkedin_comptes(request, db, erreur="Connexion des pages interrompue : recommencez avec le bouton « Connecter mes pages ».", status_code=400)
     try:
         jeton = linkedin_pages.echanger_code(code, str(request.url_for("linkedin_pages_callback")))
-        comptes = linkedin_pages.connecter_pages(db, jeton["access_token"], jeton["expire_le"])
+        comptes = linkedin_pages.connecter_pages(db, jeton["access_token"], jeton["expire_le"], jeton.get("refresh_token", ""), jeton.get("refresh_expire_le"))
     except Exception as erreur:
         return _page_linkedin_comptes(request, db, erreur=f"Echec de la connexion des pages : {erreur}", status_code=400)
     if not comptes:
         return _page_linkedin_comptes(request, db, info="LinkedIn ne renvoie aucune page : vous devez être super administrateur ou administrateur de contenu d'au moins une page.")
     return _page_linkedin_comptes(request, db, info=f"{len(comptes)} page{'s' if len(comptes) > 1 else ''} connectée{'s' if len(comptes) > 1 else ''} : "
-                                  f"{', '.join(c.libelle for c in comptes)}. Reliez chacune à son client ci-dessous.")
+                                  f"{', '.join(c.libelle for c in comptes)}. Reliez chacune à son client ci-dessous. {linkedin_oauth.phrase_renouvellement(jeton)}")
 
 
 @app.post("/linkedin/comptes/{compte_id}/renommer")
@@ -10450,11 +10480,9 @@ def linkedin_renommer_page(compte_id: int, request: Request, libelle: str = Form
 @app.post("/linkedin/comptes/{compte_id}/lier")
 def linkedin_lier_compte(compte_id: int, request: Request, client_id: int = Form(...), db: Session = Depends(obtenir_session)):
     """
-    Associe un profil LinkedIn personnel a un client, pour le rendre
-    selectionnable dans le composeur multi-reseaux (/publication-multi) -
-    pertinent quand le profil personnel du client EST la presence a publier
-    (ex : Jonathan lui-meme), pas pour une page entreprise (voir
-    Community Management API, toujours en attente cote LinkedIn).
+    Associe un profil LinkedIn ou une page a un client : chacun a sa case sur
+    la fiche, un client peut avoir les deux (lier un profil ne touche pas a sa
+    page, et inversement).
     """
     redirection = rediriger_si_non_connecte(request)
     if redirection:
@@ -10463,7 +10491,7 @@ def linkedin_lier_compte(compte_id: int, request: Request, client_id: int = Form
     compte = db.get(models.CompteLinkedIn, compte_id)
     client = db.get(models.Client, client_id)
     if compte and client:
-        client.compte_linkedin_id = compte.id
+        setattr(client, linkedin_pages.champ_de(compte), compte.id)
         db.commit()
 
     return RedirectResponse("/linkedin/comptes", status_code=303)
@@ -10477,8 +10505,10 @@ def linkedin_delier_compte(compte_id: int, request: Request, client_id: int = Fo
         return redirection
 
     client = db.get(models.Client, client_id)
-    if client and client.compte_linkedin_id == compte_id:
-        client.compte_linkedin_id = None
+    if client:
+        for champ in linkedin_pages.CHAMPS_CLIENT.values():
+            if getattr(client, champ) == compte_id:
+                setattr(client, champ, None)
         db.commit()
     return RedirectResponse("/linkedin/comptes", status_code=303)
 
@@ -10552,7 +10582,7 @@ def linkedin_deconnecter_compte(compte_id: int, request: Request, db: Session = 
     compte = db.get(models.CompteLinkedIn, compte_id)
     if compte:
         clients = db.query(models.Client).order_by(models.Client.nom).all()
-        clients_par_compte_id = _grouper_clients_par(clients, "compte_linkedin_id")
+        clients_par_compte_id = _clients_par_compte_linkedin(clients)
         posts_en_attente = (
             db.query(models.PostLinkedInProgramme)
             .filter(models.PostLinkedInProgramme.compte_linkedin_id == compte_id, models.PostLinkedInProgramme.etat.in_(("EN_ATTENTE", "EN_PAUSE")))
@@ -13671,16 +13701,15 @@ def _suggestions_du_jour_json(db: Session, client_id: int) -> str:
 
 def _reseaux_disponibles_client(client: "models.Client") -> dict:
     """
-    LinkedIn : uniquement le profil personnel (voir /linkedin/comptes), lie
-    au client via compte_linkedin_id - pas de gestion de page entreprise
-    possible pour l'instant (produit "Community Management API" toujours en
-    attente de validation cote LinkedIn).
+    LinkedIn : le profil personnel et la page entreprise sont deux reseaux
+    distincts (voir /linkedin/comptes et linkedin_pages.py).
     """
     return {
         "google": bool(client.account_id and client.location_id),
         "facebook": bool(client.page_id_meta and client.token_page_meta),
         "instagram": bool(client.instagram_id_meta and client.token_instagram),
         "linkedin": bool(client.compte_linkedin_id),
+        "linkedin_page": bool(client.compte_linkedin_page_id),
         "wordpress": bool(client.wordpress_url and client.wordpress_utilisateur and client.wordpress_mot_de_passe),
         "youtube": bool(client.compte_youtube_id),
     }
@@ -13712,6 +13741,13 @@ def _posts_multi_programmes(db: Session, client: "models.Client") -> dict:
             .order_by(models.PostLinkedInProgramme.publier_le)
             .all()
             if client.compte_linkedin_id else []
+        ),
+        "linkedin_page": (
+            db.query(models.PostLinkedInProgramme)
+            .filter_by(compte_linkedin_id=client.compte_linkedin_page_id, etat="EN_ATTENTE")
+            .order_by(models.PostLinkedInProgramme.publier_le)
+            .all()
+            if client.compte_linkedin_page_id else []
         ),
     }
 
@@ -17082,7 +17118,7 @@ async def publication_multi_publier(client_id: int, request: Request, db: Sessio
     formulaire = await request.form()
     reseaux = formulaire.getlist("reseaux")
     texte_base = (formulaire.get("texte_base") or "").strip()
-    variantes_soumises = {r: (formulaire.get(f"texte_{r}") or "").strip() for r in ("google", "facebook", "instagram", "linkedin", "wordpress", "youtube")}
+    variantes_soumises = {r: (formulaire.get(f"texte_{r}") or "").strip() for r in ("google", "facebook", "instagram", "linkedin", "linkedin_page", "wordpress", "youtube")}
 
     def _erreur(message, code=400):
         return templates.TemplateResponse(
@@ -17281,8 +17317,8 @@ async def publication_multi_publier(client_id: int, request: Request, db: Sessio
                     )
                     _journaliser_publication_meta(db, models.PostInstagramProgramme, client.id, texte, urls_par_reseau["instagram"])
 
-            elif reseau == "linkedin":
-                compte_linkedin = db.get(models.CompteLinkedIn, client.compte_linkedin_id)
+            elif reseau in linkedin_pages.RESEAUX_LINKEDIN:
+                compte_linkedin = db.get(models.CompteLinkedIn, linkedin_pages.compte_id(client, reseau))
                 if not compte_linkedin:
                     raise RuntimeError("LinkedIn n'est pas connecte pour ce client.")
                 octets_document_linkedin, octets_images_linkedin = None, None
@@ -17293,7 +17329,7 @@ async def publication_multi_publier(client_id: int, request: Request, db: Sessio
                     # direct a l'API LinkedIn), contrairement aux autres reseaux qui
                     # n'ont besoin que d'une URL publique - on retelecharge donc
                     # depuis l'hebergement OVH ou l'image vient d'etre envoyee.
-                    urls_linkedin = urls_par_reseau.get("linkedin") or []
+                    urls_linkedin = urls_par_reseau.get(reseau) or []
                     octets_image_linkedin = requests.get(urls_linkedin[0], timeout=30).content if urls_linkedin else None
                     octets_video_linkedin = None
                     if len(urls_linkedin) >= 2:
@@ -17438,7 +17474,7 @@ def _post_programme_modifiable(db: Session, reseau: str, post_id: int):
     if not post or post.etat not in ("EN_ATTENTE", "EN_PAUSE", "ECHEC"):
         return None, None
     if reseau == "linkedin":
-        client = db.query(models.Client).filter_by(compte_linkedin_id=post.compte_linkedin_id).first()
+        client = linkedin_pages.clients_du_compte(db, post.compte_linkedin_id).first()
     else:
         client = db.get(models.Client, post.client_id)
     return post, client
@@ -17503,8 +17539,9 @@ async def publication_multi_reprogrammer(reseau: str, post_id: int, request: Req
         candidats = [("google", p) for p in db.query(models.Post).filter_by(client_id=client.id, statut="A_PUBLIER").all()]
         candidats += [("facebook", p) for p in db.query(models.PostMetaProgramme).filter_by(client_id=client.id, etat="EN_ATTENTE").all()]
         candidats += [("instagram", p) for p in db.query(models.PostInstagramProgramme).filter_by(client_id=client.id, etat="EN_ATTENTE").all()]
-        if client.compte_linkedin_id:
-            candidats += [("linkedin", p) for p in db.query(models.PostLinkedInProgramme).filter_by(compte_linkedin_id=client.compte_linkedin_id, etat="EN_ATTENTE").all()]
+        if linkedin_pages.comptes_du_client(client):
+            candidats += [("linkedin", p) for p in db.query(models.PostLinkedInProgramme).filter(
+                models.PostLinkedInProgramme.compte_linkedin_id.in_(linkedin_pages.comptes_du_client(client)), models.PostLinkedInProgramme.etat == "EN_ATTENTE").all()]
         for r, p in candidats:
             if (r, p.id) != (reseau, post.id) and moment(p, r) and moment(p, r).replace(second=0, microsecond=0) == ancien.replace(second=0, microsecond=0):
                 a_deplacer.append((r, p))
@@ -17699,7 +17736,7 @@ def publication_multi_annuler_linkedin(post_id: int, request: Request, retour: s
 
     post = db.get(models.PostLinkedInProgramme, post_id)
     if post and post.etat in ("EN_ATTENTE", "EN_PAUSE"):
-        client = db.query(models.Client).filter_by(compte_linkedin_id=post.compte_linkedin_id).first()
+        client = linkedin_pages.clients_du_compte(db, post.compte_linkedin_id).first()
         db.delete(post)
         db.commit()
         if client:

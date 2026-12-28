@@ -15,6 +15,7 @@ import os
 from urllib.parse import urlencode
 
 import requests
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 from . import claude_generation, linkedin_oauth, linkedin_publish, models
@@ -27,6 +28,10 @@ URL_RECHERCHE_ORGANISATIONS = "https://api.linkedin.com/rest/organizationsLookup
 SCOPES = "rw_organization_admin w_organization_social"
 ROLES_QUI_PUBLIENT = ("ADMINISTRATOR", "CONTENT_ADMIN", "CONTENT_ADMINISTRATOR")    # la doc LinkedIn ecrit le 2e role de deux facons
 NOM_PAR_DEFAUT = "Page LinkedIn "
+# Deux « reseaux » : le profil personnel et la page entreprise. Meme file de publication, chacun son compte sur la fiche client.
+RESEAU_PAGE = "linkedin_page"
+RESEAUX_LINKEDIN = ("linkedin", RESEAU_PAGE)
+CHAMPS_CLIENT = {"linkedin": "compte_linkedin_id", RESEAU_PAGE: "compte_linkedin_page_id"}
 
 APP_ID = os.getenv("LINKEDIN_PAGES_APP_ID")
 APP_SECRET = os.getenv("LINKEDIN_PAGES_APP_SECRET")
@@ -89,7 +94,7 @@ def nom_de_page(access_token: str, page: str) -> str:
     return ""
 
 
-def connecter_pages(db: Session, access_token: str, expire_le) -> list:
+def connecter_pages(db: Session, access_token: str, expire_le, refresh_token: str = "", refresh_expire_le=None) -> list:
     """Enregistre ou renouvelle une ligne par page. Une page deja connue garde ses clients, ses posts programmes et, faute de nom lu, son nom actuel."""
     comptes = []
     for page in lister_pages(access_token):
@@ -97,7 +102,7 @@ def connecter_pages(db: Session, access_token: str, expire_le) -> list:
         if not nom:
             connu = db.query(models.CompteLinkedIn).filter(models.CompteLinkedIn.identifiant_membre == page).order_by(models.CompteLinkedIn.id).first()
             nom = connu.libelle if connu else NOM_PAR_DEFAUT + page.rsplit(":", 1)[-1]
-        comptes.append(linkedin_oauth.enregistrer_compte(db, access_token, expire_le, {"sub": page, "name": nom}))
+        comptes.append(linkedin_oauth.enregistrer_compte(db, access_token, expire_le, {"sub": page, "name": nom}, refresh_token, refresh_expire_le))
     return comptes
 
 
@@ -105,9 +110,42 @@ def est_page(compte) -> bool:
     return bool(compte) and linkedin_publish.est_page(compte.identifiant_membre)
 
 
+def champ_de(compte) -> str:
+    """La case de la fiche client ou se range ce compte."""
+    return CHAMPS_CLIENT[RESEAU_PAGE if est_page(compte) else "linkedin"]
+
+
+def compte_id(client, reseau: str = "linkedin"):
+    return getattr(client, CHAMPS_CLIENT[reseau])
+
+
+def comptes_du_client(client) -> list:
+    return [i for i in (client.compte_linkedin_id, client.compte_linkedin_page_id) if i]
+
+
+def clients_du_compte(db: Session, identifiant: int):
+    """Requete des fiches reliees a ce profil ou a cette page."""
+    return db.query(models.Client).filter(or_(models.Client.compte_linkedin_id == identifiant, models.Client.compte_linkedin_page_id == identifiant))
+
+
+def ranger_les_pages(connexion) -> None:
+    """Une seule fois, a la creation de la 2e case : une page reliee avant etait rangee dans la case du profil."""
+    connexion.execute(text(
+        "UPDATE clients SET compte_linkedin_page_id = compte_linkedin_id, compte_linkedin_id = NULL "
+        "WHERE compte_linkedin_id IN (SELECT id FROM comptes_linkedin WHERE identifiant_membre LIKE :page)"
+    ), {"page": "urn:li:organization:%"})
+
+
 def voix_du_client(db: Session, client) -> dict:
-    """« Qui parle sur chaque reseau » (charte du client). Sur une page entreprise, sans reglage explicite, LinkedIn parle au nom de l'entreprise (« nous »)."""
+    """
+    « Qui parle sur chaque reseau » (charte du client). Sans reglage explicite, une page parle au nom de l'entreprise (« nous », sauf si tous les textes du
+    client sont ecrits en « je »), et le profil d'un client qui a aussi une page parle en « je » : les deux textes ne doivent pas se ressembler.
+    """
     voix = claude_generation.lire_voix_reseaux(client.voix_reseaux)
-    if not voix.get("linkedin") and client.compte_linkedin_id and est_page(db.get(models.CompteLinkedIn, client.compte_linkedin_id)):
-        voix = {**voix, "linkedin": "entreprise"}
+    if not client.compte_linkedin_page_id:
+        return voix
+    if not voix.get(RESEAU_PAGE):
+        voix = {**voix, RESEAU_PAGE: "fondateur" if client.personne_ecriture == "je" else "entreprise"}
+    if client.compte_linkedin_id and not voix.get("linkedin"):
+        voix = {**voix, "linkedin": "fondateur"}
     return voix

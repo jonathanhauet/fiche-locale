@@ -104,9 +104,9 @@
         {% endif %}
       </a>
       <div class="reseaux-connectes-client">
-        {% for reseau, initiales in [("google", "G"), ("facebook", "f"), ("instagram", "IG"), ("linkedin", "in"), ("wordpress", "W")] %}
+        {% for reseau, initiales in [("google", "G"), ("facebook", "f"), ("instagram", "IG"), ("linkedin", "in"), ("linkedin_page", "in"), ("wordpress", "W")] %}
         <span class="badge-reseau badge-reseau-petit badge-reseau-{{ reseau }}{{ '' if reseaux_disponibles[client.id][reseau] else ' badge-reseau-inactif' }}"
-              title="{{ reseau|capitalize }} {{ 'connecté' if reseaux_disponibles[client.id][reseau] else 'non connecté' }}">{{ initiales }}</span>
+              title="{% if reseau == 'linkedin' %}Profil LinkedIn {{ 'connecté' if reseaux_disponibles[client.id][reseau] else 'non connecté' }}{% elif reseau == 'linkedin_page' %}Page LinkedIn {{ 'connectée' if reseaux_disponibles[client.id][reseau] else 'non connectée' }}{% else %}{{ reseau|capitalize }} {{ 'connecté' if reseaux_disponibles[client.id][reseau] else 'non connecté' }}{% endif %}">{{ initiales }}</span>
         {% endfor %}
       </div>
       <div class="actions-avis">
