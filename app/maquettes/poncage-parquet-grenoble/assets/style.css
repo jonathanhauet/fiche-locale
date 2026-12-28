@@ -374,6 +374,50 @@ section{padding:clamp(64px,9vw,110px) 0}
 .js .apparait.vu{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}.apparait{opacity:1;transform:none}}
 
+/* Ponceuse interactive (accueil) : la photo « avant » s'efface sous la ponceuse */
+.ponceuse-cadre{position:relative;border-radius:20px;overflow:hidden;aspect-ratio:768/635;background:#3a2c20;box-shadow:0 30px 60px -30px rgba(0,0,0,.8);user-select:none;-webkit-user-select:none;touch-action:pan-y}
+.ponceuse-cadre img,.ponceuse-cadre canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.ponceuse-cadre .avant{clip-path:inset(0 50% 0 0)}
+.ponceuse-cadre.pret .avant{visibility:hidden}
+.ponceuse-cadre canvas.usure{transition:opacity .9s ease}
+.ponceuse-cadre.fini canvas.usure{opacity:0}
+.ponceuse-cadre .reflet{position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(105deg,transparent 38%,rgba(255,246,228,.62) 50%,transparent 62%);transform:translateX(-100%)}
+.ponceuse-cadre.fini .reflet{animation:reflet 1.5s .35s ease-in-out both}
+@keyframes reflet{0%{opacity:1;transform:translateX(-100%)}100%{opacity:1;transform:translateX(100%)}}
+.ponceuse-cadre .invite{display:none;position:absolute;left:50%;top:18px;transform:translateX(-50%);white-space:nowrap;padding:9px 18px;border-radius:999px;background:rgba(27,23,19,.86);color:var(--creme);font-size:.88rem;font-weight:700;pointer-events:none;transition:opacity .4s}
+.ponceuse-cadre.pret .invite{display:block}
+.ponceuse-cadre.commence .invite{opacity:0}
+.ponceuse-bas{display:flex;align-items:center;justify-content:space-between;gap:14px 20px;flex-wrap:wrap;margin-top:18px}
+.grains{display:flex;gap:10px;flex:1 1 260px}
+.grains span{flex:1;font-size:.8rem;font-weight:700;color:#cfc4b5;--plein:0}
+.grains span::before{content:"";display:block;height:5px;border-radius:5px;margin-bottom:7px;background:linear-gradient(var(--chene),var(--chene)) 0 0/calc(var(--plein)*100%) 100% no-repeat rgba(246,240,231,.2)}
+.grains span.actif{color:var(--creme)}
+.ponceuse-boutons .btn{padding:12px 20px;font-size:.88rem}
+.ponceuse-boutons .btn[hidden],html:not(.js) .ponceuse-bas{display:none}
+@media (hover:hover) and (pointer:fine){.ponceuse-cadre.pret:not(.fini){cursor:none}}
+
+/* Photo d'accueil : des lames de parquet s'ouvrent, puis la lumière suit la souris */
+.heros-visuel .photo{position:relative}
+.lames{position:absolute;inset:0;display:grid;grid-template-rows:repeat(6,1fr);pointer-events:none}
+.lames i{background:linear-gradient(90deg,#b9874f,#d2a56c 45%,#bb8a52);box-shadow:inset 0 -1px 0 rgba(60,36,14,.55);transform:scaleX(0);transform-origin:right;animation:lame .75s cubic-bezier(.7,0,.2,1) backwards}
+.lames i:nth-child(even){transform-origin:left;background:linear-gradient(90deg,#c99a63,#b27f47 60%,#cda06a)}
+.lames i:nth-child(1){animation-delay:.1s}.lames i:nth-child(2){animation-delay:.18s}.lames i:nth-child(3){animation-delay:.26s}.lames i:nth-child(4){animation-delay:.34s}.lames i:nth-child(5){animation-delay:.42s}.lames i:nth-child(6){animation-delay:.5s}
+@keyframes lame{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.heros-visuel .photo::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;mix-blend-mode:soft-light;background:radial-gradient(circle 240px at var(--sx,50%) var(--sy,70%),#fff,rgba(255,255,255,0))}
+.heros-visuel.suit .photo::after{opacity:1}
+@media (hover:hover) and (pointer:fine){
+  .heros-visuel{perspective:1100px}
+  .heros-visuel .photo{transition:transform .35s ease-out;transform:rotateX(var(--ry,0deg)) rotateY(var(--rx,0deg))}
+  .heros-visuel .pastille{transition:transform .35s ease-out;transform:translate(var(--dx,0px),var(--dy,0px))}
+}
+.chiffres strong{font-variant-numeric:tabular-nums}
+
+/* Schémas de pose : les lames se posent une à une */
+.schema-pose.attente .lame-posee{opacity:0}
+.schema-pose.pose .lame-posee{animation:poser .45s cubic-bezier(.2,.8,.3,1) both;transform-box:fill-box;transform-origin:center}
+@keyframes poser{from{opacity:0;transform:translateY(-16px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.schema-pose .lame-posee{opacity:1!important}.heros-visuel .photo,.heros-visuel .pastille{transform:none!important}}
+
 /* Responsive */
 @media (max-width:1180px){
   .nav>ul,.tel-entete{display:none}
