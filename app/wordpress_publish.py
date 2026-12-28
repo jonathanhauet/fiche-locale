@@ -11,6 +11,7 @@ messages d'erreur de tester_connexion.
 
 import html
 import re
+import time
 import unicodedata
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -61,14 +62,17 @@ def _appeler(methode: str, url_site: str, chemin: str, utilisateur: str, mot_de_
     # Beaucoup d'hebergeurs (nginx, pare-feu) refusent en 403 les requetes qui se presentent comme « python-requests » avant meme
     # WordPress : on s'identifie avec un User-Agent de navigateur, comme pour la lecture du style du site.
     en_tetes = {**wordpress_style.EN_TETES, **(kwargs.pop("headers", None) or {})}
+    debut = time.monotonic()
     try:
         reponse = requests.request(
             methode, f"{base}/wp-json/wp/v2/{chemin}", auth=(utilisateur.strip(), mot_de_passe.strip()),
             timeout=(DELAI_CONNEXION, DELAI_SECONDES), headers=en_tetes, **kwargs,
         )
-    except requests.ConnectTimeout as erreur:
-        raise RuntimeError(_message_sans_reponse(base)) from erreur
     except requests.RequestException as erreur:
+        # Railway n'a pas d'IPv6 : apres le delai en IPv4, requests essaie l'IPv6 et remonte « Network is unreachable » au lieu d'un delai depasse.
+        connexion_refusee_apres_attente = "Failed to establish a new connection" in str(erreur) and time.monotonic() - debut >= DELAI_CONNEXION - 1
+        if isinstance(erreur, requests.ConnectTimeout) or connexion_refusee_apres_attente:
+            raise RuntimeError(_message_sans_reponse(base)) from erreur
         raise RuntimeError(
             f"Impossible de joindre le site ({base}) : adresse incorrecte, site hors ligne ou certificat HTTPS invalide."
         ) from erreur
