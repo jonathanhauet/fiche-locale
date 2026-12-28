@@ -23,10 +23,10 @@
   <div class="disposition">
     <aside class="barre-laterale">
       <div class="entete-barre-laterale">
-        <div class="marque">
+        <a class="marque" href="/accueil" style="text-decoration:none">
           <span class="marque-icone">FL</span>
           <span class="marque-texte">Fiche Locale</span>
-        </div>
+        </a>
         <button type="button" id="bouton-menu-mobile" class="bouton-menu-mobile" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="menu-laterale">☰</button>
       </div>
       <div class="menu-laterale-repliable" id="menu-laterale">
@@ -65,6 +65,7 @@
         ] %}
         {% set nb_suspects = nb_changements_suspects() %}
         <nav class="nav-laterale">
+          <a href="/accueil" class="{{ 'lien-actif' if page_actuelle == 'accueil' else '' }}"><span class="nav-icone">🏠</span> Accueil</a>
           {% for id_groupe, icone_groupe, titre_groupe, liens_groupe in groupes_menu %}
           <div class="groupe-nav" data-groupe="{{ id_groupe }}" data-defaut="{{ 'ouvert' if loop.first else 'ferme' }}">
             <button type="button" class="titre-groupe-nav" aria-expanded="false"><span class="icone-groupe-nav">{{ icone_groupe }}</span><span class="texte-groupe-nav">{{ titre_groupe }}</span>
@@ -109,6 +110,7 @@
   </div>
   {# Raccourcis en bas de l'ecran du telephone (masques sur ordinateur) : les 4 pages les plus utilisees + le menu complet. #}
   <nav class="barre-onglets-mobile" aria-label="Raccourcis">
+    <a href="/accueil" class="{{ 'actif' if page_actuelle == 'accueil' else '' }}"><span class="onglet-icone">🏠</span><span>Accueil</span></a>
     <a href="/" class="{{ 'actif' if page_actuelle in ('clients', 'espaces') else '' }}"><span class="onglet-icone">👥</span><span>Clients</span></a>
     <a href="/publication-multi" class="{{ 'actif' if page_actuelle in ('publication_multi', 'studio_posts', 'studio_stories', 'posts', 'horaires_exceptionnelles', 'idees_vocales', 'transcription_vocale', 'envoi_medias', 'nettoyage_medias') else '' }}"><span class="onglet-icone">📣</span><span>Publier</span></a>
     <a href="/creations" class="{{ 'actif' if page_actuelle in ('creations', 'videos', 'montage_video', 'video_motion', 'scripts_video', 'images_ia', 'musiques', 'personnage_bd', 'enregistrer') else '' }}"><span class="onglet-icone">🗂️</span><span>Créations</span></a>

@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% set page_actuelle = "accueil" %}
+{% block titre %}Accueil — Fiche Locale{% endblock %}
+{% block contenu %}
+<style>
+  .tb-carte { background: var(--carte); border: 1px solid var(--carte-bordure); border-radius: var(--rayon); box-shadow: var(--ombre); padding: 18px; margin: 0 0 18px; color: var(--texte); }
+  .tb-carte h2 { margin: 0 0 10px; font-size: 1.05rem; }
+  .tb-saisie textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 12px; border-radius: var(--rayon-petit); border: 1px solid var(--carte-bordure);
+    background: var(--fond); color: var(--texte); resize: vertical; }
+  .tb-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  .tb-fil { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+  .tb-fil:empty { display: none; }
+  .tb-bulle { padding: 10px 14px; border-radius: var(--rayon); max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tb-moi { align-self: flex-end; background: var(--accent-clair); color: var(--texte); }
+  .tb-ia { align-self: flex-start; background: var(--fond); border: 1px solid var(--carte-bordure); color: var(--texte); }
+  .tb-lot { border: 1px solid var(--carte-bordure); border-radius: var(--rayon-petit); padding: 12px 14px; margin: 0 0 10px; background: var(--fond); color: var(--texte); }
+  .tb-lot h3 { margin: 0 0 6px; font-size: 1rem; }
+  .tb-lot p { margin: 4px 0; }
+  .tb-alerte { background: var(--attention-clair); color: var(--attention); border-radius: var(--rayon-petit); padding: 6px 10px; }
+  .tb-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 18px; align-items: start; }
+  .tb-grille .tb-carte { margin: 0; }
+  .tb-liste { list-style: none; padding: 0; margin: 0; }
+  .tb-liste li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--carte-bordure); }
+  .tb-liste li:first-child { border-top: 0; }
+  .tb-liste li > a:first-child { font-weight: 600; text-decoration: none; }
+  .tb-reste { display: none; }
+  .tb-tout .tb-reste { display: flex; }
+  .tb-plus { background: none; border: 0; padding: 6px 0 0; color: var(--accent); cursor: pointer; font: inherit; }
+  .tb-lien-bouton { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; white-space: nowrap; }
+</style>
+
+<h1>Accueil</h1>
+<p class="texte-discret">{{ aujourd_hui|capitalize }} · {% if resume.total_semaine %}{{ resume.total_semaine }} publication{{ "s" if resume.total_semaine > 1 }} prévue{{ "s" if resume.total_semaine > 1 }} dans les 7 jours ({% for r, n in resume.semaine.items() %}{{ r }} {{ n }}{{ ", " if not loop.last }}{% endfor %}){% else %}aucune publication prévue dans les 7 jours{% endif %}</p>
+
+<section class="tb-carte tb-saisie">
+  <h2>✍️ Demande des publications</h2>
+  <div class="tb-fil" id="tb-fil" aria-live="polite"></div>
+  <div id="tb-plan"></div>
+  <textarea id="tb-texte" rows="3" maxlength="3000" placeholder="Ex. : écris-moi 4 publications Facebook pour Belair entre le 5 et le 30 janvier, sur les punaises de lit"></textarea>
+  <div class="tb-actions">
+    <button type="button" class="bouton" id="tb-envoyer">Envoyer</button>
+    <button type="button" class="bouton-secondaire" id="tb-nouveau" hidden>Nouvelle demande</button>
+    <span class="texte-discret" id="tb-etat"></span>
+  </div>
+  <p class="texte-discret">Je te pose des questions s'il manque quelque chose. Rien n'est publié : tu obtiens des brouillons à relire.</p>
+</section>
+
+<div class="tb-grille">
+  <section class="tb-carte">
+    <h2>À régler</h2>
+    <ul class="tb-liste">
+      {% for a in resume.a_regler %}<li class="{{ 'tb-reste' if loop.index > 8 }}"><span><span aria-hidden="true">{{ a.icone }}</span> <a href="{{ a.lien }}">{{ a.texte }}</a></span></li>{% else %}<li class="texte-discret">Rien à régler. 👍</li>{% endfor %}
+    </ul>
+    {% if resume.a_regler|length > 8 %}<button type="button" class="tb-plus">Voir les {{ resume.a_regler|length }}</button>{% endif %}
+  </section>
+  <section class="tb-carte">
+    <h2>Brouillons à relire</h2>
+    <ul class="tb-liste">
+      {% for b in resume.a_relire %}<li class="{{ 'tb-reste' if loop.index > 8 }}"><a href="{{ b.lien }}">{{ b.nom }}</a><span class="texte-discret">{{ b.texte }}</span></li>{% else %}<li class="texte-discret">Aucun brouillon en attente.</li>{% endfor %}
+    </ul>
+    {% if resume.a_relire|length > 8 %}<button type="button" class="tb-plus">Voir les {{ resume.a_relire|length }}</button>{% endif %}
+  </section>
+  <section class="tb-carte">
+    <h2>Bientôt plus rien de prévu</h2>
+    <ul class="tb-liste">
+      {% for c in resume.a_sec %}<li class="{{ 'tb-reste' if loop.index > 8 }}"><a href="/studio-posts/{{ c.id }}">{{ c.nom }}</a><span class="texte-discret">{{ "depuis le" if c.passe else "jusqu'au" }} {{ c.le }} · <button type="button" class="tb-lien-bouton" data-preparer="{{ c.nom }}">demander</button></span></li>{% else %}<li class="texte-discret">Tous les clients actifs ont des publications au-delà d'une semaine.</li>{% endfor %}
+    </ul>
+    {% if resume.a_sec|length > 8 %}<button type="button" class="tb-plus">Voir les {{ resume.a_sec|length }}</button>{% endif %}
+  </section>
+</div>
+
+<script>
+(function () {
+  const el = (id) => document.getElementById(id);
+  const CLE = "fiche-locale-demande";
+  const LOT = {{ max_par_appel }};
+  let etat = { messages: [], plan: null, fini: null }, occupe = false;
+  try { etat = { ...etat, ...JSON.parse(sessionStorage.getItem(CLE) || "{}") }; } catch (e) { /* rien de garde */ }
+  const garder = () => sessionStorage.setItem(CLE, JSON.stringify(etat));
+
+  function noeud(balise, classe, texte) {
+    const n = document.createElement(balise);
+    if (classe) n.className = classe;
+    if (texte !== undefined) n.textContent = texte;
+    return n;
+  }
+
+  function dessiner() {
+    const fil = el("tb-fil"), zone = el("tb-plan");
+    fil.textContent = "";
+    zone.textContent = "";
+    etat.messages.forEach((m) => fil.append(noeud("div", "tb-bulle " + (m.role === "jonathan" ? "tb-moi" : "tb-ia"), m.texte)));
+    if (etat.plan) {
+      etat.plan.forEach((lot) => {
+        const carte = noeud("div", "tb-lot");
+        carte.append(noeud("h3", "", lot.client + " · " + lot.dates.length + " publication" + (lot.dates.length > 1 ? "s" : "") + " " + lot.reseaux_noms));
+        carte.append(noeud("p", "", lot.dates_lisibles.join(" · ")));
+        carte.append(noeud("p", "texte-discret", "Images : " + lot.images_nom + (lot.consignes ? " · Consignes : " + lot.consignes : "")));
+        lot.alertes.forEach((a) => carte.append(noeud("p", "tb-alerte", a)));
+        zone.append(carte);
+      });
+      const actions = noeud("div", "tb-actions");
+      const go = noeud("button", "bouton", "✨ Préparer les brouillons");
+      go.type = "button";
+      go.disabled = occupe;
+      go.addEventListener("click", preparer);
+      actions.append(go, noeud("span", "texte-discret", "Ou écris ci-dessous ce qu'il faut changer."));
+      zone.append(actions);
+      zone.style.marginBottom = "12px";
+    }
+    if (etat.fini) {
+      etat.fini.forEach((f) => {
+        const carte = noeud("div", "tb-lot");
+        const lien = noeud("a", "bouton", "Relire et programmer →");
+        lien.href = "/studio-posts/" + f.client_id + "#publications";
+        lien.style.textDecoration = "none";
+        carte.append(noeud("h3", "", "✓ " + f.n + " brouillon" + (f.n > 1 ? "s prêts" : " prêt") + " pour " + f.client));
+        if (f.souci) carte.append(noeud("p", "tb-alerte", f.souci));
+        const p = noeud("p");
+        p.append(lien);
+        carte.append(p);
+        zone.append(carte);
+      });
+    }
+    el("tb-nouveau").hidden = !etat.messages.length || occupe;
+  }
+
+  async function envoyer(chemin, corps) {
+    const reponse = await fetch(chemin, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+    let donnees = {};
+    try { donnees = await reponse.json(); } catch (e) { /* reponse illisible */ }
+    if (!reponse.ok) throw new Error(donnees.erreur || "Action impossible (erreur " + reponse.status + ").");
+    return donnees;
+  }
+
+  function occuper(oui, texte) {
+    occupe = oui;
+    el("tb-envoyer").disabled = oui;
+    el("tb-etat").textContent = texte || "";
+  }
+
+  async function demander() {
+    const texte = el("tb-texte").value.trim();
+    if (!texte || occupe) return;
+    if (etat.fini) etat = { messages: [], plan: null, fini: null };          // la demande precedente est terminee
+    etat.messages.push({ role: "jonathan", texte: texte });
+    etat.plan = null;
+    el("tb-texte").value = "";
+    occuper(true, "Je lis ta demande…");
+    dessiner();
+    try {
+      const r = await envoyer("/accueil/demande", { messages: etat.messages });
+      let dit = r.message;
+      if (r.type === "plan") { etat.plan = r.plan; dit = dit || "Voici ce que je vais préparer."; }
+      etat.messages.push({ role: "ia", texte: dit });
+      occuper(false);
+      garder();
+    } catch (e) {
+      etat.messages.pop();
+      el("tb-texte").value = texte;
+      occuper(false, e.message);
+    }
+    dessiner();
+  }
+
+  async function preparer() {
+    if (occupe || !etat.plan) return;
+    const lots = etat.plan, fini = [];
+    occuper(true);
+    dessiner();
+    for (const lot of lots) {
+      const ids = [];
+      let souci = "";
+      try {
+        for (let i = 0; i < lot.dates.length; i += LOT) {
+          el("tb-etat").textContent = lot.client + " : l'IA écrit les publications… " + i + " sur " + lot.dates.length + " (garde cette page ouverte)";
+          const r = await envoyer("/studio-posts/" + lot.client_id + "/preparer", { dates: lot.dates.slice(i, i + LOT), reseaux: lot.reseaux, images: lot.images,
+            adapter: lot.adapter, consignes: lot.consignes, bouton_google: lot.bouton_google, url_google: lot.url_google, format: "" });
+          ids.push(...r.ids);
+        }
+        if (lot.images === "ia") {
+          for (let i = 0; i < ids.length; i++) {
+            el("tb-etat").textContent = lot.client + " : création des images… " + i + " sur " + ids.length + " (garde cette page ouverte)";
+            await envoyer("/studio-posts/post/" + ids[i] + "/image-ia", { sans_personne: false });
+          }
+        }
+      } catch (e) {
+        souci = e.message;
+      }
+      if (ids.length) fini.push({ client_id: lot.client_id, client: lot.client, n: ids.length,
+        souci: souci ? souci + (ids.length < lot.dates.length ? " (" + ids.length + " sur " + lot.dates.length + " préparées)" : "") : "" });
+      else {
+        occuper(false, lot.client + " : " + souci);
+        etat.plan = lots.slice(lots.indexOf(lot));                            // les clients deja prepares ne le seront pas deux fois
+        etat.fini = fini.length ? fini : null;
+        garder();
+        dessiner();
+        return;
+      }
+    }
+    etat.plan = null;
+    etat.fini = fini;
+    garder();
+    occuper(false);
+    dessiner();
+  }
+
+  el("tb-envoyer").addEventListener("click", demander);
+  el("tb-texte").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); demander(); } });
+  el("tb-nouveau").addEventListener("click", () => {
+    etat = { messages: [], plan: null, fini: null };
+    garder();
+    el("tb-etat").textContent = "";
+    dessiner();
+    el("tb-texte").focus();
+  });
+  document.querySelectorAll("[data-preparer]").forEach((b) => b.addEventListener("click", () => {
+    el("tb-texte").value = "Écris-moi des publications pour " + b.dataset.preparer + " : ";
+    el("tb-texte").focus();
+    el("tb-texte").scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+  document.querySelectorAll(".tb-plus").forEach((b) => b.addEventListener("click", () => { b.closest("section").classList.add("tb-tout"); b.remove(); }));
+  dessiner();
+})();
+</script>
+{% endblock %}

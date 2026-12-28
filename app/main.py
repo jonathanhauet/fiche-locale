@@ -150,6 +150,7 @@ from . import (
     mon_site,
     stories,
     publications_serie,
+    tableau_bord,
     mois_google,
     compression_routes,
     audit_fiche,
@@ -1204,7 +1205,7 @@ def envoyer_audit_lead(lead_id: int, request: Request, db: Session = Depends(obt
 @app.get("/connexion", response_class=HTMLResponse)
 def page_connexion(request: Request):
     if utilisateur_connecte(request):
-        return RedirectResponse("/")
+        return RedirectResponse("/accueil")
     return templates.TemplateResponse(request, "login.html", {"erreur": None})
 
 
@@ -1307,7 +1308,7 @@ def page_codes_recuperation(request: Request):
         return redirection
     codes = request.session.pop("codes_recuperation_a_afficher", None)
     if not codes:
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse("/accueil", status_code=303)
     return templates.TemplateResponse(request, "connexion_2fa_codes_recuperation.html", {"codes": codes})
 
 
@@ -1339,7 +1340,7 @@ def valider_code_2fa(
 
     request.session.pop("utilisateur_en_attente_2fa", None)
     request.session["user_id"] = utilisateur.id
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/accueil", status_code=303)
 
 
 @app.get("/connexion/recuperation", response_class=HTMLResponse)
@@ -1379,7 +1380,7 @@ def valider_recuperation_2fa(
     db.commit()
     request.session.pop("utilisateur_en_attente_2fa", None)
     request.session["user_id"] = utilisateur.id
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/accueil", status_code=303)
 
 
 @app.get("/parametres/securite", response_class=HTMLResponse)
@@ -3164,7 +3165,7 @@ def manifeste_application():
     """Manifeste de l'application installable sur l'ecran d'accueil du telephone (public : le navigateur le lit avant toute connexion)."""
     return JSONResponse({
         "name": "Fiche Locale", "short_name": "Fiche Locale", "description": "Gestion des fiches Google et de la communication de vos clients.",
-        "id": "/", "start_url": "/", "scope": "/", "display": "standalone", "orientation": "portrait",
+        "id": "/", "start_url": "/accueil", "scope": "/", "display": "standalone", "orientation": "portrait",
         "background_color": "#0b0c11", "theme_color": "#14161f", "lang": "fr",
         "icons": [
             {"src": "/static/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
@@ -8985,6 +8986,9 @@ app.include_router(publications_serie.creer_routeur(templates, lambda request: u
     SimpleNamespace(lister_avis=lambda db, client: _lister_avis_rotation(db, client), dessiner_avis=lambda client, avis, fond: _dessiner_avis_client(client, avis, fond),
                     rediger_carrousel=lambda client, texte, quand: _rediger_carrousel_client(client, texte, quand),
                     dessiner_carrousel=lambda client, slides, fond: _dessiner_carrousel_client(client, slides, fond))))
+# Accueil : demande ecrite de publications et resume de ce qui attend (voir tableau_bord.py)
+app.include_router(tableau_bord.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
+    lambda client: _contexte_ia_client(client), lambda client: nom_affiche_carrousel(client)))
 # Mois de posts Google par espace : charte et banque d'images de l'espace, brouillons relus sur une page, programmes d'un coup sur toutes les fiches (voir mois_google.py)
 app.include_router(mois_google.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
     lambda client: variables_fiche(client), lambda db, client: _references_fiche_google(db, client), lambda erreur: explication_echec_publication(erreur)))
