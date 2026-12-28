@@ -42,7 +42,8 @@
     <button type="button" class="bouton-secondaire" id="tb-nouveau" hidden>Nouvelle demande</button>
     <span class="texte-discret" id="tb-etat"></span>
   </div>
-  <p class="texte-discret">Je te pose des questions s'il manque quelque chose. Rien n'est publié : tu obtiens des brouillons à relire.</p>
+  <p class="texte-discret">Je te pose des questions s'il manque quelque chose. Rien n'est publié : tu obtiens des brouillons à relire.<br>
+    Images, si tu veux : « alterne photo du client, photo IA, BD et affiche de marque » (aussi : carrousel, aquarelle, craie, manga…).</p>
 </section>
 
 <div class="tb-grille">
@@ -94,7 +95,8 @@
       etat.plan.forEach((lot) => {
         const carte = noeud("div", "tb-lot");
         carte.append(noeud("h3", "", lot.client + " · " + lot.dates.length + " publication" + (lot.dates.length > 1 ? "s" : "") + " " + lot.reseaux_noms));
-        carte.append(noeud("p", "", lot.dates_lisibles.join(" · ")));
+        if (new Set(lot.visuels).size > 1) lot.dates_lisibles.forEach((d, i) => carte.append(noeud("p", "", d + " · " + lot.visuels_noms[i])));
+        else carte.append(noeud("p", "", lot.dates_lisibles.join(" · ")));
         carte.append(noeud("p", "texte-discret", "Images : " + lot.images_nom + (lot.consignes ? " · Consignes : " + lot.consignes : "")));
         lot.alertes.forEach((a) => carte.append(noeud("p", "tb-alerte", a)));
         zone.append(carte);
@@ -172,18 +174,26 @@
       const ids = [];
       let souci = "";
       try {
+        const images = lot.visuels.some((v) => v === "photo" || v === "affiche") ? "photos" : "aucune";
         for (let i = 0; i < lot.dates.length; i += LOT) {
           el("tb-etat").textContent = lot.client + " : l'IA écrit les publications… " + i + " sur " + lot.dates.length + " (garde cette page ouverte)";
-          const r = await envoyer("/studio-posts/" + lot.client_id + "/preparer", { dates: lot.dates.slice(i, i + LOT), reseaux: lot.reseaux, images: lot.images,
+          const r = await envoyer("/studio-posts/" + lot.client_id + "/preparer", { dates: lot.dates.slice(i, i + LOT), reseaux: lot.reseaux, images: images,
             adapter: lot.adapter, consignes: lot.consignes, bouton_google: lot.bouton_google, url_google: lot.url_google, format: "" });
           ids.push(...r.ids);
         }
-        if (lot.images === "ia") {
-          for (let i = 0; i < ids.length; i++) {
-            el("tb-etat").textContent = lot.client + " : création des images… " + i + " sur " + ids.length + " (garde cette page ouverte)";
-            await envoyer("/studio-posts/post/" + ids[i] + "/image-ia", { sans_personne: false });
-          }
+        let affiches = 0, rates = 0, dernier = "";                             // puis les visuels a creer, un par un ; un echec n'arrete pas les suivants
+        for (let i = 0; i < ids.length; i++) {
+          const visuel = lot.visuels[i], base = "/studio-posts/post/" + ids[i];
+          if (visuel === "photo" || visuel === "aucune") continue;
+          el("tb-etat").textContent = lot.client + " : création des visuels… " + (i + 1) + " sur " + ids.length + " (" + lot.visuels_noms[i] + ", garde cette page ouverte)";
+          try {
+            if (visuel === "affiche") await envoyer(base + "/affiche", { rediger: true, fond: affiches++ % 2 ? "plein" : "clair" });
+            else if (visuel === "carrousel") await envoyer(base + "/carrousel", {});
+            else await envoyer(base + "/image-ia", { sans_personne: lot.sans_personne,
+              options: visuel === "ia" ? { type: "instantane", prudent: true } : { type: "illustration", illustration: visuel, prudent: true } });
+          } catch (e) { rates += 1; dernier = e.message; }
         }
+        if (rates) souci = rates + " visuel" + (rates > 1 ? "s n'ont" : " n'a") + " pas pu être créé" + (rates > 1 ? "s" : "") + " : " + dernier;
       } catch (e) {
         souci = e.message;
       }
