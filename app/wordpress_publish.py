@@ -26,6 +26,7 @@ MESSAGE_MOTS_DE_PASSE_DESACTIVES = (
     "désactive cette fonction."
 )
 DELAI_SECONDES = 60
+DELAI_CONNEXION = 15          # un site qui n'ouvre meme pas la connexion en 15 s ne l'ouvrira pas : inutile d'attendre la minute entiere
 FUSEAU_LOCAL = ZoneInfo("Europe/Brussels")
 
 
@@ -36,6 +37,25 @@ def normaliser_url(url: str) -> str:
     return url.rstrip("/")
 
 
+def _adresse_ip_sortante() -> str:
+    """Adresse IP publique de ce serveur, celle que voit l'hebergeur du site ('' si elle ne peut pas etre lue)."""
+    try:
+        adresse = requests.get("https://api.ipify.org", timeout=5).text.strip()
+    except requests.RequestException:
+        return ""
+    return adresse if re.fullmatch(r"[0-9a-fA-F.:]{7,45}", adresse) else ""
+
+
+def _message_sans_reponse(base: str) -> str:
+    """Le site ne repond pas du tout a ce serveur : presque toujours un blocage d'adresse IP par l'hebergeur (cas LRob, 28/12/2026)."""
+    ip = _adresse_ip_sortante()
+    return (
+        f"Le site ({base}) ne répond pas au serveur de Fiche Locale (délai dépassé). S'il s'ouvre normalement dans votre navigateur, "
+        "son hébergeur bloque sans doute l'adresse IP de Fiche Locale : demandez-lui de l'autoriser"
+        + (f" ({ip})." if ip else ".") + " Refaire la connexion ou changer le mot de passe n'y changera rien."
+    )
+
+
 def _appeler(methode: str, url_site: str, chemin: str, utilisateur: str, mot_de_passe: str, **kwargs):
     base = normaliser_url(url_site)
     # Beaucoup d'hebergeurs (nginx, pare-feu) refusent en 403 les requetes qui se presentent comme « python-requests » avant meme
@@ -44,8 +64,10 @@ def _appeler(methode: str, url_site: str, chemin: str, utilisateur: str, mot_de_
     try:
         reponse = requests.request(
             methode, f"{base}/wp-json/wp/v2/{chemin}", auth=(utilisateur.strip(), mot_de_passe.strip()),
-            timeout=DELAI_SECONDES, headers=en_tetes, **kwargs,
+            timeout=(DELAI_CONNEXION, DELAI_SECONDES), headers=en_tetes, **kwargs,
         )
+    except requests.ConnectTimeout as erreur:
+        raise RuntimeError(_message_sans_reponse(base)) from erreur
     except requests.RequestException as erreur:
         raise RuntimeError(
             f"Impossible de joindre le site ({base}) : adresse incorrecte, site hors ligne ou certificat HTTPS invalide."
