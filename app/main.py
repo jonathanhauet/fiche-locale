@@ -1814,6 +1814,12 @@ def explication_echec_publication(erreur: str) -> str:
     return "Échec de la publication : " + _extrait_court(brut)
 
 
+def _sans_liens_markdown(texte: str) -> str:
+    """Texte d'un article lisible par un client : [[Bouton|adresse]] et [mot](adresse) ne gardent que leurs mots."""
+    texte = re.sub(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", r"\1", texte or "")
+    return re.sub(r"\[([^\]]+)\]\([^)\s]*\)", r"\1", texte).strip()
+
+
 def _publications_multi_reseaux(
     db: Session, client: "models.Client", limite: int = 30, posts_google_en_ligne: list = None, avec_externes: bool = True,
     tout_a_venir: bool = False,
@@ -1901,7 +1907,7 @@ def _publications_multi_reseaux(
         texte_brut = re.sub(r"^\s*(#{1,6}\s*|>\s*)", "", article.texte or "", flags=re.M).replace("**", "")
         lignes.append({
             "reseau": "wordpress", "titre": article.titre[:60] + ("…" if len(article.titre) > 60 else ""),
-            "texte": f"{article.titre}\n\n{texte_brut}"[:1500], "images": [article.image_url] if article.image_url else [],
+            "texte": f"{article.titre}\n\n{texte_brut}"[:1500], "texte_complet": f"{article.titre}\n\n{_sans_liens_markdown(texte_brut)}", "images": [article.image_url] if article.image_url else [],
             "image_url": article.image_url, "date": article.publier_le.date(), "heure": article.publier_le.strftime("%H:%M"),
             "id": article.id, "a_venir": a_venir, "statut_brut": "EN_ATTENTE" if a_venir else "PUBLIE",
             "statut_libelle": "Programmé" if a_venir else "Publié", "url": article.lien, "lien_edition": article.lien_edition,
@@ -4325,7 +4331,7 @@ def _publications_a_venir_page_client(db: Session, client) -> list:
         jour = f"{JOURS_FR[l['date'].weekday()]} {l['date'].day} {MOIS_FR[l['date'].month - 1]} {l['date'].year}"
         publications.append({
             "code_reseau": l["reseau"], "id": l["id"], "jour": jour, "heure": l.get("heure") or "",
-            "images": (l.get("images") or [])[:NB_MAX_IMAGES_PUBLICATION], "texte": l.get("texte") or l.get("titre") or "", "video": bool(l.get("video")),
+            "images": (l.get("images") or [])[:NB_MAX_IMAGES_PUBLICATION], "texte": l.get("texte_complet") or l.get("texte") or l.get("titre") or "", "video": bool(l.get("video")),
             "jour_court": f"{JOURS_FR[l['date'].weekday()][:3]}. {l['date'].day} {MOIS_COURTS_FR[l['date'].month - 1]}",
             "groupe": _groupe_temporel(l["date"], aujourdhui),
             "lettre": LETTRES_PAGE_CLIENT.get(l["reseau"], "?"), "nom_reseau": NOMS_COURTS_PAGE_CLIENT.get(l["reseau"], l["reseau"].capitalize()),
@@ -14008,6 +14014,42 @@ async def publication_multi_controle_seo(client_id: int, request: Request, db: S
         texte, " ".join(str(donnees.get("mot_cle") or "").split())[:120], " ".join(str(donnees.get("ville") or "").split())[:80],
         client.wordpress_url, bool(donnees.get("avec_image")),
     ))
+
+
+@app.post("/clients/{client_id}/wordpress/articles-programmes")
+async def rattacher_articles_wordpress(client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """
+    Rattache a la plateforme des articles deja programmes directement dans WordPress (site qui bloque notre serveur, 28/12/2026) : ils apparaissent alors
+    dans l'historique et sur la page de suivi du client. Rien n'est envoye au site. Un article deja connu (meme wp_id) est mis a jour, jamais double.
+    JSON : {"articles": [{"wp_id", "titre", "texte" (markdown), "image_url", "lien", "publier_le" (AAAA-MM-JJTHH:MM, heure locale)}]}.
+    """
+    if not utilisateur_connecte(request):
+        return JSONResponse({"ok": False, "message": "Non connecté."}, status_code=401)
+    client = db.get(models.Client, client_id)
+    if not client or not client.wordpress_url:
+        return JSONResponse({"ok": False, "message": "Connectez d'abord le blog WordPress de ce client."}, status_code=400)
+    base = wordpress_publish.normaliser_url(client.wordpress_url)
+    try:
+        prets = []
+        for a in (await request.json())["articles"]:
+            a = {"wp_id": int(a["wp_id"]), "titre": str(a["titre"]).strip()[:200], "texte": str(a["texte"]).strip(), "image_url": str(a.get("image_url") or "").strip() or None,
+                 "lien": str(a["lien"]).strip(), "publier_le": datetime.strptime(str(a["publier_le"])[:16], "%Y-%m-%dT%H:%M")}
+            if not (a["wp_id"] > 0 and a["titre"] and a["texte"]) or any(u and not u.startswith(base + "/") for u in (a["lien"] or "?", a["image_url"])):
+                raise ValueError
+            prets.append(a)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return JSONResponse({"ok": False, "message": "Article incomplet, ou adresse qui n'est pas celle du site du client."}, status_code=400)
+    maintenant = datetime.now(ZoneInfo("Europe/Brussels")).replace(tzinfo=None)
+    for a in prets:
+        ligne = db.query(models.PostWordPress).filter_by(client_id=client.id, wp_id=a["wp_id"]).first()
+        if not ligne:
+            ligne = models.PostWordPress(client_id=client.id, wp_id=a["wp_id"])
+            db.add(ligne)
+        ligne.titre, ligne.texte, ligne.image_url, ligne.lien, ligne.publier_le = a["titre"], a["texte"], a["image_url"], a["lien"], a["publier_le"]
+        ligne.programme = a["publier_le"] > maintenant
+        ligne.lien_edition = f"{base}/wp-admin/post.php?post={a['wp_id']}&action=edit"
+    db.commit()
+    return JSONResponse({"ok": True, "nb": len(prets)})
 
 
 @app.get("/clients/{client_id}/wordpress/seo")
