@@ -5,6 +5,9 @@ Variable Railway URL_PARTAGE (https://pro.jonathanhauet.fr, choix de Jonathan du
 proposition...) utilisent cette adresse. Sans elle, rien ne change : l'adresse est celle de la page ouverte. Les anciens liens Railway
 marchent toujours. L'administration reste sur l'adresse Railway, car les connexions Google, Meta, LinkedIn... y sont declarees : sur
 l'adresse de partage, l'accueil renvoie vers jonathanhauet.com et la page de connexion vers l'adresse Railway.
+
+Connexions externes (incident du 28/12/2026) : ouverte sur une autre adresse de Jonathan (fichelocale.jonathanhauet.com), la plateforme envoyait une adresse de
+retour inconnue (« The redirect_uri does not match the registered value » chez LinkedIn). Tout « .../connecter » ouvert hors de l'adresse Railway y est renvoye.
 """
 import os
 from urllib.parse import urlsplit
@@ -12,6 +15,7 @@ from urllib.parse import urlsplit
 from starlette.responses import RedirectResponse
 
 SITE = "https://www.jonathanhauet.com/"
+DOMAINES_DE_JONATHAN = (".jonathanhauet.com", ".jonathanhauet.fr")
 
 
 def adresse_partage() -> str:
@@ -33,17 +37,23 @@ def lien(request, chemin: str) -> str:
 
 
 class AdressePartage:
-    """Sur l'adresse de partage seulement : l'accueil mene au site de Jonathan, la connexion a l'adresse de la plateforme."""
+    """
+    Sur l'adresse de partage : l'accueil mene au site de Jonathan, la connexion a l'adresse de la plateforme.
+    Sur toute adresse de Jonathan autre que celle de la plateforme : brancher un compte externe se fait a l'adresse de la plateforme.
+    """
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        base = adresse_partage() if scope["type"] == "http" else ""
-        if base and base != adresse_plateforme():
+        if scope["type"] == "http":
+            base, plateforme, chemin = adresse_partage(), adresse_plateforme(), scope["path"]
             hote = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"host"), "").split(":")[0].lower()
-            chemin = scope["path"]
-            if hote == urlsplit(base).hostname:
+            autre_adresse = hote != urlsplit(plateforme).hostname and hote.endswith(DOMAINES_DE_JONATHAN)
+            if autre_adresse and scope["method"] == "GET" and chemin.endswith("/connecter"):
+                suite = scope.get("query_string", b"").decode("latin-1")
+                return await RedirectResponse(plateforme + chemin + (f"?{suite}" if suite else ""), status_code=303)(scope, receive, send)
+            if base and base != plateforme and hote == urlsplit(base).hostname:
                 if chemin == "/":
                     return await RedirectResponse(SITE, status_code=302)(scope, receive, send)
                 if chemin == "/connexion" or chemin.startswith("/connexion/"):
