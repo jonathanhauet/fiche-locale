@@ -229,20 +229,30 @@ def resume(db: Session, maintenant: datetime = None) -> dict:
     maintenant = maintenant or stories.maintenant_local()
     aujourd_hui = maintenant.date()
     clients = {c.id: c for c in _clients(db)}
-    isoles = {c.id for c in clients.values() if any(e.isolee for e in c.etiquettes)}
+    isoles = {c.id: e for c in clients.values() for e in c.etiquettes if e.isolee}       # agences d'un groupe : une seule ligne par groupe
     nom = lambda i: clients[i].nom
     files = {"facebook": models.PostMetaProgramme, "instagram": models.PostInstagramProgramme}
     a_regler, brouillons = [], {}
 
-    echecs = {}
-    for (i,) in db.query(models.Post.client_id).filter(models.Post.statut.in_(("ECHEC_PUBLICATION", "PUBLIE_REJECTED")),
-                                                       models.Post.date_prevue >= aujourd_hui - timedelta(days=14)):
+    echecs, refus = {}, set()
+    for i, statut in db.query(models.Post.client_id, models.Post.statut).filter(models.Post.statut.in_(("ECHEC_PUBLICATION", "PUBLIE_REJECTED")),
+                                                                               models.Post.date_prevue >= aujourd_hui - timedelta(days=14)):
         echecs.setdefault(i, []).append("Google")
+        if statut == "PUBLIE_REJECTED":
+            refus.add(i)
     for reseau, modele in files.items():
         for (i,) in db.query(modele.client_id).filter(modele.etat == "ECHEC", modele.publier_le >= maintenant - timedelta(days=14)):
             echecs.setdefault(i, []).append(serie.NOMS[reseau])
+    groupes = {}
     for i, reseaux in sorted(((i, r) for i, r in echecs.items() if i in clients), key=lambda e: nom(e[0]).lower()):
+        if i in isoles:
+            groupes.setdefault(isoles[i].nom, []).append((i, len(reseaux)))
+            continue
         a_regler.append({"icone": "⚠️", "lien": f"/clients/{i}", "texte": f"{nom(i)} : {_pluriel(len(reseaux), 'publication')} en échec ({', '.join(sorted(set(reseaux)))})"})
+    for groupe, agences in sorted(groupes.items()):
+        filtre = "refuses" if all(i in refus for i, _ in agences) else "echecs"
+        a_regler.append({"icone": "⚠️", "lien": f"/historique?filtre={filtre}",
+                         "texte": f"{groupe} : {_pluriel(sum(n for _, n in agences), 'publication')} en échec sur {_pluriel(len(agences), 'agence')}"})
 
     alertes = sum(db.query(m).filter(m.traite_le.is_(None)).count() for m in (models.AlerteProtectionFiche, models.AlerteStatutFiche))
     if alertes:
@@ -269,12 +279,19 @@ def resume(db: Session, maintenant: datetime = None) -> dict:
             brouillons.setdefault((i, f"/clients/{i}"), []).append(prevu)
     for pub in db.query(serie.PublicationSerie).filter(serie.PublicationSerie.etat == serie.BROUILLON, serie.PublicationSerie.publier_le > maintenant):
         brouillons.setdefault((pub.client_id, f"/studio-posts/{pub.client_id}"), []).append(pub.publier_le.date())
-    a_relire = []
+    a_relire, par_groupe = [], {}
     for (i, lien), dates in brouillons.items():
+        if i in isoles:
+            par_groupe.setdefault(isoles[i], []).extend(dates)
+            continue
         if i in clients:
             prochaine = min((d for d in dates if d), default=None)
             a_relire.append({"lien": lien, "nom": nom(i), "n": len(dates), "prochaine": prochaine,
                              "texte": f"{_pluriel(len(dates), 'brouillon')}" + (f", le 1er pour le {_jour(prochaine)}" if prochaine else "")})
+    for groupe, dates in par_groupe.items():
+        prochaine = min((d for d in dates if d), default=None)
+        a_relire.append({"lien": f"/?etiquette_id={groupe.id}", "nom": groupe.nom, "n": len(dates), "prochaine": prochaine,
+                         "texte": _pluriel(len(dates), "brouillon") + " (toutes les agences)"})
     a_relire.sort(key=lambda b: (b["prochaine"] or date.max, b["nom"].lower()))
 
     # prochains jours, et clients qui publiaient et n'auront bientot plus rien
