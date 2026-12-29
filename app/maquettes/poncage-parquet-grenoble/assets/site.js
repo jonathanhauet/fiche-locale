@@ -2,6 +2,26 @@
 (function () {
   var doc = document.documentElement;
 
+  // Mesure des visites, sans cookie (page de suivi de Stéphane) ; seulement sur le vrai site
+  (function () {
+    var n = navigator, moi = false;
+    try { moi = localStorage.getItem('suivi_moi') === '1'; } catch (e) {}
+    if (location.hostname !== 'www.poncageparquetgrenoble.fr' || moi || n.webdriver || n.doNotTrack === '1' || n.globalPrivacyControl || !n.sendBeacon) return;
+    function noter(action) {
+      var q = new URLSearchParams(location.search), r = '';
+      try { r = document.referrer ? new URL(document.referrer) : ''; r = r && r.hostname !== location.hostname ? r.hostname + (r.pathname.indexOf('/maps') === 0 ? '/maps' : '') : ''; } catch (e) {}
+      n.sendBeacon('/suivi/compter.php', JSON.stringify({ e: action, p: location.pathname, r: r, u: q.get('utm_source') || '', g: q.has('gclid') || q.has('gbraid') || q.has('wbraid') }));
+    }
+    if (document.prerendering) document.addEventListener('prerenderingchange', function () { noter('page'); }, { once: true });
+    else noter('page');
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[href]'), h = a ? a.getAttribute('href') : '';
+      if (h.indexOf('tel:') === 0) noter('appel');
+      else if (h.indexOf('mailto:') === 0) noter('email');
+      else if (/whatsapp\.com|wa\.me/.test(h)) noter('whatsapp');
+    }, true);
+  })();
+
   // En-tête : ombre au défilement
   var entete = document.querySelector('.entete');
   function surDefilement() { if (entete) entete.classList.toggle('defile', window.scrollY > 8); }
