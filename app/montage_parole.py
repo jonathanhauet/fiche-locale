@@ -346,6 +346,34 @@ PAUSE_NOUVELLE_PHRASE = 0.45        # silence (s) entre deux mots qui ouvre une 
 MOTS_MAX_PHRASE = 9
 
 
+def _mots_des_segments(mots: list, segments: list):
+    """
+    Whisper coupe « qu'ils », « aujourd'hui » ou « exemple.com » en deux mots et perd apostrophes et points (constate le 29/12/2026) : on reprend les
+    mots tels que le texte des segments les ecrit, chacun du debut de son premier morceau a la fin du dernier. None quand les deux ne concordent pas.
+    """
+    if "".join(_normaliser(m["texte"]) for m in mots) != "".join(_normaliser(str(s.get("text", ""))) for s in segments):
+        return None
+    i, groupes = 0, []
+    for segment in segments:
+        groupe = []
+        for jeton in str(segment.get("text", "")).split():
+            cible = _normaliser(jeton)
+            if not cible:                       # « ? » ou « : » isole : colle au mot precedent
+                if groupe:
+                    groupe[-1]["texte"] += jeton
+                continue
+            lu, debut = "", i
+            while len(lu) < len(cible):
+                lu += _normaliser(mots[i]["texte"])
+                i += 1
+            if lu != cible:
+                return None
+            groupe.append({"texte": jeton, "debut": mots[debut]["debut"], "fin": mots[i - 1]["fin"]})
+        if groupe:
+            groupes.append(groupe)
+    return groupes
+
+
 def _phrases_depuis_whisper(donnees: dict, decalage: float, duree: float) -> list:
     """
     Reponse « verbose_json » de Whisper (mots et segments horodates) -> phrases de sous-titres avec leurs mots chronometres :
@@ -364,7 +392,10 @@ def _phrases_depuis_whisper(donnees: dict, decalage: float, duree: float) -> lis
     if not mots:
         return []
     segments = [s for s in (donnees.get("segments") or []) if isinstance(s, dict)]
+    recolles = _mots_des_segments(mots, segments) if segments else None
     groupes, i = [], 0
+    if recolles is not None:
+        groupes, i, segments = recolles, len(mots), []
     for segment in segments:
         try:
             fin_segment = float(segment["end"])

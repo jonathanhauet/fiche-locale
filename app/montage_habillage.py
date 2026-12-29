@@ -258,7 +258,11 @@ def plans_de(mots: list, duree: float) -> list:
         suivant = mots[i + 1] if i + 1 < len(mots) else None
         longueur = m["fin"] - courant[0]["debut"]
         fin_idee = m["texte"].rstrip().endswith((".", "?", "!", ":", ";", "…")) or (suivant is not None and suivant["debut"] - m["fin"] > 0.45)
-        if suivant is None or (fin_idee and longueur >= 0.55) or (m["texte"].endswith(",") and longueur >= 1.8) or suivant["fin"] - courant[0]["debut"] > (4.4 if suivant["texte"].rstrip().endswith((".", "?", "!")) else 3.6):
+        # « vos horaires, vos photos, vos avis » : chaque chose citee a son plan, son objet et sa carte
+        ici = next((o for o in (trouver(x["texte"], MOTS_OBJETS) for x in courant) if o), None)
+        apres = next((o for o in (trouver(x["texte"], MOTS_OBJETS) for x in mots[i + 1:i + 3]) if o), None)
+        nouvelle_chose = m["texte"].endswith(",") and longueur >= 0.3 and ici and apres and ici != apres
+        if suivant is None or nouvelle_chose or (fin_idee and longueur >= 0.55) or (m["texte"].endswith(",") and longueur >= 1.8) or suivant["fin"] - courant[0]["debut"] > (4.4 if suivant["texte"].rstrip().endswith((".", "?", "!")) else 3.6):
             plans.append({"mots": courant, "debut": courant[0]["debut"]})
             courant = []
     for i, plan in enumerate(plans):
@@ -403,7 +407,7 @@ def placer(plans: list, titre: str) -> list:
         if i == 0:
             plan["objet"] = plan["objet"] or "loupe"
             geo = BAS
-        elif plan["objet"] and not (len(geos) >= 3 and all(x is BAS for x in geos[-3:])):
+        elif (plan["fiche"] and plan["fiche"][0] != "nom") or (plan["objet"] and not (len(geos) >= 3 and all(x is BAS for x in geos[-3:]))):
             geo = BAS
         else:
             geo = SERRE if geos[-1] is MILIEU else MILIEU
