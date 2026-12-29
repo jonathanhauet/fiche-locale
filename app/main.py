@@ -9196,7 +9196,7 @@ def page_publique_goldunion(jeton: str, request: Request, db: Session = Depends(
     reponse = templates.TemplateResponse(request, "suivi_goldunion_public.html", {
         "langue": langue, "langue_espace": LANGUES_GOLDUNION.get(suivi_goldunion.pays_espace(parametre), ""), "bouton_langue": BOUTONS_LANGUE_GOLDUNION.get(suivi_goldunion.pays_espace(parametre), ""),
         "entrees": entrees, "synthese": suivi_goldunion.synthese(entrees), "mots": mots, "avec_mot_de_passe": suivi_goldunion.mot_de_passe_actif(parametre) and not utilisateur_connecte(request), "options_fiche": options_groupes["fiche"], "options_ouverture": options_groupes["ouverture"], "options_anciennete": options_anciennete, "mois_recente": n_mois, "options_reponses": options_reponses,
-        "avis_page": suivi_goldunion.avis_pour_page(entrees), "nb_sans_detail_avis": sum(1 for e in entrees if e["donnees"].get("adresse") and (e["donnees"].get("avis") or {}).get("liste") is None), "paliers": suivi_goldunion.repartition_paliers(entrees), "jeton": jeton, "parametre": parametre,
+        "avis_page": suivi_goldunion.avis_pour_page(entrees), "nb_sans_detail_avis": sum(1 for e in entrees if e["donnees"].get("adresse") and (e["donnees"].get("avis") or {}).get("liste") is None), "paliers": suivi_goldunion.repartition_paliers(entrees), "plan_action": suivi_goldunion.plan_action(entrees), "jeton": jeton, "parametre": parametre,
         "libelle_date_ouverture": suivi_goldunion.libelle_date_ouverture,
         "evo_baisse": baisse_google.donnees_evolution(baisse_google.lignes_baisse(db, parametre)),
         "pays": suivi_goldunion.pays_espace(parametre), "nom_pays": suivi_goldunion.PAYS_SUIVIS[suivi_goldunion.pays_espace(parametre)]["nom"],
@@ -9216,6 +9216,18 @@ def concurrents_publique_goldunion(jeton: str, client_id: int, request: Request,
     suivi = db.query(models.SuiviAgence).filter_by(client_id=client_id).first()
     positions = json.loads(suivi.positions_json) if suivi and suivi.positions_json else {}
     return JSONResponse(suivi_goldunion.detail_concurrents(positions), headers=ENTETES_PAGE_PRIVEE)
+
+
+@app.get("/goldunion/{jeton}/agence/{client_id}/zone")
+def zone_publique_goldunion(jeton: str, client_id: int, request: Request, db: Session = Depends(obtenir_session)):
+    """« Qui domine la zone » : presence dans le top 3 de l'agence et de ses concurrents (charge a l'ouverture du detail d'une agence)."""
+    parametre = suivi_goldunion.parametre_par_jeton(db, jeton)
+    if not suivi_goldunion.jeton_valide(parametre, jeton) or client_id not in {c.id for c in suivi_goldunion.clients_suivis(db, parametre)}:
+        return JSONResponse({"erreur": "Introuvable."}, status_code=404, headers=ENTETES_PAGE_PRIVEE)
+    if not _acces_goldunion_autorise(request, parametre):
+        return JSONResponse({"erreur": "Mot de passe requis."}, status_code=401, headers=ENTETES_PAGE_PRIVEE)
+    suivi = db.query(models.SuiviAgence).filter_by(client_id=client_id).first()
+    return JSONResponse(suivi_goldunion.classement_zone(json.loads(suivi.positions_json) if suivi and suivi.positions_json else {}), headers=ENTETES_PAGE_PRIVEE)
 
 
 @app.get("/goldunion/{jeton}/export.xlsx")

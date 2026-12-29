@@ -130,7 +130,41 @@
   .av-hausse { color: #1a7f45; font-weight: 700; font-size: 0.8rem; margin-left: 0.3rem; }
   .av-baisse { color: var(--danger); font-weight: 700; font-size: 0.8rem; margin-left: 0.3rem; }
   .gu-num-avis { font-size: 1.05rem; font-weight: 700; }
+  .gu-duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.1rem; margin-bottom: 1.1rem; }
+  .gu-duo > .gu-paliers { margin-bottom: 0; }
+  .gu[data-vue="avis"] .gu-duo, .gu-duo.gu-seul { grid-template-columns: minmax(0, 1fr); }
+  .gu-actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 0.5rem; }
+  .gu-action { display: flex; align-items: center; gap: 0.7rem; text-align: left; width: 100%; background: var(--fond); color: var(--texte); border: 1px solid var(--carte-bordure); border-radius: 10px; padding: 0.5rem 0.75rem; font: inherit; cursor: pointer; }
+  .gu-action:hover { background: var(--fond); border-color: var(--accent); }
+  .gu-action.actif { outline: 2px solid var(--accent); }
+  .gu-action strong { font-size: 1.35rem; min-width: 2.2rem; text-align: right; font-variant-numeric: tabular-nums; }
+  .gu-action b { display: block; font-size: 0.87rem; font-weight: 600; line-height: 1.25; }
+  .gu-action small { display: block; color: var(--texte-discret); font-size: 0.76rem; line-height: 1.3; }
+  .gu-carte-reseau { height: 430px; border-radius: 10px; overflow: hidden; border: 1px solid var(--carte-bordure); background: #e5e3df; position: relative; z-index: 0; }
+  .gu-carte-legende { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin-top: 0.5rem; font-size: 0.78rem; color: var(--texte-discret); }
+  .gu-carte-legende span { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .gu-carte-loin { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.5rem; font-size: 0.8rem; color: var(--texte-discret); }
+  .gu-carte-loin:empty { display: none; }
+  .gu-carte-loin button { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
+  .gu-carte-reseau .leaflet-popup-content { color: #1f2430; font-size: 0.85rem; line-height: 1.4; }
+  .gu-carte-reseau .leaflet-popup-content button { margin-top: 0.4rem; padding: 0.25rem 0.6rem; font-size: 0.8rem; }
+  .gu-zone { max-width: 640px; margin-top: 0.6rem; padding: 0.6rem 0.75rem; border: 1px solid var(--carte-bordure); border-radius: 10px; background: var(--fond); }
+  .gu-zone:empty { display: none; }
+  .gu-zone ol { list-style: none; margin: 0.45rem 0 0; padding: 0; }
+  .gu-zone li { display: grid; grid-template-columns: minmax(0, 1fr) 90px 3.2rem; gap: 0.1rem 0.6rem; align-items: center; padding: 0.3rem 0.4rem; font-size: 0.85rem; }
+  .gu-zone li.gu-zone-agence { background: rgba(37, 99, 235, 0.1); border-left: 3px solid var(--accent); font-weight: 700; }
+  .gu-zone-nom { overflow-wrap: anywhere; }
+  .gu-zone-barre { height: 0.5rem; border-radius: 999px; background: rgba(150, 150, 150, 0.3); overflow: hidden; }
+  .gu-zone-barre span { display: block; height: 100%; background: #8b8f98; }
+  .gu-zone-agence .gu-zone-barre span { background: var(--accent); }
+  .gu-zone-pct { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .gu-tableau tbody tr { scroll-margin-top: 2.6rem; }
+  tr.gu-reperee > td { background: rgba(37, 99, 235, 0.12); }
   @media (max-width: 1000px) {
+    .gu-duo { grid-template-columns: minmax(0, 1fr); }
+    .gu-carte-reseau { height: 340px; }
+    .gu .gu-tableau td.col-pos { min-width: 0; }
+    .gu-zone li { grid-template-columns: minmax(0, 1fr) 56px 3rem; }
     .gu-tableau, .gu-tableau tbody, .gu-tableau tr, .gu-tableau td { display: block; }
     .gu-tableau { background: none; border: 0; box-shadow: none; }
     .gu-tableau thead { display: none; }
@@ -178,6 +212,33 @@
     <div class="gu-tuile"><strong>{{ synthese.validees }}</strong><span>fiches Google validées</span></div>
     <div class="gu-tuile {{ 'alerte' if synthese.sites_en_erreur else '' }}"><strong>{{ synthese.sites_en_erreur }}</strong><span>pages agence à vérifier</span></div>
   </div>
+
+  {% set nb_situees = entrees|selectattr("donnees.lat")|list|length %}
+  {% if plan_action or nb_situees %}
+  <div class="gu-duo{{ '' if plan_action and nb_situees else ' gu-seul' }}">
+    {% if plan_action %}
+    <div class="gu-paliers" id="gu-plan">
+      <h2>Plan d'action du réseau</h2>
+      <p>Nombre d'agences concernées par chaque action. Cliquez sur une action pour voir ces agences.</p>
+      <div class="gu-actions">
+        {% for a in plan_action %}<button type="button" class="gu-action" data-action="{{ a.code }}" data-ou="{{ a.vue }}" aria-pressed="false"><strong>{{ a.nb }}</strong><span><b>{{ a.libelle }}</b><small>{{ a.precision }}</small></span></button>{% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    {% if nb_situees %}
+    <div class="gu-paliers" data-vues="visibilite tout">
+      <h2>Carte des agences</h2>
+      <p>Chaque point est une agence, colorée selon sa présence dans le top 3. Cliquez sur un point pour ouvrir son détail. La carte suit les filtres.</p>
+      <div class="gu-carte-reseau" id="gu-carte-reseau"></div>
+      <div class="gu-carte-loin" id="gu-carte-loin"></div>
+      <div class="gu-carte-legende">
+        {% for p in paliers %}<span><i class="gu-pastille-palier p-{{ p.code }}"></i> {{ p.libelle }}</span>{% endfor %}
+        <span><i class="gu-pastille-palier" style="border:2px solid #6b7280;background:#fff"></i> Fermée temporairement</span>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
 
   <div class="gu-paliers" data-vues="visibilite tout">
     <h2>Visibilité sur Google : répartition des agences</h2>
@@ -277,6 +338,9 @@
     <div class="gu-groupe-filtre" data-vues="avis"><span class="gu-titre-filtre">Réponses (état actuel)</span>
       {% for code, libelle, nb in options_reponses %}<label class="gu-case"><input type="checkbox" class="gu-filtre" data-groupe="reponses" value="{{ code }}"> {{ libelle }} <span class="gu-nb">{{ nb }}</span></label>{% endfor %}
     </div>
+    {% if plan_action %}<div class="gu-groupe-filtre"><span class="gu-titre-filtre">Plan d'action</span>
+      {% for a in plan_action %}<label class="gu-case"><input type="checkbox" class="gu-filtre" data-groupe="action" value="{{ a.code }}"> {{ a.libelle }} <span class="gu-nb">{{ a.nb }}</span></label>{% endfor %}
+    </div>{% endif %}
     <div class="gu-groupe-filtre"><span class="gu-titre-filtre">Alertes</span>
       <label class="gu-case"><input type="checkbox" class="gu-filtre" data-groupe="surveiller" id="gu-surveiller"> À surveiller</label>
       <button type="button" class="bouton-secondaire" id="gu-effacer-filtres">Effacer les filtres</button>
@@ -301,7 +365,7 @@
     <tbody>
       {% for e in entrees %}
       {% set d = e.donnees %}{% set fiche = d.get("fiche") or {} %}{% set site = d.get("site_etat") or {} %}{% set stats = d.get("stats") or {} %}{% set avis = e.avis %}{% set pos = e.pos %}
-      <tr class="{{ '' if d else 'gu-pas-lue' }}" data-statuts="{{ e.statuts|join(' ') }}" data-palier="{{ e.palier }}" data-anciennete="{{ e.anciennete }}" data-id="{{ e.client.id }}" data-avisetats="{{ e.avis_reponses|join(' ') }}" data-survavis="{{ 1 if e.problemes_avis else 0 }}" data-nbavis="{{ e.problemes_avis|length }}" data-surveiller="{{ 1 if e.problemes else 0 }}"
+      <tr class="{{ '' if d else 'gu-pas-lue' }}" data-statuts="{{ e.statuts|join(' ') }}" data-palier="{{ e.palier }}" data-anciennete="{{ e.anciennete }}" data-actions="{{ e.actions|join(' ') }}"{% if d.get("lat") is not none and d.get("lng") is not none %} data-lat="{{ d.lat }}" data-lng="{{ d.lng }}"{% endif %} data-id="{{ e.client.id }}" data-avisetats="{{ e.avis_reponses|join(' ') }}" data-survavis="{{ 1 if e.problemes_avis else 0 }}" data-nbavis="{{ e.problemes_avis|length }}" data-surveiller="{{ 1 if e.problemes else 0 }}"
           data-nom="{{ e.client.nom|lower }}" data-nb="{{ e.problemes|length }}" data-visibilite="{{ pos.pct3 if pos else 999 }}" data-evolution="{{ pos.evolution if pos and pos.evolution is not none else 999 }}"
           data-note="{{ avis.note if avis and avis.note is not none else 99 }}" data-sans-reponse="{{ avis.sans_reponse if avis else 0 }}"
           data-texte="{{ (e.client.nom ~ ' ' ~ d.get('ville', '') ~ ' ' ~ d.get('adresse', ''))|lower }}">
@@ -368,7 +432,8 @@
             {% if pos.evolution is not none %}Depuis le mois dernier : {{ evolution(pos.evolution, " pts", -10) }}{% else %}Première mesure : l'évolution apparaîtra le mois prochain{% endif %}
           </div>
           <details class="gu-details" data-client="{{ e.client.id }}" data-nom="{{ d.get('nom_google') or e.client.nom }}"{% if avis and avis.note is not none %} data-note="{{ avis.note }}" data-avis="{{ avis.total }}"{% endif %} data-taille="{{ pos.taille }}" data-ville="{{ d.get('ville', '') }}"{% if pos.avec_concurrents %} data-conc="1"{% endif %}{% if pos.carte %} data-carte='{{ pos.carte|tojson }}'{% endif %}>
-            <summary>Voir les cartes</summary>
+            <summary>Voir les cartes et les concurrents</summary>
+            <div class="gu-zone"></div>
             <div class="gu-ligne-cartes">
             {% if pos.carte %}
             <div class="gu-minicarte-bloc">
@@ -558,6 +623,35 @@
   }
   document.querySelectorAll("details.gu-details[data-carte]").forEach((d) => d.addEventListener("toggle", () => { if (d.open) creerCarte(d); }));
 
+  // « Qui domine la zone » : presence dans le top 3 de l'agence et de ses concurrents, chargee a la premiere ouverture du detail.
+  async function chargerZone(details) {
+    const bloc = details.querySelector(".gu-zone");
+    if (!bloc || details._zone) return;
+    details._zone = true;
+    bloc.replaceChildren(el("div", "gu-conc-titre", "Qui domine la zone"), el("div", "gu-doux", "Chargement…"));
+    let z;
+    try {
+      const reponse = await fetch(`/goldunion/${jeton}/agence/${details.dataset.client}/zone`);
+      if (!reponse.ok) throw new Error("erreur");
+      z = await reponse.json();
+    } catch (e) { details._zone = false; bloc.lastChild.textContent = "Le classement n'a pas pu être chargé. Refermez puis rouvrez ce détail."; return; }
+    if (!z.disponible) { bloc.lastChild.textContent = "Le classement des concurrents arrivera avec la prochaine mesure des positions."; return; }
+    bloc.lastChild.textContent = "Part des points mesurés où chaque fiche est dans le top 3 de Google Maps, toutes recherches confondues.";
+    const agence = { n: details.dataset.nom || "", r: details.dataset.note ? parseFloat(details.dataset.note) : null, v: details.dataset.avis ? parseInt(details.dataset.avis, 10) : null, t: z.agence, agence: true };
+    const ol = el("ol");
+    [agence].concat(z.fiches).sort((a, b) => b.t - a.t).forEach((f) => {
+      const pct = Math.round(100 * f.t / z.total), li = el("li", f.agence ? "gu-zone-agence" : ""), nom = el("div", "gu-zone-nom");
+      if (f.agence) nom.append(el("span", "", f.n), el("span", "gu-doux", " (l'agence)"));
+      else { const lien = el("a", "", f.n || "Fiche sans nom"); lien.href = lienFiche(f); lien.target = "_blank"; lien.rel = "noopener noreferrer"; nom.append(lien); }
+      if (f.r != null) nom.append(el("div", "gu-doux", "★ " + String(f.r).replace(".", ",") + (f.v ? ` · ${f.v}` : "")));
+      const barre = el("div", "gu-zone-barre"), plein = el("span"); plein.style.width = pct + "%"; barre.append(plein);
+      li.append(nom, barre, el("span", "gu-zone-pct", pct + " %"));
+      ol.append(li);
+    });
+    bloc.append(ol, el("div", "gu-doux", "Sous chaque nom : la note, puis le nombre d'avis Google."));
+  }
+  document.querySelectorAll("details.gu-details").forEach((d) => d.addEventListener("toggle", () => { if (d.open) chargerZone(d); }));
+
   const racine = document.getElementById("gu-racine");
   const corps = document.querySelector("#gu-tableau tbody");
   const lignes = Array.from(corps.querySelectorAll("tr[data-texte]"));
@@ -585,7 +679,7 @@
     "a-tendance": (a, b) => valeur(a, "avtend", 999) - valeur(b, "avtend", 999) || parNom(a, b),
     "a-total": (a, b) => valeur(b, "avtotal", -1) - valeur(a, "avtotal", -1) || parNom(a, b),
   };
-  const GROUPES = { fiche: "statuts", ouverture: "statuts", palier: "palier", anciennete: "anciennete", moyper: "moyper", activite: "activite", reponses: "avisetats" };
+  const GROUPES = { fiche: "statuts", ouverture: "statuts", palier: "palier", anciennete: "anciennete", moyper: "moyper", activite: "activite", reponses: "avisetats", action: "actions" };
   const cochees = (groupe) => casesFiltre.filter((c) => c.dataset.groupe === groupe && c.checked).map((c) => c.value);
 
   // ---- Vue Avis : memes definitions que le Comparatif avis (positifs 4-5 etoiles, negatifs 1-3, periode precedente de meme duree juste avant)
@@ -705,6 +799,51 @@
     document.getElementById("gu-graphique-avis").innerHTML = construireGraphique(donnees, n <= 92 ? "jour" : "mois");
   }
 
+  // ---- Carte des agences : un point par agence affichee (les filtres s'y appliquent) ; les agences loin du gros du reseau ont un bouton sous la carte
+  const elementCarte = document.getElementById("gu-carte-reseau");
+  const COULEURS_PALIER = { "0-25": "#dc2626", "26-50": "#d98a06", "51-75": "#65a30d", "76-100": "#1f9d55" };
+  const situees = lignes.filter((l) => l.dataset.lat);
+  let carteReseau = null, coucheReseau = null;
+  function montrerAgence(l) {
+    if (l.hidden) return;
+    lignes.forEach((x) => x.classList.toggle("gu-reperee", x === l));
+    const details = l.querySelector("details.gu-details");
+    if (details) details.open = true;
+    l.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  function creerCarteReseau() {
+    const milieu = (cle) => { const v = situees.map((l) => parseFloat(l.dataset[cle])).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+    const lat0 = milieu("lat"), lng0 = milieu("lng");
+    const proche = (l) => Math.abs(parseFloat(l.dataset.lat) - lat0) < 8 && Math.abs(parseFloat(l.dataset.lng) - lng0) < 10;
+    const point = (l) => [parseFloat(l.dataset.lat), parseFloat(l.dataset.lng)];
+    carteReseau = L.map(elementCarte, { scrollWheelZoom: false, zoomSnap: 0.5 }); carteReseau.attributionControl.setPrefix(false);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>' }).addTo(carteReseau);
+    const cadrer = () => carteReseau.fitBounds(L.latLngBounds(situees.filter(proche).map(point)), { padding: [18, 18], maxZoom: 12, animate: false });
+    cadrer();
+    coucheReseau = L.layerGroup().addTo(carteReseau);
+    const loin = situees.filter((l) => !proche(l));
+    if (loin.length) {
+      const zone = document.getElementById("gu-carte-loin"), bouton = (texte, action) => { const b = el("button", "bouton-secondaire", texte); b.type = "button"; b.addEventListener("click", action); return b; };
+      zone.append(el("span", "", "Voir aussi :"), ...loin.map((l) => bouton(nomCourt(l), () => carteReseau.setView(point(l), 10))), bouton("Revenir à la vue d'ensemble", cadrer));
+    }
+  }
+  function dessinerReseau() {
+    if (!elementCarte || !window.L || !situees.length || !elementCarte.offsetWidth) return;      // carte cachee (vue Avis) : dessinee au retour
+    if (!carteReseau) creerCarteReseau();
+    carteReseau.invalidateSize({ animate: false });
+    coucheReseau.clearLayers();
+    // les moins visibles sont dessinees en dernier, donc au-dessus quand des points se touchent
+    situees.filter((l) => !l.hidden).sort((a, b) => valeur(b, "visibilite", 999) - valeur(a, "visibilite", 999)).forEach((l) => {
+      const fermee = l.dataset.statuts.split(" ").includes("fermee_temp"), couleur = COULEURS_PALIER[l.dataset.palier] || "#6b7280", mesuree = l.dataset.palier in COULEURS_PALIER;
+      const p = L.circleMarker([parseFloat(l.dataset.lat), parseFloat(l.dataset.lng)], { radius: 7, weight: fermee ? 3 : 1.5, color: fermee ? couleur : "#fff", fillColor: fermee ? "#fff" : couleur, fillOpacity: 0.95 });
+      const bulle = el("div");
+      bulle.append(el("strong", "", nomCourt(l)), el("div", "", mesuree ? l.dataset.visibilite + " % " + "des points dans le top 3" : "Visibilité non mesurée"));
+      if (fermee) bulle.append(el("div", "", "Fermée temporairement sur Google"));
+      const ouvrir = el("button", "", "Voir le détail"); ouvrir.type = "button"; ouvrir.addEventListener("click", () => montrerAgence(l)); bulle.append(ouvrir);
+      p.bindTooltip(nomCourt(l) + (mesuree ? ` · ${l.dataset.visibilite} %` : "")).bindPopup(bulle).addTo(coucheReseau);
+    });
+  }
+
   function filtrer() {
     const vue = racine.dataset.vue;
     if (vue === "avis") calculerAgences();
@@ -722,8 +861,20 @@
     });
     boutonsPaliers.forEach((b) => b.classList.toggle("actif", casesFiltre.some((c) => c.dataset.groupe === (b.dataset.groupe || "palier") && c.value === b.dataset.palier && c.checked)));
     compte.textContent = `${visibles.length} agence${visibles.length > 1 ? "s" : ""} affichée${visibles.length > 1 ? "s" : ""}`;
+    boutonsAction.forEach((b) => { const oui = casesFiltre.some((c) => c.dataset.groupe === "action" && c.value === b.dataset.action && c.checked); b.classList.toggle("actif", oui); b.setAttribute("aria-pressed", oui ? "true" : "false"); });
     if (vue === "avis") rendreAvis(visibles);
+    dessinerReseau();
   }
+  // Plan d'action : un clic montre les agences de cette action (une seule action a la fois), dans la vue ou l'information se lit ; un 2e clic retire le filtre.
+  const boutonsAction = Array.from(document.querySelectorAll(".gu-action"));
+  boutonsAction.forEach((b) => b.addEventListener("click", () => {
+    const retirer = b.classList.contains("actif"), vue = racine.dataset.vue;
+    if (!retirer && vue !== "tout" && vue !== b.dataset.ou) appliquerVue(b.dataset.ou, true);
+    casesFiltre.forEach((c) => { c.checked = !retirer && c.dataset.groupe === "action" && c.value === b.dataset.action; });
+    if (!retirer) recherche.value = "";
+    filtrer();
+    if (!retirer) document.querySelector(".gu-barre").scrollIntoView({ block: "start", behavior: "smooth" });
+  }));
   boutonsPaliers.forEach((b) => b.addEventListener("click", () => { const c = casesFiltre.find((x) => x.dataset.groupe === (b.dataset.groupe || "palier") && x.value === b.dataset.palier); if (c) { c.checked = !c.checked; filtrer(); } }));      // les paliers du bandeau cochent la case correspondante
   casesFiltre.forEach((c) => c.addEventListener("change", filtrer));
   [recherche, tri, champDu, champAu].forEach((c) => c.addEventListener("input", filtrer));

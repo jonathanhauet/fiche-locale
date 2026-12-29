@@ -629,6 +629,50 @@ def concurrents_devant(position, classement: list) -> list:
     ]
 
 
+NB_FICHES_ZONE = 8
+
+
+def _cle_fiche(fiche: dict) -> str:
+    return str(fiche.get("c") or fiche.get("i") or f"{fiche.get('n', '')}|{fiche.get('a', '')}")
+
+
+def presence_top3(points: list) -> list:
+    """
+    « Qui domine la zone » : concurrents les plus presents dans le top 3. points = une liste de fiches compactes (voir concurrents_devant) par point et par
+    recherche, sans l'agence. Resultat : [{"n", "c", "i", "a", "r", "v", "t"}] ou « t » = nombre de points ou la fiche est dans le top 3, du plus present au moins present.
+    """
+    fiches = {}
+    for point in points:
+        vues = set()
+        for c in point or []:
+            cle = _cle_fiche(c)
+            if c.get("p") is None or c["p"] > 3 or cle in vues:
+                continue
+            vues.add(cle)
+            fiche = fiches.setdefault(cle, {"n": c.get("n", ""), "c": c.get("c", ""), "i": c.get("i", ""), "a": c.get("a", ""), "r": c.get("r"), "v": c.get("v"), "t": 0})
+            fiche["t"] += 1
+    return sorted(fiches.values(), key=lambda f: (-f["t"], -(f["v"] or 0), f["n"]))[:NB_FICHES_ZONE]
+
+
+def classement_zone(positions: dict) -> dict:
+    """
+    {"total": points mesures, "agence": points ou l'agence est dans le top 3, "fiches": [...], "disponible": bool}. Les mesures faites avant le 29/12/2026 ne gardent que
+    les fiches classees DEVANT l'agence : le top 3 complet n'y est connu que si l'agence n'est jamais 1re ni 2e. Sinon, pas de classement avant la mesure suivante
+    (jamais un classement partiel, qui avantagerait l'agence).
+    """
+    positions = positions or {}
+    rangs = [p for liste in (positions.get("mots") or {}).values() for p in liste]
+    base = {"total": len(rangs), "agence": sum(1 for p in rangs if p is not None and p <= 3)}
+    if not rangs:
+        return {**base, "fiches": [], "disponible": False}
+    if positions.get("zone") is not None:
+        return {**base, "fiches": positions["zone"], "disponible": True}
+    concurrents = positions.get("concurrents") or {}
+    if not concurrents or any(p in (1, 2) for p in rangs):
+        return {**base, "fiches": [], "disponible": False}
+    return {**base, "fiches": presence_top3([point for liste in concurrents.values() for point in liste]), "disponible": True}
+
+
 def _mesure_avec_reprises(mesure, *arguments, essais: int = 3):
     """Appelle la mesure d'un point ; une erreur passagere (reseau, delai, code 429 ou 5xx) est retentee 2 fois : un point rate ne fait plus perdre toute la mesure de l'agence."""
     for numero in range(essais):
@@ -663,6 +707,7 @@ def mesurer_positions(donnees: dict, nom_agence: str, mots: list, taille: int = 
         return {**base, "mots": {}, "erreur": "Adresse de la fiche non localisable (coordonnées introuvables)."}
     points = rank_tracking.generer_points_grille(lat, lng, taille, ecart)
     resultat = {**base, "mots": {}, "centre": [lat, lng], "concurrents": {}}
+    autres_fiches = []                                        # toutes les fiches relevees sauf l'agence, point par point (pour « Qui domine la zone »)
     for mot in mots:
         liste, devant = [], []
         for latitude, longitude in points:
@@ -673,8 +718,10 @@ def mesurer_positions(donnees: dict, nom_agence: str, mots: list, taille: int = 
                 return resultat
             liste.append(position)
             devant.append(concurrents_devant(position, classement))
+            autres_fiches.append(concurrents_devant(None, [c for c in classement or [] if c.get("position") != position]))
         resultat["mots"][mot] = liste
         resultat["concurrents"][mot] = devant
+    resultat["zone"] = presence_top3(autres_fiches)
     return resultat
 
 
@@ -914,6 +961,59 @@ def problemes(donnees: dict, groupe_attendu: str = "", positions: dict = None, n
     return liste
 
 
+# Plan d'action du reseau : (code, libelle, precision, vue de la page ou l'on voit le detail). Une agence fermee temporairement ou definitivement n'est comptee ni pour la
+# visibilite, ni pour la note, ni pour la collecte d'avis : rien a corriger tant qu'elle est fermee.
+ACTIONS_RESEAU = [
+    ("avis_negatifs", "Répondre aux avis négatifs", "1 ou 2 étoiles, reçus depuis moins de 90 jours", "avis"),
+    ("avis_sans_reponse", "Répondre aux avis récents", "Sans réponse, reçus depuis moins de 60 jours", "avis"),
+    ("visibilite_baisse", "Comprendre une baisse de visibilité", "10 points de moins ou plus en un mois", "visibilite"),
+    ("visibilite_faible", "Renforcer la visibilité", "25 % des points ou moins dans le top 3", "visibilite"),
+    ("note_baisse", "Surveiller une note en baisse", "Note plus basse que le mois dernier", "avis"),
+    ("collecte", "Relancer la demande d'avis", "Aucun nouvel avis depuis 30 jours", "avis"),
+    ("page_agence", "Corriger la page de l'agence", "Page en erreur, sans la ville ou absente de la fiche", "tout"),
+    ("coordonnees", "Compléter la fiche", "Horaires ou téléphone manquants", "tout"),
+    ("fiche", "Relier ou valider la fiche", "Fiche non reliée, illisible ou non validée", "tout"),
+    ("fermee_temp", "Confirmer la réouverture", "Agences fermées temporairement sur Google, mises à part", "tout"),
+]
+
+
+def actions_agence(donnees: dict, avis: dict, pos: dict, anciennete: str = "") -> list:
+    """Codes des actions (voir ACTIONS_RESEAU) qui concernent une agence ; vide si elle n'a pas encore ete lue."""
+    if not donnees:
+        return []
+    fiche, statuts, codes = donnees.get("fiche") or {}, statuts_fiche(donnees), []
+    if not fiche.get("creee") or not donnees.get("adresse") or not fiche.get("validee"):
+        codes.append("fiche")
+    if avis.get("negatifs_sans_reponse"):
+        codes.append("avis_negatifs")
+    if avis.get("sans_reponse"):
+        codes.append("avis_sans_reponse")
+    if donnees.get("adresse"):
+        if (donnees.get("site_etat") or {}).get("etat") in ("erreur", "ville_absente", "absent"):
+            codes.append("page_agence")
+        if not donnees.get("horaires") or not donnees.get("telephone"):
+            codes.append("coordonnees")
+    if "fermee_temp" in statuts:
+        codes.append("fermee_temp")
+    if "fermee_temp" in statuts or "fermee_def" in statuts:
+        return codes
+    if pos and pos.get("evolution") is not None and pos["evolution"] <= -SEUIL_BAISSE_VISIBILITE:
+        codes.append("visibilite_baisse")
+    if pos and palier_visibilite(pos.get("pct3")) == "0-25" and anciennete != "recente":
+        codes.append("visibilite_faible")
+    if avis.get("evolution_note") is not None and avis["evolution_note"] <= -0.1:
+        codes.append("note_baisse")
+    if avis.get("nouveaux_30j") == 0:
+        codes.append("collecte")
+    return codes
+
+
+def plan_action(entrees: list) -> list:
+    """[{"code", "libelle", "precision", "vue", "nb"}] : nombre d'agences par action, seulement les actions utiles, dans l'ordre d'ACTIONS_RESEAU."""
+    plan = [{"code": code, "libelle": libelle, "precision": precision, "vue": vue, "nb": sum(1 for e in entrees if code in e["actions"])} for code, libelle, precision, vue in ACTIONS_RESEAU]
+    return [a for a in plan if a["nb"]]
+
+
 STATUTS_FICHE = [
     ("validee", "Fiche validée"), ("non_validee", "Fiche non validée"), ("non_reliee", "Fiche non reliée"),
     ("ouverte", "Ouverte"), ("fermee_temp", "Fermée temporairement"), ("fermee_def", "Fermée définitivement"), ("statut_non_renseigne", "Statut d'ouverture non renseigné"),
@@ -1013,6 +1113,7 @@ def lignes(db, parametre, tous_pays: bool = False) -> list:
         })
     for e in resultat:
         e["problemes_avis"] = problemes_avis(e["problemes"]) if e["donnees"] else []
+        e["actions"] = actions_agence(e["donnees"], e["avis"], e["pos"], e["anciennete"])
     return resultat
 
 
