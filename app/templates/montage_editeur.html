@@ -777,6 +777,7 @@
   let styles = [];
   async function chargerStyles() {
     try { styles = (await (await fetch("/montage-video/styles")).json()).styles || []; } catch (e) { return; }
+    styles = styles.filter((m) => !m.reglages.habillage);          // « Vitrine » et « Preuve » se choisissent au lancement du montage
     const choix = $("ed-style"), actuel = choix.value; choix.textContent = "";
     styles.forEach((m) => { const o = document.createElement("option"); o.value = m.id; o.textContent = m.nom + (m.perso ? " (à moi)" : ""); choix.appendChild(o); });
     if (actuel && styles.some((m) => m.id === actuel)) choix.value = actuel;
@@ -791,7 +792,7 @@
     const r = E.reglages;
     try {
       const d = await envoyer_global("/montage-video/styles", { nom: nom.trim(), reglages: { style: r.style, zooms: r.zooms, mots: r.mots, accroche: r.accroche, barre: r.barre, bruitages: r.bruitages, pastille: r.pastille, transition: r.transition, alterne: r.alterne, editorial: r.editorial, partage: r.partage } });
-      styles = d.styles; await chargerStyles(); message("Style « " + nom.trim() + " » enregistré.");
+      await chargerStyles(); message("Style « " + nom.trim() + " » enregistré.");
     } catch (e) { message(e.message, true); }
   });
   $("ed-style-supprimer").addEventListener("click", async () => {

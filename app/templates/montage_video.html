@@ -66,6 +66,14 @@
     <legend>Modèle de style</legend>
     <select id="montage-modele" style="width:auto;"></select>
     <span id="montage-modele-description" class="texte-discret"></span>
+    <div id="montage-habillage-reglages" class="ligne-champs" hidden>
+      <label for="montage-fiche" class="texte-discret">Fiche Google montrée dans la vidéo</label>
+      <select id="montage-fiche" style="width:auto;max-width:100%;">
+        {% for f in fiches %}<option value="{{ f.id }}" {% if f.id == fiche_defaut %}selected{% endif %}>{{ f.nom }}</option>{% endfor %}
+        <option value="aucune">Aucune fiche</option>
+      </select>
+      <p class="texte-discret" style="margin:0;grid-column:1/-1">Ce style dessine toute l'image lui-même : les réglages d'effets ci-dessous ne s'appliquent pas, et la vidéo est au format vertical.</p>
+    </div>
   </fieldset>
   <details class="groupe-options-visuel" id="montage-copie-style">
     <summary>🎯 Copier le style d'une vidéo de référence</summary>
@@ -195,6 +203,7 @@
         script: SCRIPT && $("montage-script-actif") && $("montage-script-actif").checked ? SCRIPT.texte : "",
         cartes_auto: !!($("montage-cartes-auto") && $("montage-cartes-auto").checked),
         effets: Object.fromEntries(Array.from(document.querySelectorAll("#montage-effets input[data-effet]")).map((c) => [c.dataset.effet, c.checked])),
+        habillage: habillage, fiche_client_id: $("montage-fiche").value,
         bruitages: $("montage-bruitages").checked, pastille: $("montage-pastille").checked, alterne: $("montage-alterne").checked, editorial: $("montage-editorial").checked, partage: $("montage-partage").checked, traits: $("montage-traits").checked, titre_derriere: $("montage-titre-derriere").checked, transition: $("montage-transition").value,
       };
     }
@@ -202,6 +211,7 @@
     // Modeles de style : un choix regle d'un coup tous les effets ci-dessous (qui restent ajustables).
     const MODELES = JSON.parse(document.getElementById("donnees-styles").textContent);
     let styleBase = "tendance";
+    let habillage = "";                                  // « Vitrine » ou « Preuve » : toute l'image est redessinee
     function appliquerModele(id) {
       const modele = MODELES.find((m) => m.id === id); if (!modele) return;
       const r = modele.reglages; styleBase = r.style || "tendance";
@@ -212,6 +222,10 @@
       if ("editorial" in r) $("montage-editorial").checked = !!r.editorial;
       if ("partage" in r) $("montage-partage").checked = !!r.partage;
       if (r.transition) $("montage-transition").value = r.transition;
+      habillage = r.habillage || "";
+      $("montage-habillage-reglages").hidden = !habillage;
+      $("montage-effets").hidden = !!habillage;
+      if (habillage) document.querySelector('input[name="montage-format"][value="vertical"]').checked = true;
       $("montage-modele-description").textContent = modele.description;
     }
     function remplirModeles() {

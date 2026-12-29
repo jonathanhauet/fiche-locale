@@ -12632,7 +12632,96 @@ def page_montage_video(request: Request, db: Session = Depends(obtenir_session))
         script = {"id": ligne.id, "sujet": ligne.sujet, "texte": ligne.script}
     return templates.TemplateResponse(request, "montage_video.html", {"page_actuelle": "montage_video", "pistes": pistes, "script": script,
                                                                         "styles_json": json.dumps(styles_montage.lister(db)).replace("</", "<\\/"),
-                                                                        "style_defaut": regles_montage.style_par_defaut(db)})
+                                                                        "style_defaut": regles_montage.style_par_defaut(db),
+                                                                        "fiches": db.query(models.Client).filter(models.Client.location_id != "").order_by(models.Client.nom).all(),
+                                                                        "fiche_defaut": getattr(_client_marque_personnelle(db), "id", None)})
+
+
+JOURS_GOOGLE = (("MONDAY", "Lundi"), ("TUESDAY", "Mardi"), ("WEDNESDAY", "Mercredi"), ("THURSDAY", "Jeudi"), ("FRIDAY", "Vendredi"), ("SATURDAY", "Samedi"), ("SUNDAY", "Dimanche"))
+
+
+def _horaires_en_lignes(regular_hours: dict) -> list:
+    """Horaires de la fiche regroupes par jours qui se suivent : [("Lundi – Vendredi", "09:00 – 18:00"), ("Dimanche", "Fermé")] ; [] quand Google n'en donne pas."""
+    if not (regular_hours or {}).get("periods"):
+        return []
+    horaires, verrouilles = google_location.horaires_par_jour(regular_hours)
+    lignes = []
+    for code, nom in JOURS_GOOGLE:
+        if code in verrouilles:                 # horaires a cheval sur minuit : pas affiches plutot que faux
+            return []
+        jour = horaires.get(code)
+        if not jour:
+            texte = "Fermé"
+        elif jour["vingt_quatre_heures"]:
+            texte = "24 h/24"
+        else:
+            texte = " / ".join(f"{p['ouverture']} – {p['fermeture']}" for p in jour["periodes"][:2])
+        if lignes and lignes[-1][2] == texte:
+            lignes[-1][1] = nom
+        else:
+            lignes.append([nom, nom, texte])
+    if len(lignes) > 4:                          # une carte lisible tient 4 lignes ; au-dela on ne montre pas d'horaires incomplets
+        return []
+    return [(a if a == b else f"{a} – {b}", texte) for a, b, texte in lignes]
+
+
+def _fiche_pour_habillage(db: Session, client_id, dossier: str) -> dict:
+    """
+    Ce que « Vitrine » et « Preuve » montrent d'une fiche Google, en lecture seule : nom, categorie, ville, note, nombre d'avis, horaires et 3 photos
+    (copiees dans le dossier du montage). Sans choix, la fiche de Jonathan ; « aucune » = pas de fiche. Ce qui ne se lit pas n'est simplement pas montre.
+    """
+    if str(client_id) == "aucune":
+        return {}
+    try:
+        client = db.get(models.Client, int(client_id))
+    except (TypeError, ValueError):
+        client = None
+    client = client or _client_marque_personnelle(db)
+    if not client:
+        return {}
+    fiche = {"nom": client.nom}
+    if not (client.compte_google_id and client.account_id and client.location_id):
+        return fiche
+    try:
+        identifiants = google_oauth.obtenir_identifiants(db, client.compte_google_id)
+    except Exception:
+        identifiants = None
+    if not identifiants:
+        return fiche
+    try:
+        infos = google_location.obtenir_infos_fiche(identifiants, client.location_id)
+        fiche["nom"] = infos.get("title") or fiche["nom"]
+        categorie = ((infos.get("categories") or {}).get("primaryCategory") or {}).get("displayName", "")
+        ville = (infos.get("storefrontAddress") or {}).get("locality", "")
+        fiche["categorie"] = " · ".join(x for x in (categorie, ville) if x)
+        fiche["horaires"] = _horaires_en_lignes(infos.get("regularHours"))
+    except Exception:
+        pass
+    try:
+        avis = google_reviews.resume_avis_fiche(identifiants, client.account_id, client.location_id, 1)
+        if avis.get("note") and avis.get("total"):
+            fiche["note"], fiche["total"] = float(avis["note"]), int(avis["total"])
+    except Exception:
+        pass
+    try:
+        photos, _ = google_business.lister_photos_page(identifiants, client.account_id, client.location_id, None, 30)
+        fiche["photos"] = []
+        for photo in [p for p in photos if p.get("format") == "PHOTO" and p.get("categorie") not in ("LOGO", "PROFILE")]:
+            try:
+                reponse = requests.get(photo.get("miniature") or photo["url"], timeout=20)
+                reponse.raise_for_status()
+                image = Image.open(io.BytesIO(reponse.content)).convert("RGB")
+                image.thumbnail((700, 700))
+                chemin = os.path.join(dossier, f"fiche-photo-{len(fiche['photos'])}.jpg")
+                image.save(chemin, quality=90)
+                fiche["photos"].append(chemin)
+            except Exception:
+                continue
+            if len(fiche["photos"]) == 3:
+                break
+    except Exception:
+        pass
+    return fiche
 
 
 def _options_montage(brut, dossier: str, db: Session) -> dict:
@@ -12642,7 +12731,7 @@ def _options_montage(brut, dossier: str, db: Session) -> dict:
     modele = next((m for m in styles_montage.lister(db) if m["id"] == str(brut.get("modele") or "")), None)
     if modele:      # un modele de style (par son identifiant) fournit les reglages par defaut ; ce qui est precise explicitement l'emporte
         r = modele["reglages"]
-        brut = {**{cle: r[cle] for cle in ("style", "bruitages", "pastille", "alterne", "transition", "editorial", "partage") if cle in r},
+        brut = {**{cle: r[cle] for cle in ("style", "bruitages", "pastille", "alterne", "transition", "editorial", "partage", "habillage") if cle in r},
                 "effets": {cle: r[cle] for cle in montage_parole.EFFETS_DEFAUT if cle in r}, **brut}
     options = {
         "libelle": " ".join(str(brut.get("libelle") or "").split())[:120],
@@ -12670,6 +12759,10 @@ def _options_montage(brut, dossier: str, db: Session) -> dict:
         "st_position": brut.get("st_position") if brut.get("st_position") in montage_parole.POSITIONS_SOUS_TITRES else "bas",
         "st_taille": brut.get("st_taille") if brut.get("st_taille") in montage_parole.TAILLES_SOUS_TITRES else "normal",
     }
+    options["habillage"] = brut.get("habillage") if brut.get("habillage") in styles_montage.HABILLAGES else ""
+    if options["habillage"]:            # « Vitrine » et « Preuve » n'existent qu'au format vertical, avec la fiche Google choisie
+        options["format"] = "vertical"
+        options["fiche"] = _fiche_pour_habillage(db, brut.get("fiche_client_id"), dossier)
     try:
         options["nb_shorts"] = max(1, min(int(brut.get("nb_shorts") or 3), 10))
         options["duree_max_short"] = max(30, min(int(brut.get("duree_max_short") or 90), 180))

@@ -9,6 +9,7 @@ from . import models
 
 TRANSITIONS_VALIDES = ("aucune", "melange", "flash", "zoom", "balayage", "glitch", "secousse")
 CLES_BOOLEENNES = ("zooms", "mots", "accroche", "barre", "visage", "bruitages", "alterne", "pastille", "editorial", "partage")
+HABILLAGES = ("vitrine", "preuve")                 # styles qui redessinent toute l'image (voir montage_habillage.py)
 
 STYLES_PREDEFINIS = [
     {"id": "dynamique", "nom": "Dynamique", "description": "Zooms, sous-titres animés, bruitages et transitions variées : le style réseaux sociaux complet.",
@@ -22,6 +23,14 @@ STYLES_PREDEFINIS = [
                   "pastille": False, "editorial": True, "partage": True}},
     {"id": "sobre_pro", "nom": "Sobre pro", "description": "Sous-titres classiques, aucun effet : pour une vidéo institutionnelle.",
      "reglages": {"style": "sobre", "zooms": False, "mots": False, "accroche": False, "barre": False, "visage": True, "bruitages": False, "transition": "aucune", "alterne": False, "pastille": False}},
+    {"id": "vitrine", "nom": "Vitrine (fond clair, moi détouré)",
+     "description": "Fond clair, vous dans un cadre d'où votre tête dépasse, un objet en 3D qui illustre ce que vous dites, les mots quand ils sont prononcés. Vertical, 1 minute au plus, plus long à fabriquer.",
+     "reglages": {"style": "tendance", "zooms": False, "mots": True, "accroche": True, "barre": False, "visage": True, "bruitages": True, "transition": "aucune", "alterne": False,
+                  "pastille": False, "editorial": False, "partage": False, "habillage": "vitrine"}},
+    {"id": "preuve", "nom": "Preuve (plein écran, la fiche Google)",
+     "description": "Vous en plein écran, un titre lisible sans le son, et la fiche Google (note, horaires, photos) affichée et entourée quand vous en parlez. Vertical.",
+     "reglages": {"style": "tendance", "zooms": False, "mots": True, "accroche": True, "barre": False, "visage": True, "bruitages": True, "transition": "aucune", "alterne": False,
+                  "pastille": False, "editorial": False, "partage": False, "habillage": "preuve"}},
 ]
 
 
@@ -33,6 +42,8 @@ def nettoyer_reglages(brut) -> dict:
         propre["style"] = brut["style"]
     if brut.get("transition") in TRANSITIONS_VALIDES:
         propre["transition"] = brut["transition"]
+    if brut.get("habillage") in HABILLAGES:
+        propre["habillage"] = brut["habillage"]
     return propre
 
 

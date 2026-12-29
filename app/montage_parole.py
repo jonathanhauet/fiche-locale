@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 from dotenv import load_dotenv
 
-from . import charte_montage, montage_video, motion_design, relecture_montage, sons, titre_derriere, traits_main
+from . import charte_montage, montage_habillage, montage_video, motion_design, relecture_montage, sons, titre_derriere, traits_main
 from .montage_video import FFMPEG, FFPROBE
 
 DOSSIER_APP = os.path.dirname(os.path.abspath(__file__))
@@ -109,6 +109,28 @@ def normaliser_enregistrement(source: str) -> str:
     if resultat.returncode != 0 or not os.path.exists(sortie):
         raise ErreurMontage("L'enregistrement n'a pas pu être converti : " + (resultat.stderr or "")[-200:].strip())
     return sortie
+
+
+def canal_de_la_voix(source: str):
+    """Quand un seul des deux canaux porte le son (micro branche sur un cote) : son numero (0 gauche, 1 droite) ; None quand le son est normal."""
+    resultat = _lancer([FFMPEG, "-hide_banner", "-nostats", "-t", "180", "-i", source, "-map", "0:a:0", "-af", "astats=measure_perchannel=RMS_level:measure_overall=none",
+                        "-f", "null", "-"], 600)
+    niveaux = [float(v) for v in re.findall(r"RMS level dB:\s*(-?inf|-?\d+(?:\.\d+)?)", resultat.stderr or "")]
+    if len(niveaux) != 2 or max(niveaux) < -70 or max(niveaux) - min(niveaux) < 25:
+        return None
+    return niveaux.index(max(niveaux))
+
+
+def equilibrer_son(source: str) -> str:
+    """Voix sur une seule oreille (constate sur la prise de Jonathan du 29/12/2026) : la recopie sur les deux. Image non reencodee ; renvoie le fichier a utiliser."""
+    canal = canal_de_la_voix(source)
+    if canal is None:
+        return source
+    racine, extension = os.path.splitext(source)
+    sortie = f"{racine}-son{extension}"
+    resultat = _lancer([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", source, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                        "-af", f"pan=stereo|c0=c{canal}|c1=c{canal}", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", sortie], 1800)
+    return sortie if resultat.returncode == 0 and os.path.exists(sortie) else source
 
 
 def extraire_audio(video: str, sortie_wav: str) -> None:
@@ -1673,6 +1695,15 @@ def _rendre_sortie(montage: dict, sortie: dict, suivi, limite: float = None) -> 
         illustrations.append({"id": None, "debut": trait["debut"], "fin": trait["fin"], "chemin": image, "sequence": liste, "mode": "plein", "video": False, "partage": False})
     chemin = os.path.join(montage["dossier"], f"{'apercu-rendu' if limite else 'montage'}-{uuid.uuid4().hex[:6]}-{sortie['numero']}.mp4")
 
+    if sortie["effets"].get("habillage"):
+        try:
+            _habiller(montage, sortie, plan, chemin, suivi, limite)
+            return chemin, duree
+        except montage_habillage.ErreurHabillage as erreur:
+            montage["avertissement"] = ((montage.get("avertissement") or "") + f" {erreur} Montage habituel à la place.").strip()
+        except Exception as erreur:
+            montage["avertissement"] = ((montage.get("avertissement") or "") + f" Le style choisi n'a pas pu être fait ({str(erreur)[:120]}) : montage habituel à la place.").strip()
+
     def fabriquer(titre_ass: str) -> None:
         """Rend la video ; titre_ass : accroche dessinee avec les sous-titres ("" quand le titre passe derriere la personne, voir titre_derriere.py)."""
         dessiner = bool(phrases_montage and sortie["sous_titres"]) or bool(plan["titres"]) or barre > 0 or bool(titre_ass) or bool(plan["fenetres"].get("balayage"))
@@ -1706,6 +1737,30 @@ def _rendre_sortie(montage: dict, sortie: dict, suivi, limite: float = None) -> 
             montage["avertissement"] = ((montage.get("avertissement") or "") + f" Le titre derrière vous n'a pas pu être fait ({str(erreur)[:120]}) : titre habituel à la place.").strip()
             fabriquer(titre_ass)
     return chemin, duree
+
+
+def _habiller(montage: dict, sortie: dict, plan: dict, chemin: str, suivi, limite) -> None:
+    """Styles « Vitrine » et « Preuve » : un rendu nu (coupes, cadrage, son, musique), puis toute l'image est recomposee (voir montage_habillage.py)."""
+    effets = sortie["effets"]
+    style = effets["habillage"]
+    mots = montage_habillage.mots_de(plan["phrases"], mots_chronometres)
+    raison = montage_habillage.refus(style, sortie["format"], plan["duree"], mots)
+    if raison:
+        raise montage_habillage.ErreurHabillage(raison)
+    titre = effets["titre"] if (effets["actif"]["accroche"] or sortie["mode"] == "shorts") else ""
+    bruitages = [{"t": t, "son": nom, "fichier": sons.chemin_son(nom), "volume": VOLUMES_SONS[nom]}
+                 for t, nom in montage_habillage.sons_des_plans(style, mots, plan["duree"], titre)] if effets.get("bruitages") else []
+    part = 0.15 if style == "vitrine" else 0.5          # part de la barre de progression prise par le rendu nu
+    rendre(montage["source"], montage["infos"], sortie["segments"], chemin, sortie["format"], None, sortie["musique"], (lambda p: suivi(p * part)) if suivi else None,
+           rapide=bool(limite), visage_x=sortie.get("visage_x"), bruitages=bruitages,
+           nettoyage=filtre_nettoyage(montage["audio"]) if plan["nettoyage"] and montage.get("audio") else "")
+    habille = montage_habillage.appliquer(chemin, style, mots, titre, list(effets["mots_cles"]) + list(effets["mots_gros"]), sortie["accent"], FFMPEG, plan["duree"],
+                                          effets.get("fiche"), sortie["sous_titres"], (lambda p: suivi(part + (1 - part) * p)) if suivi else None)
+    os.replace(habille, chemin)
+    if effets.get("illustrations") or effets.get("titres"):
+        note = f"Avec le style « {montage_habillage.STYLES[style]} », les cartes, titres et images ajoutés dans l'éditeur ne s'affichent pas."
+        if note not in (montage.get("avertissement") or ""):
+            montage["avertissement"] = ((montage.get("avertissement") or "") + " " + note).strip()
 
 
 def relire_sortie(montage: dict, sortie: dict) -> None:
@@ -1869,6 +1924,7 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
                 raise ErreurMontage("Cette vidéo n'a pas de son : rien à transcrire ni à couper.")
             if montage["audio"] is None:
                 fixer("Extraction du son", 0.03)
+                source = montage["source"] = equilibrer_son(source)          # voix sur une seule oreille : recopiee sur les deux
                 audio = os.path.join(dossier, "audio.wav")
                 extraire_audio(source, audio)
                 montage["audio"] = audio
@@ -2003,10 +2059,11 @@ def lancer_montage(identifiant: str, dossier: str, source: str, options: dict, c
                                "pastille": bool(options.get("pastille", style == "tendance")), "charte": charte_montage.nettoyer(options.get("charte")),
                                "editorial": bool(options.get("editorial", False)), "partage": bool(options.get("partage", False)),
                                "traits": bool(options.get("traits")), "titre_derriere": bool(options.get("titre_derriere")),
+                               "habillage": options.get("habillage") or "", "fiche": options.get("fiche"),
                                "nettoyage": nettoyer, "st_position": options.get("st_position") or "bas", "st_taille": options.get("st_taille") or "normal",
                                "transition": options.get("transition") if options.get("transition") in TRANSITIONS else ("melange" if style == "tendance" else "aucune")},
                 }
-                if options.get("cartes_auto") and preparer_sortie:
+                if options.get("cartes_auto") and preparer_sortie and not options.get("habillage"):
                     fixer("Création des cartes", base)
                     try:
                         preparer_sortie(montage, sortie)

@@ -306,6 +306,7 @@ def _appliquer_operations(montage: dict, sortie: dict, operations: list) -> tupl
             for cle in ("alterne", "bruitages", "pastille", "transition", "style", "editorial", "partage"):
                 if cle in reglages:
                     effets[cle] = reglages[cle]
+            effets["habillage"] = ""          # un style classique applique dans l'editeur remplace « Vitrine » ou « Preuve »
             resume.append("Style appliqué" + (f" : {operation['nom']}" if operation.get("nom") else ""))
         elif genre == "appliquer_charte":
             effets["charte"] = charte_montage.nettoyer(operation.get("charte"))
