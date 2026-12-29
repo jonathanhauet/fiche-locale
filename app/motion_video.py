@@ -64,8 +64,10 @@ DIRECTIONS = {
     "editorial": {"rythme": "pose", "anim": "glissement", "decor": "filets", "titres_serif": True},
     "energique": {"rythme": "energique", "anim": "echelle", "decor": "bandes"},
     "premium": {"rythme": "pose", "anim": "flou", "decor": "cadre"},
+    "keynote": {"rythme": "energique", "anim": "echelle", "decor": "aucun"},        # son dessin est dans motion_keynote.py
 }
-LIBELLES_DIRECTIONS = {"": "Studio : aplat, grande forme ton sur ton, grain (par défaut)", "minimal": "Minimal : fond uni, beaucoup d'air, rien qui distrait",
+LIBELLES_DIRECTIONS = {"": "Studio : aplat, grande forme ton sur ton, grain (par défaut)",
+                       "keynote": "Keynote : mots en très grand, personnes détourées, coupes rythmées (nouveau)", "minimal": "Minimal : fond uni, beaucoup d'air, rien qui distrait",
                        "editorial": "Éditorial : titres en serif, filets fins, gestes posés", "energique": "Énergique : bandes de couleur, mots qui claquent, rythme serré",
                        "premium": "Premium : cadre fin, mise au point lente, très sobre"}
 
@@ -488,6 +490,8 @@ class Contexte:
         un aplat a peine degrade et UNE grande forme ton sur ton (disque ou bloc, differente d'une scene a l'autre) qui glisse lentement,
         comme le decor d'un motion designer. Ni halo flou ni motifs qui flottent : ce sont les marques des videos generees a la chaine.
         """
+        if self.direction == "keynote":
+            return Image.new("RGB", (self.l, self.h), couleur)
         clair = luminance(couleur) > 0.85
         if not self.google:
             glow = None
@@ -971,10 +975,10 @@ def scene_chiffre(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     try:
         cible = float(brut)
     except ValueError:
-        cible = 0.0
-    decimales = len(brut.split(".")[1]) if "." in brut else 0
+        cible = None                                   # « 24/7 », « 7j/7 » : la valeur s'affiche telle qu'elle est ecrite
+    decimales = len(brut.split(".")[1]) if cible is not None and "." in brut else 0
     marge = ctx.px(76)
-    cible_texte = _formater_nombre(cible, decimales)
+    cible_texte = str(sc.get("valeur", "0")).strip() if cible is None else _formater_nombre(cible, decimales)
     mots_libelle = re.sub(r"[*_]", "", sc.get("libelle", "")).split()
 
     def mesures(e):
@@ -987,10 +991,14 @@ def scene_chiffre(ctx: Contexte, sc: dict, t: float) -> Image.Image:
     e = echelle_pour(ctx, lambda e: mesures(e)[0] * 1.3 + mesures(e)[1]["hauteur"])
     taille, bloc = mesures(e)
     haut = ctx.haut_centre(taille * 1.3 + bloc["hauteur"])
-    nombre = _formater_nombre(cible * sortie_cubique(t / 1.5), decimales)
+    nombre = cible_texte if cible is None else _formater_nombre(cible * sortie_cubique(t / 1.5), decimales)
     img_nombre = image_texte(nombre, GRAS, taille, encre)
     suffixe = sc.get("suffixe", "")
     img_suffixe = image_texte(suffixe, GRAS, int(taille * 0.38), encre) if suffixe else None
+    if suffixe.strip() in ("★", "⭐"):                  # la police n'a pas ce signe : on dessine l'etoile
+        cote = int(taille * 0.42)
+        img_suffixe = Image.new("RGBA", (cote, cote), (0, 0, 0, 0))
+        ImageDraw.Draw(img_suffixe).polygon(_etoile((cote / 2, cote / 2), cote * 0.48), fill=encre + (255,))
     largeur_totale = image_texte(cible_texte, GRAS, taille, encre).size[0] + (img_suffixe.size[0] if img_suffixe else 0)
     x = int((ctx.l - largeur_totale) / 2)
     coller(image, img_nombre, x, haut, borne(t / 0.2))
@@ -2859,6 +2867,8 @@ def nettoyer_scenario(scenario: dict) -> list:
         if not ((scenario or {}).get("apercu") and chapitre.get("numero")):
             chapitre["numero"] = f"{rang:02d}"
     mode = (scenario or {}).get("transition")
+    if (scenario or {}).get("direction") == "keynote" and mode not in TRANSITIONS and mode != "variees":
+        mode = "coupe"
     choisir_transitions(scenes, mode if mode in TRANSITIONS or mode in MODES_TRANSITIONS else "montage")
     return scenes
 
@@ -3048,6 +3058,11 @@ def dessiner_illustration(ctx: Contexte, image: Image.Image, scene: dict, t: flo
     coller(image, icone, cx - taille / 2, cy - taille / 2)
 
 
+def _keynote():
+    from . import motion_keynote          # import tardif : motion_keynote se sert des outils de ce module
+    return motion_keynote
+
+
 def scene_a(ctx: Contexte, scenes: list, positions: list, i: int, t: float) -> Image.Image:
     """
     Scene i a l'instant t de la video, filmee par une camera vivante : elle arrive un peu rapprochee et se pose (0,7 s), puis avance tres doucement
@@ -3056,6 +3071,12 @@ def scene_a(ctx: Contexte, scenes: list, positions: list, i: int, t: float) -> I
     debut, fin = positions[i]
     ctx.indice_scene = i
     ctx.anim = scenes[i].get("anim_texte") if scenes[i].get("anim_texte") in ANIMS_TEXTE else ctx.anim_defaut
+    if ctx.direction == "keynote":
+        image = _keynote().scene(ctx, scenes[i], t - debut, i == len(scenes) - 1)
+        if image is not None:
+            if scenes[i].get("bandeau_titre"):
+                dessiner_bandeau(ctx, image, scenes[i], t - debut)
+            return image
     illustree = illustration_affichee(ctx, scenes[i])
     if illustree:                                   # le texte se range au-dessus, l'illustration prend le bas de l'ecran
         cx, cy, taille, diametre = place_illustration(ctx)
@@ -3092,10 +3113,12 @@ def image_a(ctx: Contexte, scenes: list, positions: list, t: float, flou: bool =
             nom = scenes[courante].get("transition") or "balayage"
             image = transition_floue(ctx, avant, image, p, nom) if flou else TRANSITIONS.get(nom, transition_balayage)(ctx, avant, image, p)
     sur_accent = (scenes[courante]["type"] == "chiffre" and (t - debut) > DUREE_TRANSITION) or (scenes[courante]["type"] == "mots" and _phrase_mots(scenes[courante], t - debut)[3])
-    habillage(ctx, image, t / max(0.1, positions[-1][1]), courante + 1, n, sur_accent)
+    keynote = ctx.direction == "keynote" and _keynote().gere(scenes[courante]["type"])       # plans pleins, sans marque en haut ni grain
+    if not keynote:
+        habillage(ctx, image, t / max(0.1, positions[-1][1]), courante + 1, n, sur_accent)
     if ctx.sous_titres:
         dessiner_sous_titres(ctx, image, t)
-    return grain(ctx, image, t, scenes[courante]["type"])
+    return image if keynote else grain(ctx, image, t, scenes[courante]["type"])
 
 
 _GRAINS = {}                    # (largeur, hauteur) -> quelques trames de grain, partagees par tous les rendus
@@ -3207,7 +3230,7 @@ def _rendre(scenes: list, ctx: Contexte, positions: list, voix: list, sortie: st
     facteur_musique, facteur_bruitages = volumes_mixage(mixage)
     if facteur_musique <= 0:
         musique = None
-    evenements = evenements_sons(scenes) if facteur_bruitages > 0 else []
+    evenements = (_keynote().evenements(scenes, positions) if ctx.direction == "keynote" else evenements_sons(scenes)) if facteur_bruitages > 0 else []
     commande = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{ctx.l}x{ctx.h}", "-r", str(FPS), "-i", "-"]
     fichiers = sorted({sons.chemin_son(nom) for _, nom in evenements})
     for fichier in fichiers:
