@@ -154,6 +154,7 @@ from . import (
     stories,
     publications_serie,
     tableau_bord,
+    calendrier_publications,
     mois_google,
     compression_routes,
     audit_fiche,
@@ -8994,6 +8995,7 @@ async def lire_pubs_suivi(request: Request, db: Session = Depends(obtenir_sessio
 
 # Chat en direct du site jonathanhauet.com : bulle sur le site, alerte ntfy, reponses depuis /chat (voir chat_site.py)
 app.include_router(chat_site.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
+app.include_router(calendrier_publications.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 # Propositions aux clients : page a lien secret /proposition/<slug>, remarques par partie, alerte ntfy, reponses depuis /propositions (voir propositions.py)
 app.include_router(propositions.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 # --- Outils PDF (voir pdf_outils.py et pdf_routes.py) ----------------------------------------------------------------------------------------------

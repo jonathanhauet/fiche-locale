@@ -1,0 +1,288 @@
+{% extends "base.html" %}
+{% block titre %}Calendrier des publications — Fiche Locale{% endblock %}
+{% block contenu %}
+<h1>Calendrier des publications</h1>
+<p class="texte-discret">Cliquez sur une publication pour la voir ou changer sa date. À la souris, vous pouvez aussi la glisser sur un autre jour (l'heure ne change pas). Rien n'est publié depuis cette page.</p>
+
+<div class="cal-barre">
+  <div class="cal-mois">
+    <button type="button" class="bouton-secondaire" id="cal-avant" aria-label="Mois précédent">‹</button>
+    <strong id="cal-titre"></strong>
+    <button type="button" class="bouton-secondaire" id="cal-apres" aria-label="Mois suivant">›</button>
+    <button type="button" class="bouton-secondaire" id="cal-aujourdhui">Aujourd'hui</button>
+  </div>
+  <div class="cal-filtres">
+    <select id="cal-qui" aria-label="Client">
+      <option value="">Tous les clients</option>
+      {% if groupes %}<optgroup label="Groupes">{% for g in groupes %}<option value="g:{{ g.id }}">{{ g.nom }}</option>{% endfor %}</optgroup>{% endif %}
+      <optgroup label="Clients">{% for c in clients %}<option value="c:{{ c.id }}">{{ c.nom }}</option>{% endfor %}</optgroup>
+    </select>
+    <select id="cal-reseau" aria-label="Réseau">
+      <option value="">Tous les réseaux</option>
+      <option value="google">Google</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option>
+      <option value="linkedin">Profil LinkedIn</option><option value="linkedin_page">Page LinkedIn</option><option value="story">Stories Instagram</option>
+    </select>
+  </div>
+</div>
+
+<div class="cal-legende">
+  <span><i class="cal-pastille etat-programmee"></i>Programmée</span><span><i class="cal-pastille etat-brouillon"></i>À relire</span>
+  <span><i class="cal-pastille etat-pause"></i>En pause</span><span><i class="cal-pastille etat-echec"></i>Échec</span>
+  <span><i class="cal-pastille etat-publiee"></i>Publiée</span>
+</div>
+
+<p id="cal-message" role="status" aria-live="polite" class="texte-discret"></p>
+<div class="cal-semaine-tete" aria-hidden="true"><span>Lundi</span><span>Mardi</span><span>Mercredi</span><span>Jeudi</span><span>Vendredi</span><span>Samedi</span><span>Dimanche</span></div>
+<div id="cal-grille" class="cal-grille"></div>
+
+<div id="cal-annonce" class="cal-annonce" hidden role="status">
+  <span id="cal-annonce-texte"></span>
+  <button type="button" id="cal-annuler" class="bouton-secondaire" hidden>Annuler</button>
+</div>
+
+<dialog id="cal-detail" class="cal-detail">
+  <div class="cal-detail-tete">
+    <div><h2 id="cal-detail-titre"></h2><p id="cal-detail-sous" class="texte-discret"></p></div>
+    <button type="button" class="bouton-secondaire" id="cal-fermer" aria-label="Fermer">✕</button>
+  </div>
+  <div id="cal-detail-corps"></div>
+  <div id="cal-detail-date" class="cal-detail-date">
+    <label>Date <input type="date" id="cal-date"></label>
+    <label>Heure <input type="time" id="cal-heure"></label>
+    <button type="button" class="bouton" id="cal-changer">Changer la date</button>
+  </div>
+</dialog>
+
+<style>
+  .cal-barre { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .cal-mois, .cal-filtres { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .cal-mois strong { min-width: 160px; text-align: center; font-size: 1.1rem; }
+  .cal-barre button, .cal-barre select { width: auto; margin: 0; }
+  .cal-barre select { max-width: 260px; }
+  .cal-legende { display: flex; flex-wrap: wrap; gap: 14px; font-size: .85rem; color: var(--texte-discret); margin-bottom: 6px; }
+  .cal-pastille { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; background: var(--trait); }
+  .cal-semaine-tete, .cal-grille { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .cal-semaine-tete span { font-size: .8rem; color: var(--texte-discret); padding: 4px 6px; }
+  .cal-jour { background: var(--carte); border: 1px solid var(--carte-bordure); border-radius: var(--rayon-petit); min-height: 110px; padding: 4px; color: var(--texte); }
+  .cal-jour.hors-mois { opacity: .55; }
+  .cal-jour.aujourdhui { border: 2px solid var(--accent); }
+  .cal-jour.survole { background: var(--accent-clair); border-color: var(--accent); }
+  .cal-numero { font-size: .8rem; color: var(--texte-discret); margin: 0 2px 4px; }
+  .cal-numero .cal-long { display: none; }
+  .cal-carte { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 4px 6px; border: 1px solid var(--carte-bordure); border-left: 4px solid var(--trait);
+               border-radius: 6px; background: var(--fond); color: var(--texte); font: inherit; font-size: .78rem; line-height: 1.25; cursor: pointer; }
+  .cal-carte:hover { border-color: var(--accent); background: var(--fond); color: var(--texte); }
+  .cal-carte[draggable="true"] { cursor: grab; }
+  .cal-carte .cal-ligne { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+  .cal-carte .cal-nom { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .cal-carte .cal-etat { font-size: .72rem; color: var(--texte-discret); }
+  .etat-programmee { --trait: var(--accent); }
+  .etat-brouillon { --trait: #d98e00; }
+  .etat-pause { --trait: #8b93a1; }
+  .etat-echec { --trait: var(--danger); }
+  .etat-publiee, .etat-en_cours { --trait: var(--succes); }
+  .cal-reseau-badge { display: inline-block; padding: 0 4px; border-radius: 4px; font-size: .68rem; font-weight: 700; color: #fff; }
+  .r-google { background: #1a66c9; } .r-facebook { background: #1466d8; } .r-instagram { background: #b02a75; }
+  .r-linkedin { background: #0a66c2; } .r-linkedin_page { background: #063f7a; } .r-story { background: #6d33c9; }
+  .cal-plus { width: 100%; margin: 0; padding: 2px; font-size: .75rem; background: transparent; color: var(--accent); border: 0; cursor: pointer; }
+  .cal-plus:hover { background: var(--accent-clair); color: var(--accent); }
+  .cal-annonce { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; display: flex; gap: 12px; align-items: center;
+                 background: var(--carte); color: var(--texte); border: 1px solid var(--carte-bordure); box-shadow: 0 6px 24px rgba(0,0,0,.25); border-radius: var(--rayon); padding: 10px 14px; max-width: 92vw; }
+  .cal-annonce[hidden] { display: none; }
+  .cal-annonce button { width: auto; margin: 0; }
+  .cal-detail { width: min(620px, 94vw); max-height: 88vh; overflow: auto; border: 1px solid var(--carte-bordure); border-radius: var(--rayon); background: var(--carte); color: var(--texte); padding: 16px; }
+  .cal-detail::backdrop { background: rgba(10, 12, 18, .55); }
+  .cal-detail-tete { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+  .cal-detail-tete button { width: auto; margin: 0; }
+  .cal-detail h2 { margin: 0; font-size: 1.1rem; }
+  .cal-bloc { border-top: 1px solid var(--carte-bordure); padding: 10px 0; }
+  .cal-bloc p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 170px; overflow: auto; margin: 6px 0; }
+  .cal-bloc img { max-width: 160px; max-height: 160px; border-radius: 8px; display: block; }
+  .cal-detail-date { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; border-top: 1px solid var(--carte-bordure); padding-top: 12px; }
+  .cal-detail-date[hidden] { display: none; }
+  .cal-detail-date input, .cal-detail-date button { width: auto; margin: 0; }
+  @media (max-width: 800px) {
+    .cal-semaine-tete { display: none; }
+    .cal-grille { grid-template-columns: 1fr; }
+    .cal-jour { min-height: 0; }
+    .cal-jour.vide, .cal-jour.hors-mois { display: none; }
+    .cal-numero .cal-long { display: inline; }
+    .cal-numero .cal-court { display: none; }
+    .cal-carte { font-size: .9rem; padding: 8px; }
+  }
+</style>
+
+<script>
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    const BADGES = { google: ["G", "Google"], facebook: ["f", "Facebook"], instagram: ["IG", "Instagram"], linkedin: ["in", "Profil LinkedIn"],
+                     linkedin_page: ["in page", "Page LinkedIn"], story: ["Story", "Story Instagram"] };
+    const ETATS = { programmee: "Programmée", brouillon: "À relire", pause: "En pause", echec: "Échec", publiee: "Publiée", en_cours: "En cours d'envoi" };
+    const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+    const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+    const MAX_PAR_JOUR = 4;
+    const deux = (n) => String(n).padStart(2, "0");
+    const iso = (d) => d.getFullYear() + "-" + deux(d.getMonth() + 1) + "-" + deux(d.getDate());
+    const enDate = (s) => { const [a, m, j] = s.split("-").map(Number); return new Date(a, m - 1, j); };
+    const enClair = (s) => { const d = enDate(s); return JOURS[d.getDay()] + " " + (d.getDate() === 1 ? "1er" : d.getDate()) + " " + MOIS[d.getMonth()]; };
+
+    const adresse = new URLSearchParams(window.location.search);
+    let mois = /^\d{4}-\d{2}$/.test(adresse.get("mois") || "") ? enDate(adresse.get("mois") + "-01") : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    $("cal-qui").value = adresse.get("qui") || "";
+    $("cal-reseau").value = adresse.get("reseau") || "";
+    let cartes = [], aujourdhui = iso(new Date()), glissee = null, ouverte = null, avant = null, demande = 0;
+    const deplies = new Set();
+
+    function el(balise, classe, texte) { const e = document.createElement(balise); if (classe) e.className = classe; if (texte !== undefined) e.textContent = texte; return e; }
+
+    function badge(reseau) { const b = el("span", "cal-reseau-badge r-" + reseau, BADGES[reseau][0]); b.title = BADGES[reseau][1]; return b; }
+
+    function bornes() {
+      const premier = new Date(mois.getFullYear(), mois.getMonth(), 1), dernier = new Date(mois.getFullYear(), mois.getMonth() + 1, 0);
+      const debut = new Date(premier); debut.setDate(1 - ((premier.getDay() + 6) % 7));
+      const fin = new Date(dernier); fin.setDate(dernier.getDate() + (7 - dernier.getDay()) % 7);
+      return [debut, fin];
+    }
+
+    async function charger() {
+      const [debut, fin] = bornes(), numero = ++demande;
+      $("cal-titre").textContent = MOIS[mois.getMonth()][0].toUpperCase() + MOIS[mois.getMonth()].slice(1) + " " + mois.getFullYear();
+      const params = new URLSearchParams({ mois: iso(mois).slice(0, 7), qui: $("cal-qui").value, reseau: $("cal-reseau").value });
+      window.history.replaceState(null, "", "?" + params.toString());
+      $("cal-message").textContent = "Chargement…";
+      let donnees;
+      try {
+        const reponse = await fetch("/calendrier/donnees?debut=" + iso(debut) + "&fin=" + iso(fin) + "&qui=" + encodeURIComponent($("cal-qui").value) + "&reseau=" + $("cal-reseau").value);
+        donnees = await reponse.json();
+        if (!reponse.ok) throw new Error(donnees.erreur || "Lecture impossible.");
+      } catch (e) { if (numero === demande) $("cal-message").textContent = e.message || "Lecture impossible."; return; }
+      if (numero !== demande) return;
+      cartes = donnees.cartes; aujourdhui = donnees.aujourd_hui;
+      $("cal-message").textContent = cartes.length ? "" : "Aucune publication sur cette période.";
+      dessiner();
+    }
+
+    function carte(c) {
+      const b = el("button", "cal-carte etat-" + c.etat);
+      b.type = "button";
+      const ligne = el("span", "cal-ligne");
+      ligne.appendChild(el("strong", "", c.heure));
+      c.reseaux.forEach((r) => ligne.appendChild(badge(r)));
+      if (c.etat !== "programmee") ligne.appendChild(el("span", "cal-etat", ETATS[c.etat]));
+      b.appendChild(ligne);
+      b.appendChild(el("span", "cal-nom", c.titre));
+      b.title = c.titre + " · " + ETATS[c.etat] + (c.details[0] && c.details[0].texte ? "\n" + c.details[0].texte.slice(0, 200) : "");
+      b.addEventListener("click", () => ouvrir(c));
+      if (c.deplacable && c.etat !== "echec") {
+        b.draggable = true;
+        b.addEventListener("dragstart", (ev) => { glissee = c; ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", c.cle); });
+        b.addEventListener("dragend", () => { glissee = null; });
+      }
+      return b;
+    }
+
+    function dessiner() {
+      const [debut, fin] = bornes(), grille = $("cal-grille");
+      grille.textContent = "";
+      for (const d = new Date(debut); d <= fin; d.setDate(d.getDate() + 1)) {
+        const jour = iso(d), duJour = cartes.filter((c) => c.date === jour);
+        const case_ = el("div", "cal-jour" + (d.getMonth() !== mois.getMonth() ? " hors-mois" : "") + (jour === aujourdhui ? " aujourdhui" : "") + (duJour.length ? "" : " vide"));
+        case_.dataset.jour = jour;
+        const numero = el("p", "cal-numero");
+        numero.appendChild(el("span", "cal-court", String(d.getDate())));
+        numero.appendChild(el("span", "cal-long", enClair(jour)));
+        case_.appendChild(numero);
+        const visibles = deplies.has(jour) || duJour.length <= MAX_PAR_JOUR + 1 ? duJour : duJour.slice(0, MAX_PAR_JOUR);
+        visibles.forEach((c) => case_.appendChild(carte(c)));
+        if (duJour.length > MAX_PAR_JOUR + 1) {
+          const plus = el("button", "cal-plus", deplies.has(jour) ? "Réduire" : "+ " + (duJour.length - MAX_PAR_JOUR) + " autres");
+          plus.type = "button";
+          plus.addEventListener("click", () => { deplies.has(jour) ? deplies.delete(jour) : deplies.add(jour); dessiner(); });
+          case_.appendChild(plus);
+        }
+        case_.addEventListener("dragover", (ev) => { if (glissee) { ev.preventDefault(); case_.classList.add("survole"); } });
+        case_.addEventListener("dragleave", () => case_.classList.remove("survole"));
+        case_.addEventListener("drop", (ev) => {
+          ev.preventDefault(); case_.classList.remove("survole");
+          const c = glissee; glissee = null;
+          if (c && c.date !== jour) deplacer(c, jour, "");
+        });
+        grille.appendChild(case_);
+      }
+    }
+
+    function annoncer(texte, annulable) {
+      $("cal-annonce-texte").textContent = texte;
+      $("cal-annuler").hidden = !annulable;
+      $("cal-annonce").hidden = false;
+      clearTimeout(annoncer.fin);
+      annoncer.fin = setTimeout(() => { $("cal-annonce").hidden = true; }, annulable ? 12000 : 6000);
+    }
+
+    async function envoyer(elements) {
+      const reponse = await fetch("/calendrier/deplacer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ elements: elements }) });
+      const donnees = await reponse.json().catch(() => ({}));
+      if (!reponse.ok) throw new Error(donnees.erreur || "Changement impossible.");
+      return donnees;
+    }
+
+    async function deplacer(c, jour, heure) {
+      if (c.etat === "echec" && !window.confirm("Cette publication a échoué. Changer sa date la reprogramme : elle repartira le " + enClair(jour) + ". Continuer ?")) return false;
+      else if (c.fiches > 1 && !window.confirm("Déplacer les " + c.elements.length + " publications (" + c.titre + ") au " + enClair(jour) + " ?")) return false;
+      // chaque publication garde son heure, sauf si une heure est choisie dans la fiche
+      const elements = c.elements.map((e) => ({ type: e.type, id: e.id, quand: jour + "T" + (heure || e.quand.slice(11)) }));
+      try {
+        const resultat = await envoyer(elements);
+        avant = resultat.avant;
+        annoncer(c.titre + " : déplacé au " + enClair(jour) + (heure ? " à " + heure : "") + ".", avant.length > 0);
+        await charger();
+        return true;
+      } catch (e) { annoncer(e.message, false); await charger(); return false; }
+    }
+
+    function ouvrir(c) {
+      ouverte = c;
+      $("cal-detail-titre").textContent = c.titre;
+      $("cal-detail-sous").textContent = enClair(c.date) + " à " + c.heure + " · " + ETATS[c.etat] + (c.elements.length > 1 ? " · " + c.elements.length + " publications" : "");
+      const corps = $("cal-detail-corps");
+      corps.textContent = "";
+      c.details.forEach((d) => {
+        const bloc = el("div", "cal-bloc");
+        bloc.appendChild(badge(d.reseau));
+        bloc.appendChild(el("strong", "cal-nom-reseau", " " + BADGES[d.reseau][1]));
+        bloc.appendChild(el("p", "", d.texte || "(sans texte)"));
+        if (d.image) { const img = el("img"); img.src = d.image; img.alt = ""; img.loading = "lazy"; bloc.appendChild(img); }
+        if (d.video) bloc.appendChild(el("span", "texte-discret", "Avec une vidéo. "));
+        if (d.lien) { const a = el("a", "", c.etat === "publiee" ? "Voir" : "Ouvrir pour modifier"); a.href = d.lien; bloc.appendChild(a); }
+        corps.appendChild(bloc);
+      });
+      if (c.fiches > 1 && c.lien) { const a = el("a", "", "Voir tout l'envoi"); a.href = c.lien; corps.appendChild(a); }
+      $("cal-detail-date").hidden = !c.deplacable;
+      $("cal-date").value = c.date; $("cal-date").min = aujourdhui; $("cal-heure").value = c.heure;
+      $("cal-changer").textContent = c.etat === "echec" ? "Reprogrammer (elle repartira)" : "Changer la date";
+      $("cal-detail").showModal();
+    }
+
+    $("cal-changer").addEventListener("click", async () => {
+      const c = ouverte, jour = $("cal-date").value, heure = $("cal-heure").value;
+      if (!c || !jour || !heure) return;
+      if (jour === c.date && heure === c.heure && c.etat !== "echec") { $("cal-detail").close(); return; }
+      $("cal-detail").close();
+      await deplacer(c, jour, heure === c.heure ? "" : heure);
+    });
+    $("cal-annuler").addEventListener("click", async () => {
+      if (!avant || !avant.length) return;
+      const retour = avant; avant = null;
+      try { await envoyer(retour); annoncer("Changement annulé.", false); } catch (e) { annoncer(e.message, false); }
+      await charger();
+    });
+    $("cal-fermer").addEventListener("click", () => $("cal-detail").close());
+    $("cal-avant").addEventListener("click", () => { mois = new Date(mois.getFullYear(), mois.getMonth() - 1, 1); deplies.clear(); charger(); });
+    $("cal-apres").addEventListener("click", () => { mois = new Date(mois.getFullYear(), mois.getMonth() + 1, 1); deplies.clear(); charger(); });
+    $("cal-aujourdhui").addEventListener("click", () => { mois = new Date(new Date().getFullYear(), new Date().getMonth(), 1); deplies.clear(); charger(); });
+    $("cal-qui").addEventListener("change", charger);
+    $("cal-reseau").addEventListener("change", charger);
+    charger();
+  })();
+</script>
+{% endblock %}
