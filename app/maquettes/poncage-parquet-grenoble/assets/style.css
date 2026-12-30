@@ -177,6 +177,7 @@ section{padding:clamp(64px,9vw,110px) 0}
 .cas .photos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cas .photos img{border-radius:16px;width:100%;height:100%;object-fit:cover;aspect-ratio:3/4}
 .cas .photos a{display:block}
+@media (min-width:861px){.cas.inverse .photos{order:-1}}
 .cas .photos a:first-child{grid-row:span 2;position:relative}
 .cas .photos a:first-child img{position:absolute;inset:0;aspect-ratio:auto}
 
