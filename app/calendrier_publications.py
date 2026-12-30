@@ -10,13 +10,15 @@ from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session, defer
 
-from . import linkedin_pages, meta_publish, models, publications_serie as serie, stories
+from . import fetes, linkedin_pages, meta_publish, models, planning_client, publications_serie as serie, stories
 from .database import obtenir_session
 
 JOURS_MAX = 62                  # une vue couvre au plus 6 semaines
 MAX_DEPLACEMENTS = 2000
 LOT_GROUPE = 4                  # a partir de 4 fiches, un envoi « Posts en masse » fait une seule carte
 
+JOURS_A_VENIR = 14              # mois en cours : « rien de prevu » regarde les 14 prochains jours
+JOURS_ACTIF = 60                # un client est suivi ici s'il a eu une publication depuis 60 jours (ou en a une a venir)
 PROGRAMMEE, BROUILLON, PAUSE, ECHEC, PUBLIEE, EN_COURS = "programmee", "brouillon", "pause", "echec", "publiee", "en_cours"
 ETATS_FILE = {"EN_ATTENTE": PROGRAMMEE, "EN_PAUSE": PAUSE, "ECHEC": ECHEC, "PUBLIE": PUBLIEE}
 ETATS_STORY = {stories.BROUILLON: BROUILLON, stories.PROGRAMMEE: PROGRAMMEE, stories.EN_PAUSE: PAUSE, stories.EN_COURS: EN_COURS,
@@ -71,11 +73,12 @@ def lire(db: Session, debut: date, fin: date) -> list:
     depart, limite = datetime.combine(debut, datetime.min.time()), datetime.combine(fin + timedelta(days=1), datetime.min.time())
     entrees = []
 
-    def ajouter(type_, identifiant, client_id, quand, etat, reseau, texte, image="", lien="", video=False, lot="", nom=""):
+    def ajouter(type_, identifiant, client_id, quand, etat, reseau, texte, image="", lien="", video=False, lot="", nom="", texte_client=None):
         if not etat:
             return
+        marque = planning_client.empreinte(type_, identifiant, quand.strftime("%Y-%m-%d %H:%M"), texte if texte_client is None else texte_client)
         entrees.append({"type": type_, "id": identifiant, "client_id": client_id, "nom": nom or (clients[client_id].nom if client_id in clients else "Sans client"),
-                        "quand": quand, "etat": etat, "reseau": reseau, "texte": (texte or "").strip(), "image": image or "", "lien": lien, "video": video, "lot": lot})
+                        "quand": quand, "etat": etat, "reseau": reseau, "texte": (texte or "").strip(), "image": image or "", "lien": lien, "video": video, "lot": lot, "empreinte": marque})
 
     for p in db.query(models.Post).filter(models.Post.date_prevue >= debut, models.Post.date_prevue <= fin).all():
         ajouter("google", p.id, p.client_id, _moment_google(p), etat_google(p.statut), "google", p.texte, p.image_url, f"/posts/{p.id}", lot=p.lot_id or "")
@@ -110,7 +113,8 @@ def lire(db: Session, debut: date, fin: date) -> list:
         ajouter("linkedin", p.id, client_id, p.publier_le, etat, "linkedin_page" if linkedin_pages.est_page(p.compte) else "linkedin", p.texte, "", lien, nom=nom)
 
     for s in db.query(stories.Story).filter(stories.Story.publier_le >= depart, stories.Story.publier_le < limite).all():
-        ajouter("story", s.id, s.client_id, s.publier_le, ETATS_STORY.get(s.etat, ""), "story", s.titre or s.texte, s.image_url, f"/studio-stories/{s.client_id}")
+        ajouter("story", s.id, s.client_id, s.publier_le, ETATS_STORY.get(s.etat, ""), "story", s.titre or s.texte, s.image_url, f"/studio-stories/{s.client_id}",
+                texte_client=" ".join(x for x in (s.titre, s.texte) if x))
 
     for pub in db.query(serie.PublicationSerie).filter(serie.PublicationSerie.etat == serie.BROUILLON, serie.PublicationSerie.publier_le >= depart,
                                                        serie.PublicationSerie.publier_le < limite).all():
@@ -140,6 +144,7 @@ def cartes(db: Session, debut: date, fin: date, qui: str = "", reseau: str = "")
         if x["lot"] and x["client_id"] not in isoles:
             lots.setdefault((x["lot"], x["quand"].date(), x["etat"]), set()).add(x["client_id"])
 
+    validees = planning_client.validees(db)
     groupes = {}
     for x in entrees:
         jour = x["quand"].date()
@@ -184,9 +189,72 @@ def cartes(db: Session, debut: date, fin: date, qui: str = "", reseau: str = "")
             "cle": "|".join(str(c) for c in cle), "date": premiere["quand"].strftime("%Y-%m-%d"), "heure": premiere["quand"].strftime("%H:%M"),
             "titre": titre, "fiches": len(fiches), "reseaux": reseaux, "etat": premiere["etat"], "lien": lien, "deplacable": deplacable,
             "elements": elements, "details": details,
+            "valide": premiere["etat"] in (PROGRAMMEE, PUBLIEE) and all(x["empreinte"] in validees.get(x["client_id"], ()) for x in lignes),
         })
     resultat.sort(key=lambda c: (c["date"], c["heure"], c["titre"].lower()))
     return resultat
+
+
+def _clients_avec_publication(db: Session, debut: datetime, fin: datetime, comptes: dict, etats_google: tuple, etats_file: tuple, etats_story: tuple) -> set:
+    """Clients ayant au moins une publication dans ces etats entre les deux moments."""
+    trouves = set()
+    statut = models.Post.statut.in_(etats_google) | models.Post.statut.like("PUBLIE\\_%", escape="\\")
+    trouves.update(i for (i,) in db.query(models.Post.client_id).filter(statut, models.Post.statut != "PUBLIE_REJECTED", models.Post.date_prevue >= debut.date(),
+                                                                        models.Post.date_prevue <= fin.date()).distinct())
+    for reseau in ("facebook", "instagram", "linkedin"):
+        modele = FILES[reseau]
+        colonne = modele.compte_linkedin_id if reseau == "linkedin" else modele.client_id
+        for (i,) in db.query(colonne).filter(modele.etat.in_(etats_file), modele.publier_le >= debut, modele.publier_le <= fin).distinct():
+            trouves.update(comptes.get(i, ()) if reseau == "linkedin" else (i,))
+    trouves.update(i for (i,) in db.query(stories.Story.client_id).filter(stories.Story.etat.in_(etats_story), stories.Story.publier_le >= debut,
+                                                                          stories.Story.publier_le <= fin).distinct())
+    trouves.update(i for (i,) in db.query(serie.PublicationSerie.client_id).filter(
+        serie.PublicationSerie.etat == serie.BROUILLON, serie.PublicationSerie.publier_le >= debut, serie.PublicationSerie.publier_le <= fin).distinct())
+    return trouves
+
+
+def sans_rien(db: Session, mois: str, maintenant: datetime) -> dict:
+    """
+    Clients suivis (hors agences des groupes) qui n'ont rien de prevu : sur les 14 prochains jours pour le mois en cours, sur tout le mois
+    pour un mois a venir. Rien pour un mois passe. {"libelle": "...", "clients": [{id, nom}]}.
+    """
+    try:
+        premier = datetime.strptime(mois, "%Y-%m")
+    except ValueError:
+        return {"libelle": "", "clients": []}
+    suivant = datetime(premier.year + premier.month // 12, premier.month % 12 + 1, 1)
+    if suivant <= maintenant:
+        return {"libelle": "", "clients": []}
+    if premier <= maintenant:
+        debut, fin, libelle = maintenant, maintenant + timedelta(days=JOURS_A_VENIR), f"dans les {JOURS_A_VENIR} prochains jours"
+    else:
+        debut, fin = premier, suivant - timedelta(seconds=1)
+        libelle = "en " + planning_client.nom_mois(mois)
+    clients = db.query(models.Client).all()
+    comptes = {}
+    for c in clients:
+        for compte in linkedin_pages.comptes_du_client(c):
+            comptes.setdefault(compte, []).append(c.id)
+    isoles = {c.id for e in db.query(models.Etiquette).filter(models.Etiquette.isolee == True).all() for c in e.clients}          # noqa: E712
+    suivis = _clients_avec_publication(db, maintenant - timedelta(days=JOURS_ACTIF), maintenant + timedelta(days=200), comptes,
+                                       ("A_PUBLIER", "BROUILLON", "EN_PAUSE"), ("EN_ATTENTE", "EN_PAUSE", "PUBLIE"),
+                                       (stories.PROGRAMMEE, stories.BROUILLON, stories.EN_PAUSE, stories.PUBLIEE))
+    prevus = _clients_avec_publication(db, debut, fin, comptes, ("A_PUBLIER", "BROUILLON"), ("EN_ATTENTE", "PUBLIE"),
+                                       (stories.PROGRAMMEE, stories.BROUILLON, stories.PUBLIEE))
+    manquants = sorted((c for c in clients if c.id in suivis - prevus - isoles), key=lambda c: c.nom.lower())
+    return {"libelle": libelle, "clients": [{"id": c.id, "nom": c.nom} for c in manquants]}
+
+
+def planning_du_client(db: Session, client_id: int, mois: str) -> dict:
+    """Ce que le client a valide (ou pas) pour ce mois : {nom, programmees, valide_le, changees}."""
+    try:
+        premier = datetime.strptime(mois, "%Y-%m").date()
+    except ValueError:
+        return {}
+    fin = date(premier.year + premier.month // 12, premier.month % 12 + 1, 1) - timedelta(days=1)
+    empreintes = [x["empreinte"] for x in lire(db, premier, fin) if x["client_id"] == client_id and x["etat"] == PROGRAMMEE]
+    return {"de": planning_client.de_mois(mois), "programmees": len(empreintes),
+            **planning_client.etat(planning_client.dernieres(db, client_id).get(mois), empreintes)}
 
 
 def deplacer(db: Session, elements: list, maintenant: datetime = None) -> dict:
@@ -255,7 +323,7 @@ def deplacer(db: Session, elements: list, maintenant: datetime = None) -> dict:
     return {"ok": True, "n": len(avant), "relancees": relancees, "avant": [] if relancees else avant}
 
 
-def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte) -> APIRouter:
+def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte, lien_page_client) -> APIRouter:
     routeur = APIRouter(prefix="/calendrier")
 
     @routeur.get("", response_class=HTMLResponse)
@@ -266,10 +334,12 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte) ->
         groupes = db.query(models.Etiquette).filter(models.Etiquette.isolee == True).order_by(models.Etiquette.nom).all()          # noqa: E712
         isoles = {c.id for e in groupes for c in e.clients}
         clients = [c for c in db.query(models.Client).order_by(models.Client.nom).all() if c.id not in isoles]
-        return templates.TemplateResponse(request, "calendrier.html", {"page_actuelle": "calendrier", "clients": clients, "groupes": groupes})
+        reseaux = {c.id: [r for r in serie.RESEAUX if serie.pret(c, r)] for c in clients}
+        return templates.TemplateResponse(request, "calendrier.html", {"page_actuelle": "calendrier", "clients": clients, "groupes": groupes,
+                                                                    "reseaux_prets": reseaux})
 
     @routeur.get("/donnees")
-    def donnees(request: Request, debut: str = "", fin: str = "", qui: str = "", reseau: str = "", db: Session = Depends(obtenir_session)):
+    def donnees(request: Request, debut: str = "", fin: str = "", qui: str = "", reseau: str = "", mois: str = "", db: Session = Depends(obtenir_session)):
         if not utilisateur_connecte(request):
             return JSONResponse({"erreur": "Session expirée : recharge la page."}, status_code=401)
         try:
@@ -279,7 +349,13 @@ def creer_routeur(templates, utilisateur_connecte, rediriger_si_non_connecte) ->
         if not 0 <= (f - d).days <= JOURS_MAX:
             return JSONResponse({"erreur": "Période trop longue."}, status_code=400)
         maintenant = stories.maintenant_local()
-        return {"cartes": cartes(db, d, f, qui, reseau), "aujourd_hui": maintenant.strftime("%Y-%m-%d")}
+        client = db.get(models.Client, int(qui[2:])) if qui.startswith("c:") and qui[2:].isdigit() else None
+        planning = None
+        if client is not None and mois:
+            lien = lien_page_client(request, client)
+            planning = {"lien": f"{lien}#canal-planning" if lien else "", "fiche": f"/clients/{client.id}#page-client", **planning_du_client(db, client.id, mois)}
+        return {"cartes": cartes(db, d, f, qui, reseau), "aujourd_hui": maintenant.strftime("%Y-%m-%d"), "fetes": fetes.entre(d, f),
+                "sans_rien": sans_rien(db, mois, maintenant) if not qui else {"libelle": "", "clients": []}, "planning": planning}
 
     @routeur.post("/deplacer")
     def changer(request: Request, corps: dict = Body(...), db: Session = Depends(obtenir_session)):

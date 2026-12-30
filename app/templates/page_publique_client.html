@@ -250,6 +250,20 @@
   .story-pause { margin: 0 0 0.4rem; padding: 0.35rem 0.55rem; border-radius: 8px; background: #fff3cd; color: #5c4300; font-size: 0.82rem; line-height: 1.4; }
   .annonce-stories { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; margin: 0 0 1.2rem; padding: 0.8rem 1rem; border: 1px solid var(--accent, #4f46e5); border-radius: var(--rayon); background: var(--carte); color: inherit; text-decoration: none; font-weight: 600; }
   @media (max-width: 460px) { .grille-stories { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; } .story-client { padding: 0.4rem; } }
+  .planning-mois { margin: 1.2rem 0 1.6rem; }
+  .planning-titre { font-size: 1.05rem; margin: 0 0 0.6rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
+  .planning-titre span { font-size: 0.85rem; font-weight: 500; }
+  .planning-grille { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+  .planning-tete { text-align: center; font-size: 0.72rem; font-weight: 700; color: var(--texte-discret); }
+  .planning-case { min-height: 3.6rem; padding: 0.2rem; border: 1px solid var(--carte-bordure); border-radius: 8px; background: var(--carte); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .planning-hors { border-color: transparent; background: transparent; }
+  .planning-jour { align-self: flex-start; font-size: 0.7rem; color: var(--texte-discret); }
+  .planning-pub { display: inline-flex; align-items: center; gap: 0.2rem; text-decoration: none; color: inherit; font-size: 0.72rem; }
+  .planning-pub .badge-reseau { width: 1.5rem; height: 1.5rem; font-size: 0.6rem; }
+  .planning-pause { opacity: 0.45; }
+  .planning-valide { color: #1f9d55; font-weight: 700; margin: 0.7rem 0 0.3rem; }
+  .valider-planning { margin-top: 0.8rem; }
+  @media (max-width: 560px) { .planning-heure { display: none; } }
 </style>
 {% endblock %}
 {% block corps %}
@@ -326,8 +340,8 @@
 
   <nav class="onglets" role="tablist" aria-label="Vos canaux">
     {% for o in onglets %}
-    <button type="button" class="onglet {{ '' if o.actif else 'onglet-inactif' }}" role="tab" data-onglet="{{ o.code }}" aria-selected="{{ 'true' if loop.first else 'false' }}" title="{{ o.nom }}{% if o.code not in ('tout', 'methode', 'bilans', 'stories') %} : {{ ('option activée' if o.code == 'geo' else 'géré avec Jonathan') if o.actif else ('option non activée' if o.code == 'geo' else 'pas encore connecté') }}{% endif %}">
-      {% if o.code == "stories" %}<span aria-hidden="true">📱</span>{% elif o.code == "methode" %}<span aria-hidden="true">💬</span>{% elif o.code == "bilans" %}<span aria-hidden="true">📊</span>{% elif o.lettre %}<span class="badge-reseau badge-reseau-{{ o.code }} {{ '' if o.actif else 'badge-reseau-inactif' }}">{{ o.lettre }}</span>{% endif %}
+    <button type="button" class="onglet {{ '' if o.actif else 'onglet-inactif' }}" role="tab" data-onglet="{{ o.code }}" aria-selected="{{ 'true' if loop.first else 'false' }}" title="{{ o.nom }}{% if o.code not in ('tout', 'methode', 'bilans', 'stories', 'planning') %} : {{ ('option activée' if o.code == 'geo' else 'géré avec Jonathan') if o.actif else ('option non activée' if o.code == 'geo' else 'pas encore connecté') }}{% endif %}">
+      {% if o.code == "planning" %}<span aria-hidden="true">📅</span>{% elif o.code == "stories" %}<span aria-hidden="true">📱</span>{% elif o.code == "methode" %}<span aria-hidden="true">💬</span>{% elif o.code == "bilans" %}<span aria-hidden="true">📊</span>{% elif o.lettre %}<span class="badge-reseau badge-reseau-{{ o.code }} {{ '' if o.actif else 'badge-reseau-inactif' }}">{{ o.lettre }}</span>{% endif %}
       <span class="onglet-nom">{{ o.nom }}</span>{% if o.nb %}<span class="onglet-nb">{{ o.nb }}</span>{% endif %}
     </button>
     {% endfor %}
@@ -438,6 +452,11 @@
     <a class="annonce-stories" href="#canal-stories"><span>📱 {{ stories|length }} stor{{ "ies Instagram arrivent" if stories|length > 1 else "y Instagram arrive" }}</span><span>Les voir ›</span></a>
     {% endif %}
 
+    {% set a_valider = plannings|selectattr("a_valider")|list %}
+    {% for m in a_valider if not m.valide_le or m.changees %}
+    {% if loop.first %}<a class="annonce-stories" href="#canal-planning"><span>📅 Planning {{ m.de }} : {{ 'des changements depuis votre validation' if m.valide_le else 'à valider' }}</span><span>Le voir ›</span></a>{% endif %}
+    {% endfor %}
+
     <h2 class="titre-agenda">Vos prochaines publications</h2>
     {% if publications %}
     {% set ns = namespace(groupe="") %}
@@ -451,6 +470,37 @@
     <p class="vide-programme">Aucune publication n'est programmée pour le moment.</p>
     {% endif %}
   </section>
+
+  {% if plannings %}
+  <section class="canal panneau" id="canal-planning" data-panneau="planning">
+    <div class="canal-entete"><h2>Votre planning</h2></div>
+    <p class="explication-canal">Tout ce qui est prévu, mois par mois. Touchez une pastille pour lire la publication ou demander une modification. Sans réponse de votre part, tout part aux dates prévues.</p>
+    {% for m in plannings %}
+    <div class="planning-mois" data-mois="{{ m.mois }}">
+      <h3 class="planning-titre">{{ m.titre }} <span class="texte-discret">{{ m.nb }} publication{{ 's' if m.nb > 1 }}{% if m.en_pause %}, dont {{ m.en_pause }} en pause{% endif %}</span></h3>
+      <div class="planning-grille">
+        {% for j in ['L', 'M', 'M', 'J', 'V', 'S', 'D'] %}<span class="planning-tete">{{ j }}</span>{% endfor %}
+        {% for semaine in m.semaines %}{% for c in semaine %}
+        <div class="planning-case {{ 'planning-hors' if not c.jour }}">
+          {% if c.jour %}<span class="planning-jour">{{ c.jour }}</span>{% endif %}
+          {% for e in c.elements %}
+          <a class="planning-pub {{ 'planning-pause' if e.pause }}" href="#{{ e.ancre }}" title="{{ e.nom_reseau }}{% if e.heure %} à {{ e.heure }}{% endif %}{% if e.pause %} (en pause){% endif %}">
+            <span class="badge-reseau badge-reseau-{{ e.code }}">{{ e.lettre }}</span><span class="planning-heure">{{ e.heure }}</span>
+          </a>
+          {% endfor %}
+        </div>
+        {% endfor %}{% endfor %}
+      </div>
+      {% if m.valide_le %}<p class="planning-valide">✓ Vous avez validé ce planning le {{ m.valide_le }}.</p>{% endif %}
+      {% if m.valide_le and m.changees %}<p class="story-pause">{{ m.changees }} publication{{ 's ajoutées ou modifiées' if m.changees > 1 else ' ajoutée ou modifiée' }} depuis.</p>{% endif %}
+      {% if m.a_valider and (not m.valide_le or m.changees) %}
+      <button type="button" class="bouton valider-planning" data-mois="{{ m.mois }}">✓ C'est validé pour {{ m.nom }}</button>
+      <p class="message-demande" hidden></p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
 
   {% for canal in sections %}
   <section class="canal panneau" id="canal-{{ canal.code }}" data-panneau="{{ canal.code }}">
@@ -716,6 +766,17 @@
     return { ok: reponse.ok, donnees };
   }
 
+  document.querySelectorAll(".valider-planning").forEach((bouton) => {
+    const message = bouton.nextElementSibling;
+    bouton.addEventListener("click", async () => {
+      bouton.disabled = true;
+      let r;
+      try { r = await envoyer("/planning", { mois: bouton.dataset.mois }); } catch (e) { r = { ok: false, donnees: {} }; }
+      message.hidden = false;
+      if (r.ok) { bouton.hidden = true; message.textContent = "Merci, Jonathan est prévenu. Vous pouvez toujours demander une modification."; }
+      else { bouton.disabled = false; message.textContent = r.donnees.erreur || "L'envoi a échoué, réessayez."; }
+    });
+  });
   document.querySelectorAll(".zone-demande").forEach((zone) => {
     const ouvrir = zone.querySelector(".ouvrir-demande"), formulaire = zone.querySelector(".formulaire-demande");
     const champ = formulaire.querySelector("textarea"), message = zone.querySelector(".message-demande");

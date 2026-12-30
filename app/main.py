@@ -155,6 +155,7 @@ from . import (
     publications_serie,
     tableau_bord,
     calendrier_publications,
+    planning_client,
     mois_google,
     compression_routes,
     audit_fiche,
@@ -4373,8 +4374,17 @@ def _publications_a_venir_page_client(db: Session, client) -> list:
             "groupe": _groupe_temporel(l["date"], aujourdhui),
             "lettre": LETTRES_PAGE_CLIENT.get(l["reseau"], "?"), "nom_reseau": NOMS_COURTS_PAGE_CLIENT.get(l["reseau"], l["reseau"].capitalize()),
             "pause": l.get("statut_brut") == "EN_PAUSE", "suivie": (l["reseau"], l["id"]) in suivis,
+            "date_iso": l["date"].strftime("%Y-%m-%d"), "texte_brut": l.get("texte") or "",
         })
     return publications
+
+
+def _elements_planning_page_client(publications: list, stories_client: list) -> list:
+    """Publications et stories a venir, pour le planning par mois de la page client (planning_client)."""
+    elements = [{"code": p["code_reseau"], "id": p["id"], "date": p["date_iso"], "heure": p["heure"], "texte": p["texte_brut"], "lettre": p["lettre"],
+                 "nom_reseau": p["nom_reseau"], "ancre": f"pub-{p['code_reseau']}-{p['id']}", "pause": p["pause"]} for p in publications]
+    return elements + [{"code": "story", "id": s["id"], "date": s["quand"].strftime("%Y-%m-%d"), "heure": s["quand"].strftime("%H:%M"), "texte": s["texte"],
+                        "lettre": "📱", "nom_reseau": "Story Instagram", "ancre": "canal-stories", "pause": s["pause"]} for s in stories_client]
 
 
 NOMS_RESEAUX_ASSORH = {"linkedin": "LinkedIn", "facebook": "Facebook", "instagram": "Instagram"}
@@ -4611,10 +4621,14 @@ def page_publique_client(token: str, request: Request, db: Session = Depends(obt
     ]
     if bilans:                                         # l'onglet n'apparait que lorsqu'un bilan est disponible
         onglets.insert(len(onglets) - 2, {"code": "bilans", "nom": "Mes bilans", "lettre": "", "nb": 0, "actif": True})
+    stories_brutes = stories.stories_page_client(db, client)
     stories_a_venir = [
         {**s, "jour": f"{JOURS_FR[s['quand'].weekday()]} {s['quand'].day} {MOIS_FR[s['quand'].month - 1]}", "heure": f"{s['quand']:%H:%M}"}
-        for s in stories.stories_page_client(db, client)
+        for s in stories_brutes
     ]
+    plannings = planning_client.planning(db, client.id, _elements_planning_page_client(publications, stories_brutes))
+    if plannings:
+        onglets.insert(1, {"code": "planning", "nom": "Planning", "lettre": "", "nb": 0, "actif": True})
     if stories_a_venir:                                # l'onglet n'apparait que lorsque des stories attendent
         onglets.insert(len(onglets) - 2, {"code": "stories", "nom": "Stories", "lettre": "", "nb": len(stories_a_venir), "actif": True})
     prochaine = next((p for p in publications if not p["pause"]), None)
@@ -4627,7 +4641,7 @@ def page_publique_client(token: str, request: Request, db: Session = Depends(obt
         request, "page_publique_client.html",
         {"nom": nom_affiche_carrousel(client), "prenom": " ".join((client.prenom or "").split())[:40], "bilans": bilans, "lien_avis": _lien_avis_google_client(db, client), "avis_recents": _avis_page_client(db, client), "sections": sections, "geo_actif": geo_actif, "token": token, "onglets": onglets, "publications": publications, "prochaine": prochaine,
          "nb_publications": len(publications), "logo": _logo_page_client(db, client), "canaux": canaux,
-         "exemple_questions": _questions_exemple_page_client(db, client), "stories": stories_a_venir,
+         "exemple_questions": _questions_exemple_page_client(db, client), "stories": stories_a_venir, "plannings": plannings,
          "nb_actifs": len(canaux) - len(manquants), "nb_canaux": len(canaux), "premier_manquant": manquants[0]["code"] if manquants else ""},
         headers=entetes,
     )
@@ -4691,6 +4705,31 @@ async def page_publique_demande_modification(token: str, request: Request, db: S
         url=f"https://web-production-bf59a.up.railway.app/studio-posts/{client.id}" if en_pause else f"https://web-production-bf59a.up.railway.app/clients/{client.id}#page-client",
     )
     return JSONResponse({"ok": True, **({"pause": True} if en_pause else {})})
+
+
+@app.post("/p/{token}/planning")
+async def page_publique_valider_planning(token: str, request: Request, db: Session = Depends(obtenir_session)):
+    """« C'est validé » : le client valide le planning d'un mois. Information seulement : rien ne change dans la publication."""
+    client = _client_par_token(db, token)
+    if not client:
+        return JSONResponse({"erreur": "Page introuvable."}, status_code=404)
+    if utilisateur_connecte(request):
+        return JSONResponse({"erreur": "Vous êtes connecté à la plateforme : seul le client valide son planning."}, status_code=403)
+    try:
+        mois = str((await request.json()).get("mois") or "")
+    except (ValueError, AttributeError):
+        return JSONResponse({"erreur": "Requete invalide."}, status_code=400)
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", mois):
+        return JSONResponse({"erreur": "Mois inconnu."}, status_code=400)
+    if _limite_demandes_atteinte(token):
+        return JSONResponse({"erreur": "Trop de demandes en peu de temps, réessayez plus tard."}, status_code=429)
+    elements = _elements_planning_page_client(_publications_a_venir_page_client(db, client), stories.stories_page_client(db, client))
+    nombre = planning_client.valider(db, client.id, mois, elements)
+    if not nombre:
+        return JSONResponse({"erreur": "Il n'y a rien à valider pour ce mois."}, status_code=404)
+    notifications.notifier("Planning validé", f"{client.nom} a validé son planning {planning_client.de_mois(mois)} ({nombre} publication{'s' if nombre > 1 else ''}).",
+                           url=f"https://web-production-bf59a.up.railway.app/calendrier?qui=c:{client.id}&mois={mois}")
+    return JSONResponse({"ok": True})
 
 
 @app.post("/p/{token}/interet")
@@ -8995,7 +9034,8 @@ async def lire_pubs_suivi(request: Request, db: Session = Depends(obtenir_sessio
 
 # Chat en direct du site jonathanhauet.com : bulle sur le site, alerte ntfy, reponses depuis /chat (voir chat_site.py)
 app.include_router(chat_site.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
-app.include_router(calendrier_publications.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
+app.include_router(calendrier_publications.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request),
+                                                         lambda request, client: _lien_page_client(request, client)))
 # Propositions aux clients : page a lien secret /proposition/<slug>, remarques par partie, alerte ntfy, reponses depuis /propositions (voir propositions.py)
 app.include_router(propositions.creer_routeur(templates, lambda request: utilisateur_connecte(request), lambda request: rediriger_si_non_connecte(request)))
 # --- Outils PDF (voir pdf_outils.py et pdf_routes.py) ----------------------------------------------------------------------------------------------

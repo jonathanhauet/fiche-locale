@@ -2,7 +2,7 @@
 {% block titre %}Calendrier des publications — Fiche Locale{% endblock %}
 {% block contenu %}
 <h1>Calendrier des publications</h1>
-<p class="texte-discret">Cliquez sur une publication pour la voir ou changer sa date. À la souris, vous pouvez aussi la glisser sur un autre jour (l'heure ne change pas). Rien n'est publié depuis cette page.</p>
+<p class="texte-discret">Cliquez sur une publication pour la voir ou changer sa date (à la souris, vous pouvez aussi la glisser). Cliquez sur une fête pour préparer un post. Rien n'est publié depuis cette page.</p>
 
 <div class="cal-barre">
   <div class="cal-mois">
@@ -31,6 +31,8 @@
   <span><i class="cal-pastille etat-publiee"></i>Publiée</span>
 </div>
 
+<p id="cal-planning" class="cal-planning" hidden></p>
+<details id="cal-sans-rien" class="cal-sans-rien" hidden><summary></summary><ul></ul></details>
 <p id="cal-message" role="status" aria-live="polite" class="texte-discret"></p>
 <div class="cal-semaine-tete" aria-hidden="true"><span>Lundi</span><span>Mardi</span><span>Mercredi</span><span>Jeudi</span><span>Vendredi</span><span>Samedi</span><span>Dimanche</span></div>
 <div id="cal-grille" class="cal-grille"></div>
@@ -51,6 +53,25 @@
     <label>Heure <input type="time" id="cal-heure"></label>
     <button type="button" class="bouton" id="cal-changer">Changer la date</button>
   </div>
+</dialog>
+
+<dialog id="cal-preparer" class="cal-detail">
+  <div class="cal-detail-tete">
+    <div><h2 id="cal-prep-titre"></h2><p id="cal-prep-sous" class="texte-discret"></p></div>
+    <button type="button" class="bouton-secondaire" id="cal-prep-fermer" aria-label="Fermer">✕</button>
+  </div>
+  <label>Client
+    <select id="cal-prep-client"><option value="">Choisir un client…</option>{% for c in clients %}<option value="{{ c.id }}">{{ c.nom }}</option>{% endfor %}</select>
+  </label>
+  <div id="cal-prep-reseaux" class="cal-prep-reseaux"></div>
+  <div class="cal-detail-date">
+    <label>Publier le <input type="date" id="cal-prep-date"></label>
+    <label>Heure <input type="time" id="cal-prep-heure"></label>
+  </div>
+  <label>Consignes pour l'IA <textarea id="cal-prep-consignes" rows="3" maxlength="2000"></textarea></label>
+  <p class="texte-discret">L'IA écrit un brouillon avec une photo du client. Rien n'est publié tant que vous ne l'avez pas programmé.</p>
+  <p id="cal-prep-etat" role="status" aria-live="polite"></p>
+  <button type="button" class="bouton" id="cal-prep-creer">Préparer le brouillon</button>
 </dialog>
 
 <style>
@@ -84,10 +105,26 @@
   .cal-reseau-badge { display: inline-block; padding: 0 4px; border-radius: 4px; font-size: .68rem; font-weight: 700; color: #fff; }
   .r-google { background: #1a66c9; } .r-facebook { background: #1466d8; } .r-instagram { background: #b02a75; }
   .r-linkedin { background: #0a66c2; } .r-linkedin_page { background: #063f7a; } .r-story { background: #6d33c9; }
+  .cal-fete { display: block; width: 100%; margin: 0 0 4px; padding: 2px 5px; text-align: left; font: inherit; font-size: .72rem; line-height: 1.25; cursor: pointer;
+              border: 1px dashed #c9861a; border-radius: 6px; background: transparent; color: var(--texte); overflow-wrap: anywhere; }
+  .cal-fete:hover { background: var(--accent-clair); color: var(--texte); border-color: var(--accent); }
+  .cal-fete.ferie { border-style: solid; }
+  .cal-carte .cal-valide { font-size: .72rem; font-weight: 700; color: var(--succes); }
+  .cal-planning { background: var(--carte); color: var(--texte); border: 1px solid var(--carte-bordure); border-radius: var(--rayon-petit); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .cal-planning[hidden] { display: none; }
+  .cal-planning button { width: auto; margin: 0; }
+  .cal-sans-rien { background: var(--carte); color: var(--texte); border: 1px solid var(--carte-bordure); border-left: 4px solid #d98e00; border-radius: var(--rayon-petit); padding: 8px 12px; margin-bottom: 8px; }
+  .cal-sans-rien summary { cursor: pointer; font-weight: 600; }
+  .cal-sans-rien ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .cal-sans-rien li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .cal-sans-rien button { width: auto; margin: 0; }
+  .cal-prep-reseaux { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
+  .cal-prep-reseaux label { display: inline-flex; flex-direction: row; gap: 5px; align-items: center; width: auto; margin: 0; }
+  .cal-prep-reseaux input { width: auto; margin: 0; }
   .cal-plus { width: 100%; margin: 0; padding: 2px; font-size: .75rem; background: transparent; color: var(--accent); border: 0; cursor: pointer; }
   .cal-plus:hover { background: var(--accent-clair); color: var(--accent); }
   .cal-annonce { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; display: flex; gap: 12px; align-items: center;
-                 background: var(--carte); color: var(--texte); border: 1px solid var(--carte-bordure); box-shadow: 0 6px 24px rgba(0,0,0,.25); border-radius: var(--rayon); padding: 10px 14px; max-width: 92vw; }
+                 background: var(--carte); color: var(--texte); border: 1px solid var(--carte-bordure); box-shadow: 0 6px 24px rgba(0,0,0,.25); border-radius: var(--rayon); padding: 10px 14px; width: max-content; max-width: 92vw; }
   .cal-annonce[hidden] { display: none; }
   .cal-annonce button { width: auto; margin: 0; }
   .cal-detail { width: min(620px, 94vw); max-height: 88vh; overflow: auto; border: 1px solid var(--carte-bordure); border-radius: var(--rayon); background: var(--carte); color: var(--texte); padding: 16px; }
@@ -109,6 +146,7 @@
     .cal-numero .cal-long { display: inline; }
     .cal-numero .cal-court { display: none; }
     .cal-carte { font-size: .9rem; padding: 8px; }
+    .cal-annonce { bottom: 84px; }
   }
 </style>
 
@@ -130,7 +168,8 @@
     let mois = /^\d{4}-\d{2}$/.test(adresse.get("mois") || "") ? enDate(adresse.get("mois") + "-01") : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     $("cal-qui").value = adresse.get("qui") || "";
     $("cal-reseau").value = adresse.get("reseau") || "";
-    let cartes = [], aujourdhui = iso(new Date()), glissee = null, ouverte = null, avant = null, demande = 0;
+    let cartes = [], fetes = [], aujourdhui = iso(new Date()), glissee = null, ouverte = null, avant = null, demande = 0, fete = null;
+    const PRETS = {{ reseaux_prets|tojson }};
     const deplies = new Set();
 
     function el(balise, classe, texte) { const e = document.createElement(balise); if (classe) e.className = classe; if (texte !== undefined) e.textContent = texte; return e; }
@@ -152,13 +191,15 @@
       $("cal-message").textContent = "Chargement…";
       let donnees;
       try {
-        const reponse = await fetch("/calendrier/donnees?debut=" + iso(debut) + "&fin=" + iso(fin) + "&qui=" + encodeURIComponent($("cal-qui").value) + "&reseau=" + $("cal-reseau").value);
+        const reponse = await fetch("/calendrier/donnees?debut=" + iso(debut) + "&fin=" + iso(fin) + "&qui=" + encodeURIComponent($("cal-qui").value) + "&reseau=" + $("cal-reseau").value + "&mois=" + iso(mois).slice(0, 7));
         donnees = await reponse.json();
         if (!reponse.ok) throw new Error(donnees.erreur || "Lecture impossible.");
       } catch (e) { if (numero === demande) $("cal-message").textContent = e.message || "Lecture impossible."; return; }
       if (numero !== demande) return;
-      cartes = donnees.cartes; aujourdhui = donnees.aujourd_hui;
+      cartes = donnees.cartes; fetes = donnees.fetes || []; aujourdhui = donnees.aujourd_hui;
       $("cal-message").textContent = cartes.length ? "" : "Aucune publication sur cette période.";
+      dessinerSansRien(donnees.sans_rien);
+      dessinerPlanning(donnees.planning);
       dessiner();
     }
 
@@ -170,6 +211,7 @@
       c.reseaux.forEach((r) => ligne.appendChild(badge(r)));
       if (c.etat !== "programmee") ligne.appendChild(el("span", "cal-etat", ETATS[c.etat]));
       b.appendChild(ligne);
+      if (c.valide) ligne.appendChild(el("span", "cal-valide", "✓ validé"));
       b.appendChild(el("span", "cal-nom", c.titre));
       b.title = c.titre + " · " + ETATS[c.etat] + (c.details[0] && c.details[0].texte ? "\n" + c.details[0].texte.slice(0, 200) : "");
       b.addEventListener("click", () => ouvrir(c));
@@ -185,13 +227,20 @@
       const [debut, fin] = bornes(), grille = $("cal-grille");
       grille.textContent = "";
       for (const d = new Date(debut); d <= fin; d.setDate(d.getDate() + 1)) {
-        const jour = iso(d), duJour = cartes.filter((c) => c.date === jour);
-        const case_ = el("div", "cal-jour" + (d.getMonth() !== mois.getMonth() ? " hors-mois" : "") + (jour === aujourdhui ? " aujourdhui" : "") + (duJour.length ? "" : " vide"));
+        const jour = iso(d), duJour = cartes.filter((c) => c.date === jour), fetesDuJour = fetes.filter((f) => f.date === jour && jour >= aujourdhui);
+        const case_ = el("div", "cal-jour" + (d.getMonth() !== mois.getMonth() ? " hors-mois" : "") + (jour === aujourdhui ? " aujourdhui" : "") + (duJour.length || fetesDuJour.length ? "" : " vide"));
         case_.dataset.jour = jour;
         const numero = el("p", "cal-numero");
         numero.appendChild(el("span", "cal-court", String(d.getDate())));
         numero.appendChild(el("span", "cal-long", enClair(jour)));
         case_.appendChild(numero);
+        fetesDuJour.forEach((f) => {
+          const b = el("button", "cal-fete" + (f.ferie ? " ferie" : ""), f.nom);
+          b.type = "button";
+          b.title = f.nom + (f.ferie ? " (jour férié)" : "") + " : préparer un post";
+          b.addEventListener("click", () => preparer(f, ""));
+          case_.appendChild(b);
+        });
         const visibles = deplies.has(jour) || duJour.length <= MAX_PAR_JOUR + 1 ? duJour : duJour.slice(0, MAX_PAR_JOUR);
         visibles.forEach((c) => case_.appendChild(carte(c)));
         if (duJour.length > MAX_PAR_JOUR + 1) {
@@ -211,12 +260,102 @@
       }
     }
 
-    function annoncer(texte, annulable) {
+    function dessinerSansRien(donnees) {
+      const bloc = $("cal-sans-rien"), liste = bloc.querySelector("ul"), clients = (donnees && donnees.clients) || [];
+      bloc.hidden = !clients.length;
+      if (!clients.length) return;
+      bloc.querySelector("summary").textContent = clients.length + (clients.length > 1 ? " clients n'ont rien de prévu " : " client n'a rien de prévu ") + donnees.libelle;
+      liste.textContent = "";
+      clients.forEach((c) => {
+        const ligne = el("li");
+        const lien = el("a", "", c.nom); lien.href = "/studio-posts/" + c.id;
+        const bouton = el("button", "bouton-secondaire", "Préparer un post"); bouton.type = "button";
+        bouton.addEventListener("click", () => preparer(null, String(c.id)));
+        ligne.appendChild(lien); ligne.appendChild(bouton); liste.appendChild(ligne);
+      });
+    }
+
+    function dessinerPlanning(p) {
+      const zone = $("cal-planning");
+      zone.textContent = "";
+      zone.hidden = !p;
+      if (!p) return;
+      let texte = "Côté client : rien de programmé ce mois-ci.";
+      if (p.valide_le) texte = "✓ Planning " + p.de + " validé par le client le " + p.valide_le + (p.changees ? " (" + p.changees + " publication" + (p.changees > 1 ? "s ajoutées ou modifiées" : " ajoutée ou modifiée") + " depuis)." : ".");
+      else if (p.programmees) texte = "Côté client : planning " + p.de + " pas encore validé.";
+      zone.appendChild(el("span", "", texte));
+      if (p.lien) {
+        const copier = el("button", "bouton-secondaire", "Copier le lien de son planning"); copier.type = "button";
+        copier.addEventListener("click", () => navigator.clipboard.writeText(p.lien).then(
+          () => annoncer("Lien copié : envoyez-le au client.", false), () => window.prompt("Copiez ce lien :", p.lien)));
+        zone.appendChild(copier);
+      } else {
+        const creer = el("a", "", "Créer sa page de suivi pour le lui montrer"); creer.href = p.fiche;
+        zone.appendChild(creer);
+      }
+    }
+
+    function cocherReseaux() {
+      const zone = $("cal-prep-reseaux"), id = $("cal-prep-client").value, prets = PRETS[id] || [];
+      zone.textContent = "";
+      if (id && !prets.length) zone.appendChild(el("span", "texte-discret", "Aucun réseau n'est relié à ce client."));
+      prets.forEach((r) => {
+        const ligne = el("label"), coche = el("input");
+        coche.type = "checkbox"; coche.value = r; coche.checked = true;
+        ligne.appendChild(coche); ligne.appendChild(document.createTextNode(BADGES[r][1]));
+        zone.appendChild(ligne);
+      });
+      $("cal-prep-heure").value = prets.length === 1 && prets[0] === "google" ? "08:30" : "18:00";
+    }
+
+    // fete : la date marquante choisie (ou null depuis la liste des clients sans rien de prévu)
+    function preparer(f, clientId) {
+      fete = f;
+      const demain = enDate(aujourdhui); demain.setDate(demain.getDate() + 1);
+      const jour = f ? enDate(f.date) : enDate(aujourdhui);
+      jour.setDate(jour.getDate() + (f ? -f.avance : 2));
+      if (!f && mois > jour) { jour.setTime(mois.getTime()); jour.setDate(5); }      // depuis un mois à venir : dans ce mois-là
+      $("cal-prep-titre").textContent = f ? "Préparer un post : " + f.nom : "Préparer un post";
+      $("cal-prep-sous").textContent = f ? enClair(f.date) + (f.ferie ? " · jour férié" : "") : "";
+      const filtre = $("cal-qui").value;
+      $("cal-prep-client").value = clientId || (filtre.startsWith("c:") ? filtre.slice(2) : "");
+      cocherReseaux();
+      $("cal-prep-date").min = aujourdhui;
+      $("cal-prep-date").value = iso(jour < demain ? demain : jour);
+      $("cal-prep-consignes").value = f ? "Publication pour marquer " + f.occasion + " (" + enClair(f.date) + "). N'invente aucune offre, aucune ouverture ni aucun horaire." : "";
+      $("cal-prep-etat").textContent = "";
+      $("cal-prep-creer").disabled = false;
+      $("cal-preparer").showModal();
+    }
+
+    async function creerBrouillon() {
+      const id = $("cal-prep-client").value, jour = $("cal-prep-date").value, heure = $("cal-prep-heure").value;
+      const reseaux = Array.from($("cal-prep-reseaux").querySelectorAll("input:checked")).map((c) => c.value);
+      const etat = $("cal-prep-etat");
+      if (!id) { etat.textContent = "Choisissez un client."; return; }
+      if (!reseaux.length || !jour || !heure) { etat.textContent = "Cochez au moins un réseau et donnez une date."; return; }
+      $("cal-prep-creer").disabled = true;
+      etat.textContent = "L'IA écrit le brouillon… environ 30 secondes.";
+      try {
+        const reponse = await fetch("/studio-posts/" + id + "/preparer", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dates: [jour + "T" + heure], reseaux: reseaux, images: "photos", adapter: false, consignes: $("cal-prep-consignes").value,
+                                 bouton_google: "CALL", url_google: "", format: "" }) });
+        const donnees = await reponse.json().catch(() => ({}));
+        if (!reponse.ok) throw new Error(donnees.erreur || "Préparation impossible.");
+        $("cal-preparer").close();
+        mois = new Date(enDate(jour).getFullYear(), enDate(jour).getMonth(), 1);
+        annoncer("Brouillon prêt, à relire.", false, "/studio-posts/" + id);
+        await charger();
+      } catch (e) { etat.textContent = e.message; $("cal-prep-creer").disabled = false; }
+    }
+
+    function annoncer(texte, annulable, lien) {
       $("cal-annonce-texte").textContent = texte;
+      if (lien) { const a = el("a", "", " Relire"); a.href = lien; $("cal-annonce-texte").appendChild(a); }
       $("cal-annuler").hidden = !annulable;
       $("cal-annonce").hidden = false;
       clearTimeout(annoncer.fin);
-      annoncer.fin = setTimeout(() => { $("cal-annonce").hidden = true; }, annulable ? 12000 : 6000);
+      annoncer.fin = setTimeout(() => { $("cal-annonce").hidden = true; }, annulable || lien ? 15000 : 6000);
     }
 
     async function envoyer(elements) {
@@ -277,6 +416,9 @@
       await charger();
     });
     $("cal-fermer").addEventListener("click", () => $("cal-detail").close());
+    $("cal-prep-fermer").addEventListener("click", () => $("cal-preparer").close());
+    $("cal-prep-client").addEventListener("change", cocherReseaux);
+    $("cal-prep-creer").addEventListener("click", creerBrouillon);
     $("cal-avant").addEventListener("click", () => { mois = new Date(mois.getFullYear(), mois.getMonth() - 1, 1); deplies.clear(); charger(); });
     $("cal-apres").addEventListener("click", () => { mois = new Date(mois.getFullYear(), mois.getMonth() + 1, 1); deplies.clear(); charger(); });
     $("cal-aujourdhui").addEventListener("click", () => { mois = new Date(new Date().getFullYear(), new Date().getMonth(), 1); deplies.clear(); charger(); });
