@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Pubs façades : aperçu pour TopOsmose</title>
+<style>
+:root{--nuit:#0E1A2B;--bleu:#1A73E8;--bleu-clair:#E8F0FE;--jaune:#FBBC04;--vert:#137333;--vert-clair:#E6F4EA;--gris:#475569;--trait:#E3E8EF;--fond:#F4F6FA}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--nuit);background:var(--fond)}
+a{color:var(--bleu)}
+.haut{background:var(--nuit);color:#fff;padding:34px 20px 70px}
+.haut .in,.page{max-width:760px;margin:0 auto}
+.etiq{display:inline-block;background:var(--jaune);color:var(--nuit);font-weight:800;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;border-radius:999px}
+.haut h1{font-size:clamp(28px,6vw,42px);line-height:1.15;margin:16px 0 10px;letter-spacing:-.02em}
+.haut p{color:#CBD5E1;margin:0;max-width:600px}
+.haut .de{margin-top:16px;font-size:14px;color:#94A3B8}
+.page{padding:0 16px 60px;margin-top:-46px}
+.chiffres{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}
+.chiffres div{background:#fff;border:1px solid var(--trait);border-radius:16px;padding:14px 10px;text-align:center;box-shadow:0 8px 24px rgba(14,26,43,.06)}
+.chiffres b{display:block;font-size:22px;line-height:1.2;color:var(--bleu)}
+.chiffres span{font-size:13px;color:var(--gris)}
+.mode{background:var(--bleu-clair);color:var(--nuit);border-radius:16px;padding:16px 18px;margin-bottom:18px;font-size:15px}
+.mode label{display:flex;gap:10px;align-items:center;margin-top:10px;font-weight:600;flex-wrap:wrap}
+.mode input{border:1px solid #B6C9EA;border-radius:10px;padding:8px 11px;font:inherit;width:180px;background:#fff;color:var(--nuit)}
+section{background:#fff;border:1px solid var(--trait);border-radius:20px;padding:22px 20px 18px;margin-bottom:16px}
+section h2{display:flex;gap:12px;align-items:center;margin:0 0 12px;font-size:21px;line-height:1.25;letter-spacing:-.01em}
+section h2 i{flex:none;font-style:normal;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--nuit);color:#fff;font-size:15px;font-weight:800}
+section p{margin:0 0 12px}
+ul.points{margin:0 0 12px;padding:0;list-style:none}
+ul.points li{position:relative;padding-left:26px;margin-bottom:9px}
+ul.points li::before{content:"";position:absolute;left:4px;top:.55em;width:10px;height:10px;border-radius:3px;background:var(--jaune)}
+.lot{display:flex;gap:16px;align-items:center;background:var(--nuit);color:#fff;border-radius:16px;padding:18px;margin-bottom:14px}
+.lot .ico{flex:none;width:58px;height:58px;border-radius:14px;background:var(--jaune);display:grid;place-items:center;font-size:30px}
+.lot b{display:block;font-size:18px}
+.lot span{color:#CBD5E1;font-size:14.5px}
+.etapes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.etapes div{border:2px solid var(--bleu);border-radius:14px;padding:14px}
+.etapes b{display:block;color:var(--bleu);font-size:13px;text-transform:uppercase;letter-spacing:.05em}
+.frise{list-style:none;margin:0 0 12px;padding:0;position:relative}
+.frise::before{content:"";position:absolute;left:11px;top:8px;bottom:8px;width:2px;background:var(--trait)}
+.frise li{position:relative;padding:0 0 14px 38px}
+.frise li::before{content:"";position:absolute;left:4px;top:5px;width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--bleu)}
+.frise li.fort::before{background:var(--jaune);border-color:var(--nuit)}
+.frise b{display:block}
+.frise span{color:var(--gris);font-size:14.5px}
+.barre{display:flex;height:46px;border-radius:12px;overflow:hidden;margin:6px 0 10px;font-weight:800;font-size:15px}
+.barre div{display:flex;align-items:center;justify-content:center;color:#fff}
+.barre .a{background:var(--bleu);flex:160}
+.barre .b{background:var(--nuit);flex:40}
+.leg{display:grid;gap:8px;margin-bottom:12px;font-size:15px}
+.leg span{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+.post{max-width:420px;margin:4px auto 14px;border:1px solid var(--trait);border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 8px 24px rgba(14,26,43,.08);font-size:14.5px}
+.post .tete{display:flex;gap:10px;align-items:center;padding:12px 14px}
+.post .av{width:40px;height:40px;border-radius:50%;background:var(--nuit);color:var(--jaune);display:grid;place-items:center;font-weight:800}
+.post .tete small{display:block;color:#65676B;font-size:12.5px}
+.post .txt{padding:0 14px 12px;white-space:pre-line}
+.post .img{aspect-ratio:4/5;background:linear-gradient(160deg,#1d2f4a,#0E1A2B 70%);color:#fff;display:flex;flex-direction:column;justify-content:flex-end;padding:22px;position:relative}
+.post .img .ph{position:absolute;inset:16px 16px auto;border:2px dashed rgba(255,255,255,.35);border-radius:12px;padding:12px;text-align:center;color:#CBD5E1;font-size:13px}
+.post .img em{font-style:normal;background:var(--jaune);color:var(--nuit);font-weight:800;font-size:12px;letter-spacing:.08em;padding:4px 9px;border-radius:6px;align-self:flex-start}
+.post .img strong{font-size:26px;line-height:1.15;margin-top:10px}
+.post .act{display:flex;justify-content:space-around;border-top:1px solid var(--trait);padding:9px;color:#65676B;font-weight:600;font-size:13.5px}
+details{border:1px solid var(--trait);border-radius:14px;margin-bottom:10px;background:#FAFBFD}
+details summary{cursor:pointer;padding:13px 16px;font-weight:700;list-style:none}
+details summary::after{content:" ▾";color:var(--gris)}
+details[open] summary::after{content:" ▴"}
+details .corps{padding:0 16px 14px;font-size:15px}
+details .corps blockquote{margin:0;padding:12px 14px;background:#fff;border-left:4px solid var(--jaune);border-radius:8px;white-space:pre-line}
+.reglement h3{font-size:15.5px;margin:16px 0 4px}
+.reglement p{font-size:14.5px;margin:0 0 6px}
+mark{background:#FEF3C7;color:#7C2D12;padding:0 3px;border-radius:4px}
+.champs{display:grid;gap:12px;margin-bottom:12px}
+.champs label{display:grid;gap:5px;font-weight:600;font-size:15px}
+.champs small{font-weight:400;color:var(--gris);font-size:13.5px}
+.champs input,.champs textarea,.champs select{border:1px solid #CBD5E1;border-radius:10px;padding:10px 12px;font:inherit;font-size:16px;color:var(--nuit);background:#fff;width:100%}
+.champs textarea{min-height:70px;resize:vertical}
+.retour{border-top:1px dashed var(--trait);margin-top:14px;padding-top:14px}
+.boutons{display:flex;gap:8px;flex-wrap:wrap}
+.btn{border:0;border-radius:12px;padding:11px 16px;font:inherit;font-weight:700;font-size:15px;cursor:pointer}
+.btn.ok{background:var(--vert-clair);color:var(--vert)}
+.btn.ok.fait{background:var(--vert);color:#fff}
+.btn.rq{background:var(--bleu-clair);color:#174EA6}
+.btn.pl{background:var(--bleu);color:#fff}
+.btn.gros{width:100%;padding:16px;font-size:17px;background:var(--vert);color:#fff}
+.btn:disabled{opacity:.6;cursor:wait}
+.zone{display:none;margin-top:10px}
+.zone.ouverte{display:block}
+.zone textarea{width:100%;min-height:90px;border:1px solid #CBD5E1;border-radius:12px;padding:11px 12px;font:inherit;font-size:16px;color:var(--nuit);background:#fff;resize:vertical;margin-bottom:8px}
+.fil{display:grid;gap:8px;margin-top:10px}
+.msg{border-radius:14px;padding:10px 13px;font-size:15px;max-width:92%}
+.msg.c{background:#F1F5F9;color:var(--nuit);justify-self:end}
+.msg.c.ok{background:var(--vert-clair);color:var(--vert)}
+.msg.j{background:var(--bleu-clair);color:var(--nuit);justify-self:start}
+.msg.valide{background:var(--vert);color:#fff;justify-self:end}
+.msg .q{font-size:12px;opacity:.7;margin-bottom:2px}
+.msg .x{white-space:pre-wrap}
+.erreur{color:#B3261E;font-weight:600;font-size:14px;margin-top:6px}
+.final{background:var(--nuit);color:#fff;border:0}
+.final p{color:#CBD5E1}
+.final h2 i{background:var(--jaune);color:var(--nuit)}
+.final .zone textarea{border-color:#334155}
+.final .msg.j{color:var(--nuit)}
+.final .msg.c{color:var(--nuit)}
+.final .erreur{color:#FCA5A5}
+.pied{text-align:center;color:var(--gris);font-size:13.5px;margin-top:24px}
+.piege{position:absolute;left:-5000px}
+@media (max-width:560px){.chiffres{grid-template-columns:1fr 1fr}.etapes{grid-template-columns:1fr}section{padding:20px 16px 16px}.lot{flex-direction:column;align-items:flex-start}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.visuel{display:block;width:100%;height:auto}
+.simu{display:flex;gap:10px;align-items:flex-start;background:#FEF3C7;color:#78350F;border-radius:12px;padding:11px 13px;font-size:14px;margin:0 0 12px}
+.duo{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start;margin-bottom:12px}
+.duo figure{margin:0}
+.duo img{width:100%;height:auto;border-radius:12px;border:1px solid var(--trait);display:block}
+.duo figcaption{font-size:13px;color:var(--gris);margin-top:5px;text-align:center}
+.repris{border:1px solid var(--trait);border-radius:14px;padding:4px 14px;margin-bottom:14px;background:#FAFBFD}
+.repris div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--trait);font-size:15px}
+.repris div:last-child{border-bottom:0}
+.repris span{color:var(--gris)}
+.repris b{text-align:right}
+.note{background:var(--bleu-clair);color:var(--nuit);border-radius:12px;padding:11px 13px;font-size:14.5px;margin:0 0 12px}
+@media (max-width:560px){.duo{grid-template-columns:1fr}}
+
+.haut{background:#30303a}.final,section h2 i,.lot{background:#30303a}
+.avance{background:#fff;border:1px solid var(--trait);border-radius:20px;padding:20px;margin-bottom:18px;box-shadow:0 8px 24px rgba(14,26,43,.06)}
+.avance h2{margin:0 0 4px;font-size:20px}.avance p{margin:0 0 10px;color:var(--gris)}
+.jauge{height:10px;border-radius:9px;background:#E3E8EF;overflow:hidden;margin-bottom:12px}.jauge i{display:block;height:100%;width:0;background:var(--vert);transition:width .3s}
+.suivi{list-style:none;margin:0;padding:0}.suivi li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--trait)}
+.suivi a{color:var(--nuit);font-weight:600;text-decoration:none}.suivi a:hover{text-decoration:underline}
+.etat{flex:none;font-size:13px;font-weight:700;border-radius:999px;padding:4px 11px;background:#FEF3C7;color:#78350F}.etat.ok{background:var(--vert-clair);color:var(--vert)}.etat.rq{background:var(--bleu-clair);color:#174EA6}
+.apercu{display:block;border:1px solid var(--trait);border-radius:14px;overflow:hidden;margin-bottom:14px}.apercu img{display:block;width:100%;height:auto}
+.lien{display:block;text-align:center;text-decoration:none;margin-bottom:14px}
+.annonce{border:1px solid var(--trait);border-radius:14px;padding:16px;margin-bottom:12px;font-family:Arial,sans-serif}.annonce small{display:block;color:#3c4043;font-size:13px}.annonce b{display:block;color:#1a0dab;font-size:19px;font-weight:400;line-height:1.3;margin:5px 0}.annonce span{font-size:14.5px;color:#474747}
+.mots{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 14px;padding:0;list-style:none}.mots li{background:var(--vert-clair);color:#0d5226;border-radius:8px;padding:5px 10px;font-size:14.5px}.mots.non li{background:#F1F5F9;color:#475569;text-decoration:line-through}
+
+
+.haut{background:#02301F}.etiq{background:#A4D84A;color:#02301F}
+.formats{display:flex;gap:6px;background:#EEF2F7;border-radius:12px;padding:5px;margin:0 auto 14px;max-width:390px}
+.formats button{flex:1;border:0;background:transparent;border-radius:9px;padding:9px 6px;font:inherit;font-size:14.5px;font-weight:700;color:var(--gris);cursor:pointer}
+.formats button[aria-pressed=true]{background:#fff;color:var(--nuit);box-shadow:0 1px 4px rgba(14,26,43,.16)}
+.ecran{max-width:390px;margin:0 auto 14px;border:1px solid #D5DBE4;border-radius:18px;overflow:hidden;background:#fff;color:#050505;font:15px/1.38 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;box-shadow:0 10px 28px rgba(14,26,43,.1)}
+.ecran[hidden]{display:none}
+.ecran img,.ecran video{display:block;width:100%;height:auto}
+.ecran a{text-decoration:none}
+.tt{display:flex;align-items:center;gap:9px;padding:11px 12px}
+.tt img{width:38px;height:38px;border-radius:50%;border:1px solid #E4E6EB;background:#fff;flex:none}
+.tt b{display:block;font-size:14.5px;line-height:1.25}.tt small{color:#65676B;font-size:12.5px}
+.tt .pts{margin-left:auto;color:#65676B;font-weight:800;letter-spacing:1px}
+.lg{padding:0 12px 11px;white-space:pre-line}
+.lg button{border:0;background:none;padding:0;font:inherit;color:#65676B;font-weight:600;cursor:pointer}
+.fbcta{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#F0F2F5;padding:11px 12px}
+.fbcta small{display:block;color:#65676B;font-size:12px;text-transform:uppercase}.fbcta b{font-size:15.5px;line-height:1.25;display:block;color:#050505}
+.fbcta .b{flex:none;background:#D8DADF;color:#050505;border-radius:7px;padding:9px 12px;font-weight:700;font-size:14px}
+.act{display:flex;justify-content:space-around;padding:10px;color:#65676B;font-weight:600;font-size:13.5px}
+.igcta{display:flex;justify-content:space-between;padding:12px 14px;font-weight:700;font-size:14.5px;color:#050505;border-bottom:1px solid #EFEFEF}
+.icones{display:flex;gap:15px;padding:11px 14px 7px}.icones svg{width:24px;height:24px;fill:none;stroke:#111;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}.icones svg:last-child{margin-left:auto}
+.ig .lg{font-size:14px;padding:0 14px 14px}
+.st{position:relative;background:#02301F}
+.st .tt{position:absolute;z-index:2;top:8px;left:0;right:0;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.75)}.st .tt small,.st .tt .pts{color:#fff}
+.st .barre-st{position:absolute;z-index:2;top:7px;left:10px;right:10px;height:3px;border-radius:3px;background:rgba(255,255,255,.75)}
+.st .pil{position:absolute;z-index:2;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;color:#111;border-radius:999px;padding:11px 20px;font-weight:700;font-size:14.5px;white-space:nowrap;box-shadow:0 3px 14px rgba(0,0,0,.3)}
+.st.vid .pil{bottom:64px}
+.averif{background:#FEF3C7;color:#78350F;border-radius:12px;padding:12px 14px;font-size:15px;margin:0 0 12px}
+</style>
+</head>
+<body>
+<header class="haut"><div class="in"><span class="etiq">Facebook et Instagram</span>
+<h1>Tes 3 pubs façades, comme les gens les verront</h1>
+<p>Salut Mattéo ! Voici ce qui s'affichera sur le téléphone d'un futur client. Regarde les trois, dis-moi ce qui ne va pas, puis valide en bas.</p>
+<div class="de">Préparé par Jonathan Hauët</div></div></header>
+<main class="page">
+<div class="avance"><h2>Où on en est</h2><p id="compte">4 parties à relire, compte cinq minutes.</p><div class="jauge"><i id="jauge"></i></div>
+<ul class="suivi">
+<li><a href="#avant-apres">1. La photo avant / après</a><span class="etat" data-etat="avant-apres">À valider</span></li>
+<li><a href="#video">2. La vidéo du chantier</a><span class="etat" data-etat="video">À valider</span></li>
+<li><a href="#ravalement">3. Nettoyer ou refaire ?</a><span class="etat" data-etat="ravalement">À valider</span></li>
+<li><a href="#diffusion">4. Qui les verra, et le budget</a><span class="etat" data-etat="diffusion">À valider</span></li>
+</ul></div>
+<div class="mode"><strong>Comment répondre ?</strong> Sous chaque partie, clique sur « C'est bon pour moi » ou écris ta remarque. Je la reçois tout de suite, et ma réponse s'affiche au même endroit.<label>Ton prénom : <input id="nom" maxlength="60" autocomplete="given-name"></label></div>
+
+<section id="avant-apres"><h2><i>1</i>La photo avant / après</h2><p>Elle parle aux gens qui voient leur façade noircir et qui pensent devoir tout refaire.</p>
+<div class="formats" role="group" aria-label="Voir la pub sur"><button type="button" data-f="fb" aria-pressed="true">Facebook</button><button type="button" data-f="ig" aria-pressed="false">Instagram</button><button type="button" data-f="st" aria-pressed="false">Story</button></div>
+<div class="ecran fb" data-e="fb"><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>TopOsmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><div class="lg">Façade noircie ou verdie ? Elle n'est peut-être pas à refaire.<span class="suite" hidden>
+
+Si l'enduit est encore sain, un nettoyage peut suffire. Mattéo vient voir la façade, gratuitement et sans engagement, et vous dit franchement ce qu'elle demande.
+
+Maisons en enduit, à Toulouse et 25 km autour.</span> <button type="button" class="plus">… En voir plus</button></div><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/post.jpg" width="900" height="1125" alt="Façade noircie avant, propre après le nettoyage"><a class="fbcta" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener"><span><small>toposmose.fr</small><b>Faites évaluer votre façade</b></span><span class="b">Obtenir un devis</span></a><div class="act" aria-hidden="true"><span>J'aime</span><span>Commenter</span><span>Partager</span></div></div>
+<div class="ecran ig" data-e="ig" hidden><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>toposmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/post.jpg" width="900" height="1125" alt="Façade noircie avant, propre après le nettoyage"><a class="igcta" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener"><span>Obtenir un devis</span><span aria-hidden="true">›</span></a><div class="icones" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15.6 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.3-8.5 11.2-8.5 11.2z"/></svg><svg viewBox="0 0 24 24"><path d="M20.5 20.5l-1.3-4.2A8.5 8.5 0 1 0 16.3 19.2z"/></svg><svg viewBox="0 0 24 24"><path d="M21 3.5L10.5 14M21 3.5l-6.5 17-4-6.5-7-4z"/></svg><svg viewBox="0 0 24 24"><path d="M5.5 3.5h13v17L12 15.5l-6.5 5z"/></svg></div><div class="lg"><b>toposmose</b> Façade noircie ou verdie ? Elle n'est peut-être pas à refaire.<span class="suite" hidden>
+
+Si l'enduit est encore sain, un nettoyage peut suffire. Mattéo vient voir la façade, gratuitement et sans engagement, et vous dit franchement ce qu'elle demande.
+
+Maisons en enduit, à Toulouse et 25 km autour.</span> <button type="button" class="plus">… En voir plus</button></div></div>
+<div class="ecran st" data-e="st" hidden><i class="barre-st"></i><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>toposmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/story.jpg" width="720" height="1280" alt="Façade noircie avant, propre après le nettoyage"><a class="pil" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener">Obtenir un devis</a></div>
+<div class="retour" data-section="avant-apres"></div></section>
+
+<section id="video"><h2><i>2</i>La vidéo du chantier</h2><p>Elle montre ta façon de travailler. Clique sur la vidéo pour la lancer.</p>
+<div class="formats" role="group" aria-label="Voir la pub sur"><button type="button" data-f="fb" aria-pressed="true">Facebook</button><button type="button" data-f="ig" aria-pressed="false">Instagram</button><button type="button" data-f="st" aria-pressed="false">Story</button></div>
+<div class="ecran fb" data-e="fb"><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>TopOsmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><div class="lg">Du noir au propre, sans nacelle.<span class="suite" hidden>
+
+Deux applications à la perche, un rinçage maîtrisé depuis le sol, et les plantes et abords sont protégés. Une maison est faite en général dans la journée.
+
+Visite et devis gratuits, à Toulouse et 25 km autour.</span> <button type="button" class="plus">… En voir plus</button></div><video controls playsinline preload="none" width="720" height="1280" poster="/proposition/toposmose-pubs-facades-rftkvd557e8s/video.jpg" src="https://toposmose.fr/apps/uploads/2026/12/toposmose-facade-chantier.mp4" aria-label="Vidéo du nettoyage d'une façade"></video><a class="fbcta" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener"><span><small>toposmose.fr</small><b>Nettoyage de façade, sans nacelle</b></span><span class="b">Obtenir un devis</span></a><div class="act" aria-hidden="true"><span>J'aime</span><span>Commenter</span><span>Partager</span></div></div>
+<div class="ecran ig" data-e="ig" hidden><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>toposmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><video controls playsinline preload="none" width="720" height="1280" poster="/proposition/toposmose-pubs-facades-rftkvd557e8s/video.jpg" src="https://toposmose.fr/apps/uploads/2026/12/toposmose-facade-chantier.mp4" aria-label="Vidéo du nettoyage d'une façade"></video><a class="igcta" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener"><span>Obtenir un devis</span><span aria-hidden="true">›</span></a><div class="icones" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15.6 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.3-8.5 11.2-8.5 11.2z"/></svg><svg viewBox="0 0 24 24"><path d="M20.5 20.5l-1.3-4.2A8.5 8.5 0 1 0 16.3 19.2z"/></svg><svg viewBox="0 0 24 24"><path d="M21 3.5L10.5 14M21 3.5l-6.5 17-4-6.5-7-4z"/></svg><svg viewBox="0 0 24 24"><path d="M5.5 3.5h13v17L12 15.5l-6.5 5z"/></svg></div><div class="lg"><b>toposmose</b> Du noir au propre, sans nacelle.<span class="suite" hidden>
+
+Deux applications à la perche, un rinçage maîtrisé depuis le sol, et les plantes et abords sont protégés. Une maison est faite en général dans la journée.
+
+Visite et devis gratuits, à Toulouse et 25 km autour.</span> <button type="button" class="plus">… En voir plus</button></div></div>
+<div class="ecran st vid" data-e="st" hidden><i class="barre-st"></i><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>toposmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><video controls playsinline preload="none" width="720" height="1280" poster="/proposition/toposmose-pubs-facades-rftkvd557e8s/video.jpg" src="https://toposmose.fr/apps/uploads/2026/12/toposmose-facade-chantier.mp4" aria-label="Vidéo du nettoyage d'une façade"></video><a class="pil" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener">Obtenir un devis</a></div>
+<p class="averif"><strong>À vérifier :</strong> le texte dit « Une maison est faite en général dans la journée ». C'est toujours vrai ? Le bâtiment de la vidéo est plus grand qu'une maison : si ça te gêne, je retire la phrase.</p><div class="retour" data-section="video"></div></section>
+
+<section id="ravalement"><h2><i>3</i>Nettoyer ou refaire ?</h2><p>Même photo, autre message : elle vise ceux qui ont déjà un ravalement en tête.</p>
+<div class="formats" role="group" aria-label="Voir la pub sur"><button type="button" data-f="fb" aria-pressed="true">Facebook</button><button type="button" data-f="ig" aria-pressed="false">Instagram</button><button type="button" data-f="st" aria-pressed="false">Story</button></div>
+<div class="ecran fb" data-e="fb"><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>TopOsmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><div class="lg">Avant de payer un ravalement, faites évaluer votre façade.<span class="suite" hidden>
+
+Traces noires, mousses, coulures : si l'enduit n'est pas abîmé, un nettoyage peut suffire. S'il faut refaire, Mattéo vous le dira.
+
+Laissez votre nom, votre téléphone et votre code postal : Mattéo vous rappelle lui-même.</span> <button type="button" class="plus">… En voir plus</button></div><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/post.jpg" width="900" height="1125" alt="Façade noircie avant, propre après le nettoyage"><a class="fbcta" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener"><span><small>toposmose.fr</small><b>Nettoyer ou refaire ?</b></span><span class="b">Obtenir un devis</span></a><div class="act" aria-hidden="true"><span>J'aime</span><span>Commenter</span><span>Partager</span></div></div>
+<div class="ecran ig" data-e="ig" hidden><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>toposmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/post.jpg" width="900" height="1125" alt="Façade noircie avant, propre après le nettoyage"><a class="igcta" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener"><span>Obtenir un devis</span><span aria-hidden="true">›</span></a><div class="icones" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15.6 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.3-8.5 11.2-8.5 11.2z"/></svg><svg viewBox="0 0 24 24"><path d="M20.5 20.5l-1.3-4.2A8.5 8.5 0 1 0 16.3 19.2z"/></svg><svg viewBox="0 0 24 24"><path d="M21 3.5L10.5 14M21 3.5l-6.5 17-4-6.5-7-4z"/></svg><svg viewBox="0 0 24 24"><path d="M5.5 3.5h13v17L12 15.5l-6.5 5z"/></svg></div><div class="lg"><b>toposmose</b> Avant de payer un ravalement, faites évaluer votre façade.<span class="suite" hidden>
+
+Traces noires, mousses, coulures : si l'enduit n'est pas abîmé, un nettoyage peut suffire. S'il faut refaire, Mattéo vous le dira.
+
+Laissez votre nom, votre téléphone et votre code postal : Mattéo vous rappelle lui-même.</span> <button type="button" class="plus">… En voir plus</button></div></div>
+<div class="ecran st" data-e="st" hidden><i class="barre-st"></i><div class="tt"><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/profil.png" width="38" height="38" alt=""><div><b>toposmose</b><small>Publicité</small></div><span class="pts" aria-hidden="true">•••</span></div><img src="/proposition/toposmose-pubs-facades-rftkvd557e8s/story.jpg" width="720" height="1280" alt="Façade noircie avant, propre après le nettoyage"><a class="pil" href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener">Obtenir un devis</a></div>
+<div class="retour" data-section="ravalement"></div></section>
+
+<section id="diffusion"><h2><i>4</i>Qui les verra, et le budget</h2><div class="repris"><div><span>Zone</span><b>Toulouse et 25 km autour</b></div><div><span>Âge</span><b>30 ans et plus</b></div><div><span>Budget, payé directement à Meta</span><b>10 € par jour, 70 € par semaine au maximum</b></div></div>
+<p>Les trois pubs tournent ensemble, et Meta montre davantage celle qui marche le mieux. On peut mettre en pause à tout moment.</p>
+<p>Quand quelqu'un clique sur « Obtenir un devis », il arrive sur <a href="https://toposmose.fr/facade-maison-toulouse/" target="_blank" rel="noopener">la page façades que tu as validée</a>. Sa demande t'est envoyée par e-mail : plus tu rappelles vite, mieux c'est.</p>
+<div class="retour" data-section="diffusion"></div></section>
+
+<section id="validation" class="final"><h2><i>✓</i>On lance ?</h2><p>Si tout te convient, valide ici. Avant le lancement, je ferai un essai du formulaire : tu recevras une demande au nom de « TEST », ne la rappelle pas.</p><div class="zone ouverte"><textarea id="mot-final" aria-label="Un dernier mot" placeholder="Un dernier mot ? (facultatif)"></textarea></div><button class="btn gros" type="button" id="valider">✓ Je valide, on peut lancer</button><div class="erreur" id="erreur-valider" hidden></div><div class="fil" data-fil="validation"></div></section>
+<input class="piege" id="site_web" tabindex="-1" autocomplete="off" aria-hidden="true"><p class="pied">Reproduction fidèle des textes et des visuels. L'affichage change un peu selon le téléphone.<br>Une question ? Écris-la sous n'importe quelle partie, ou appelle-moi.<br>Jonathan Hauët · jonathanhauet.com</p>
+</main>
+<script>
+(function () {
+  var slug = location.pathname.replace(/\/+$/, "").split("/").pop();
+  var api = "/api/proposition/" + encodeURIComponent(slug) + "/remarques";
+  var champNom = document.getElementById("nom");
+  try { champNom.value = localStorage.getItem("proposition-nom-matteo") || "Mattéo"; } catch (e) { champNom.value = "Mattéo"; }
+  champNom.addEventListener("change", function () { try { localStorage.setItem("proposition-nom-matteo", champNom.value.trim()); } catch (e) {} });
+
+  function el(balise, classe, texte) { var n = document.createElement(balise); if (classe) n.className = classe; if (texte != null) n.textContent = texte; return n; }
+
+  // Pubs : changer de format, deplier le texte comme sur Facebook
+  document.querySelectorAll(".formats button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var s = b.closest("section");
+      s.querySelectorAll(".formats button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      s.querySelectorAll("video").forEach(function (v) { v.pause(); });
+      s.querySelectorAll(".ecran").forEach(function (e) { e.hidden = e.dataset.e !== b.dataset.f; });
+    });
+  });
+  document.querySelectorAll(".plus").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var suite = b.previousElementSibling; suite.hidden = !suite.hidden;
+      b.textContent = suite.hidden ? "… En voir plus" : "Voir moins";
+    });
+  });
+
+  // Boutons sous chaque partie
+  document.querySelectorAll(".retour[data-section]").forEach(function (bloc) {
+    var section = bloc.dataset.section;
+    var boutons = el("div", "boutons");
+    if (!bloc.dataset.sansOk) {
+      var ok = el("button", "btn ok", "👍 C'est bon pour moi"); ok.type = "button"; ok.dataset.ok = section;
+      ok.addEventListener("click", function () { envoyer(section, "ok", "", ok, erreur); });
+      boutons.appendChild(ok);
+    }
+    var rq = el("button", "btn rq", bloc.dataset.sansOk ? "✏️ Une question, une remarque ?" : "✏️ J'ai une remarque"); rq.type = "button";
+    boutons.appendChild(rq);
+    var zone = el("div", "zone");
+    var champ = el("textarea"); champ.placeholder = "Ta remarque ou ta question…"; champ.maxLength = 4000;
+    var envoi = el("button", "btn pl", "Envoyer la remarque"); envoi.type = "button";
+    zone.appendChild(champ); zone.appendChild(envoi);
+    var erreur = el("div", "erreur"); erreur.hidden = true;
+    rq.addEventListener("click", function () { zone.classList.toggle("ouverte"); if (zone.classList.contains("ouverte")) champ.focus(); });
+    envoi.addEventListener("click", function () {
+      if (!champ.value.trim()) { montrerErreur(erreur, "Écris ta remarque avant d'envoyer."); return; }
+      envoyer(section, "remarque", champ.value, envoi, erreur, function () { champ.value = ""; zone.classList.remove("ouverte"); });
+    });
+    var fil = el("div", "fil"); fil.dataset.fil = section;
+    bloc.appendChild(boutons); bloc.appendChild(zone); bloc.appendChild(erreur); bloc.appendChild(fil);
+  });
+
+  document.getElementById("valider").addEventListener("click", function () {
+    var mot = document.getElementById("mot-final");
+    envoyer("validation", "valide", mot.value, this, document.getElementById("erreur-valider"), function () { mot.value = ""; });
+  });
+
+  function montrerErreur(bloc, texte) { bloc.textContent = texte; bloc.hidden = !texte; }
+
+  function envoyer(section, avis, texte, bouton, erreur, apres) {
+    montrerErreur(erreur, "");
+    bouton.disabled = true;
+    fetch(api, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ section: section, avis: avis, texte: texte, nom: champNom.value.trim(), site_web: document.getElementById("site_web").value }) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        if (!res.ok) { montrerErreur(erreur, res.d.erreur || "L'envoi n'a pas marché, réessaie."); return; }
+        if (apres) apres();
+        afficher(res.d.remarques || []);
+      })
+      .catch(function () { montrerErreur(erreur, "Pas de connexion : réessaie dans un instant."); })
+      .finally(function () { bouton.disabled = false; });
+  }
+
+  var LIBELLES = { ok: "👍 C'est bon pour moi", infos: "Informations envoyées", valide: "✓ Pubs validées" };
+
+  function afficher(remarques) {
+    avancement(remarques);
+    document.querySelectorAll("[data-fil]").forEach(function (f) { f.innerHTML = ""; });
+    document.querySelectorAll("[data-ok]").forEach(function (b) { b.classList.remove("fait"); b.textContent = "👍 C'est bon pour moi"; });
+    remarques.forEach(function (r) {
+      var fil = document.querySelector('[data-fil="' + r.section + '"]');
+      if (!fil) return;
+      var jonathan = r.auteur === "jonathan";
+      var m = el("div", "msg " + (jonathan ? "j" : "c " + r.avis));
+      var qui = jonathan ? "Jonathan" : (r.nom || "Toi");
+      m.appendChild(el("div", "q", qui + " · " + r.quand));
+      var texte = r.texte || (LIBELLES[r.avis] || "");
+      if (!jonathan && r.avis === "ok" && r.texte) texte = LIBELLES.ok + "\n" + r.texte;
+      if (!jonathan && r.avis === "valide") texte = LIBELLES.valide + (r.texte ? "\n" + r.texte : "");
+      m.appendChild(el("div", "x", texte));
+      fil.appendChild(m);
+      if (!jonathan && r.avis === "ok") {
+        var b = document.querySelector('[data-ok="' + r.section + '"]');
+        if (b) { b.classList.add("fait"); b.textContent = "✓ C'est noté, merci"; }
+      }
+    });
+  }
+
+  // Tableau d'avancement : la derniere reaction du client donne l'etat de chaque partie
+  function avancement(remarques) {
+    var etats = {}, faits = 0, total = 0;
+    remarques.forEach(function (r) { if (r.auteur !== "jonathan") etats[r.section] = (r.section === "infos" && etats.infos === "infos") ? "infos" : r.avis; });
+    var tout = etats.validation === "valide";
+    document.querySelectorAll("[data-etat]").forEach(function (e) {
+      var a = etats[e.dataset.etat], infos = e.dataset.etat === "infos"; total++;
+      if (tout && !a && !infos) a = "ok";   // la validation finale vaut accord pour les parties sans remarque
+      e.className = "etat";
+      if (a === "ok" || a === "infos") { faits++; e.classList.add("ok"); e.textContent = infos ? "Reçu" : "Validé"; }
+      else if (a === "remarque") { e.classList.add("rq"); e.textContent = "Remarque envoyée"; }
+      else e.textContent = infos ? "À remplir" : "À valider";
+    });
+    document.getElementById("jauge").style.width = Math.round(100 * faits / total) + "%";
+    document.getElementById("compte").textContent = tout ? "Pubs validées, merci ! Je m'occupe de la suite." : faits ? faits + (faits > 1 ? " parties faites" : " partie faite") + " sur " + total + "." : total + " parties à relire, compte cinq minutes.";
+  }
+
+  function charger() {
+    fetch(api).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) afficher(d.remarques || []); }).catch(function () {});
+  }
+  charger();
+  setInterval(function () { if (!document.hidden) charger(); }, 30000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) charger(); });
+})();
+
+</script>
+</body>
+</html>
